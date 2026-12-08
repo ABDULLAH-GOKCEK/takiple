@@ -1,0 +1,13 @@
+{
+  "name": "kalkanrehber-relay-server",
+  "version": "1.0.0",
+  "description": "KalkanRehber Çocuk Takip ve Gelişim Rehberi için sıfır bağımlılıklı WebSocket senkronizasyon ve ses aktarım sunucusu",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test_server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
