@@ -1,0 +1,7 @@
+{
+  "versionCode": 4,
+  "versionName": "2.2.0",
+  "downloadUrl": "/download/kalkanrehber.apk",
+  "releaseNotes": "Sanal klavye odak duzeltmesi, akilli kilit yonetimi, ses/TTS uyumu, 2. veli destegi, sabit kontrol cubugu ve yatay kaydirmali arayuz.",
+  "mandatory": false
+}

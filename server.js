@@ -1,8 +1,8 @@
 /**
- * KalkanRehber Relay Server v2
- * - Çoklu çocuk cihazı desteği (aynı çocuk profili için Telefon + Tablet vb. birden fazla cihaz).
- * - Karekod (QR) üzerinden APK indirme ve kurulum sayfası (/install & /download/kalkanrehber.apk).
- * - Veli aktivasyon kodu doğrulama ve cihaz hedefli komut/ses aktarımı.
+ * KalkanRehber Relay Server v3
+ * - Coklu veli desteği (2. Veli aynı anda aynı aile odasında bağlanabilir, komutlar birbirine karışmaz).
+ * - Bağımsız çocuk/cihaz oturum yönlendirmesi (targetDeviceId + targetChildId).
+ * - Karekod (QR) kurulum sayfası (/install) ve uygulama içi OTA sürüm kontrolü (/api/version & /download/kalkanrehber.apk).
  */
 
 const http = require("http");
@@ -21,11 +21,32 @@ const APK_CANDIDATES = [
   path.resolve(__dirname, "..", "KalkanRehber.apk"),
 ];
 
+const VERSION_FILE = path.resolve(__dirname, "version.json");
+
 function findApkPath() {
   for (const p of APK_CANDIDATES) {
     if (fs.existsSync(p)) return p;
   }
   return null;
+}
+
+function readVersionInfo() {
+  const fallback = {
+    versionCode: 4,
+    versionName: "2.2.0",
+    downloadUrl: "/download/kalkanrehber.apk",
+    releaseNotes: "Yeni KalkanRehber sürümü hazır.",
+    mandatory: false,
+  };
+  try {
+    if (fs.existsSync(VERSION_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(VERSION_FILE, "utf8"));
+      return { ...fallback, ...parsed, apkAvailable: Boolean(findApkPath()) };
+    }
+  } catch {
+    // ignore invalid json
+  }
+  return { ...fallback, apkAvailable: Boolean(findApkPath()) };
 }
 
 const rooms = new Map();
@@ -34,14 +55,56 @@ function getOrCreateRoom(code) {
   let room = rooms.get(code);
   if (!room) {
     room = {
-      parent: null,
+      parents: new Map(),
       children: new Map(),
-      pendingForParent: [],
+      pendingForParents: [],
       pendingForChild: new Map(),
     };
     rooms.set(code, room);
   }
   return room;
+}
+
+function sendToAllParents(room, text, excludeClient = null) {
+  let delivered = false;
+  for (const p of room.parents.values()) {
+    if (p && !p.closed && p !== excludeClient) {
+      if (p.sendText(text)) delivered = true;
+    }
+  }
+  return delivered;
+}
+
+function sendBinaryToParents(room, buf) {
+  for (const p of room.parents.values()) {
+    if (p && !p.closed) {
+      p.sendBinary(buf);
+    }
+  }
+}
+
+function hasOnlineParent(room) {
+  for (const p of room.parents.values()) {
+    if (p && !p.closed) return true;
+  }
+  return false;
+}
+
+function buildParentListPayload(room) {
+  const parents = [];
+  for (const [deviceId, client] of room.parents.entries()) {
+    if (client && !client.closed) {
+      parents.push({
+        deviceId,
+        deviceName: client.deviceName,
+        online: true,
+      });
+    }
+  }
+  return JSON.stringify({
+    type: "PARENT_LIST",
+    parents,
+  });
 }
 
 function buildDeviceListPayload(room) {
@@ -59,6 +122,33 @@ function buildDeviceListPayload(room) {
     type: "DEVICE_LIST",
     devices,
   });
+}
+
+function resolveTargetChildren(room, targetDeviceId, targetChildId) {
+  if (targetDeviceId && targetDeviceId !== "ALL") {
+    const info = room.children.get(targetDeviceId);
+    return info ? [[targetDeviceId, info]] : [];
+  }
+  const matched = [];
+  for (const [devId, info] of room.children.entries()) {
+    if (!targetChildId || info.childId === targetChildId) {
+      matched.push([devId, info]);
+    }
+  }
+  return matched;
+}
+
+function deliverOrQueueToChild(room, devId, info, raw) {
+  if (info && info.client && !info.client.closed) {
+    info.client.sendText(raw);
+  } else {
+    if (!room.pendingForChild.has(devId)) {
+      room.pendingForChild.set(devId, []);
+    }
+    const q = room.pendingForChild.get(devId);
+    q.push(raw);
+    if (q.length > 50) q.shift();
+  }
 }
 
 function createWsAcceptKey(secWsKey) {
@@ -146,9 +236,10 @@ class WsClient {
     this.role = null;
     this.familyCode = null;
     this.deviceId = null;
-    this.childId = "child-1";
+    this.childId = "";
     this.deviceName = "Cihaz";
     this.activeVoiceTargetDeviceId = null;
+    this.activeVoiceTargetChildId = null;
     this.closed = false;
 
     socket.on("data", (chunk) => this.handleData(chunk));
@@ -226,20 +317,18 @@ class WsClient {
       const room = rooms.get(this.familyCode);
       if (!room) return;
       if (this.role === "PARENT") {
-        const targetId = this.activeVoiceTargetDeviceId;
-        if (targetId && room.children.has(targetId)) {
-          const c = room.children.get(targetId).client;
-          if (c) c.sendBinary(payload);
-        } else {
-          for (const info of room.children.values()) {
-            if (info.client && !info.client.closed) {
-              info.client.sendBinary(payload);
-              break;
-            }
+        const targets = resolveTargetChildren(
+          room,
+          this.activeVoiceTargetDeviceId,
+          this.activeVoiceTargetChildId
+        );
+        for (const [, info] of targets) {
+          if (info.client && !info.client.closed) {
+            info.client.sendBinary(payload);
           }
         }
-      } else if (room.parent) {
-        room.parent.sendBinary(payload);
+      } else {
+        sendBinaryToParents(room, payload);
       }
       return;
     }
@@ -263,28 +352,34 @@ class WsClient {
       this.detachFromRoom();
       this.familyCode = code;
       this.role = role;
-      this.deviceId = String(msg.deviceId || (role === "PARENT" ? "parent-1" : "child-dev-1"));
-      this.childId = String(msg.childId || "child-1");
+      this.deviceId = String(msg.deviceId || (role === "PARENT" ? `parent-${Date.now()}` : "child-dev-1"));
+      this.childId = String(msg.childId || "");
       this.deviceName = String(msg.deviceName || (role === "PARENT" ? "Veli Cihazı" : "Çocuk Cihazı"));
 
       const room = getOrCreateRoom(code);
+      const versionInfo = readVersionInfo();
 
       if (role === "PARENT") {
-        if (room.parent && room.parent !== this) {
-          room.parent.close();
+        const prev = room.parents.get(this.deviceId);
+        if (prev && prev !== this) {
+          prev.close();
         }
-        room.parent = this;
+        room.parents.set(this.deviceId, this);
         const anyChildOnline = Array.from(room.children.values()).some((c) => c.client && !c.client.closed);
         this.sendText(
           JSON.stringify({
             type: "REGISTERED",
             role,
             familyCode: code,
+            deviceId: this.deviceId,
             peerOnline: anyChildOnline,
+            parentCount: room.parents.size,
+            latestVersion: versionInfo,
             activated: true,
           })
         );
         this.sendText(buildDeviceListPayload(room));
+        sendToAllParents(room, buildParentListPayload(room));
 
         for (const info of room.children.values()) {
           if (info.lastSnapshot) this.sendText(info.lastSnapshot);
@@ -292,8 +387,8 @@ class WsClient {
             info.client.sendText(JSON.stringify({ type: "PEER_STATUS", peerRole: "PARENT", online: true }));
           }
         }
-        while (room.pendingForParent.length > 0) {
-          this.sendText(room.pendingForParent.shift());
+        while (room.pendingForParents.length > 0) {
+          this.sendText(room.pendingForParents.shift());
         }
       } else {
         const existing = room.children.get(this.deviceId);
@@ -315,7 +410,8 @@ class WsClient {
             familyCode: code,
             deviceId: this.deviceId,
             childId: this.childId,
-            peerOnline: Boolean(room.parent),
+            peerOnline: hasOnlineParent(room),
+            latestVersion: versionInfo,
             activated: true,
           })
         );
@@ -325,9 +421,12 @@ class WsClient {
           this.sendText(queue.shift());
         }
 
-        if (room.parent) {
-          room.parent.sendText(JSON.stringify({ type: "PEER_STATUS", peerRole: "CHILD", online: true, deviceId: this.deviceId }));
-          room.parent.sendText(buildDeviceListPayload(room));
+        if (hasOnlineParent(room)) {
+          sendToAllParents(
+            room,
+            JSON.stringify({ type: "PEER_STATUS", peerRole: "CHILD", online: true, deviceId: this.deviceId })
+          );
+          sendToAllParents(room, buildDeviceListPayload(room));
         }
       }
       return;
@@ -351,51 +450,59 @@ class WsClient {
       const entry = room.children.get(this.deviceId);
       if (entry) {
         entry.lastSeen = Date.now();
+        entry.childId = msg.childId || entry.childId;
         if (msg.type === "CHILD_SNAPSHOT") {
           entry.lastSnapshot = enrichedRaw;
           entry.deviceName = msg.deviceName || entry.deviceName;
         }
       }
 
-      if (room.parent) {
-        room.parent.sendText(enrichedRaw);
+      if (hasOnlineParent(room)) {
+        sendToAllParents(room, enrichedRaw);
       } else if (msg.type !== "CHILD_SNAPSHOT" && msg.type !== "LOCATION_UPDATE") {
-        room.pendingForParent.push(enrichedRaw);
-        if (room.pendingForParent.length > 150) room.pendingForParent.shift();
+        room.pendingForParents.push(enrichedRaw);
+        if (room.pendingForParents.length > 150) room.pendingForParents.shift();
       }
     } else {
-      const targetDeviceId = msg.targetDeviceId || "";
-      if (msg.command === "VOICE_CALL_START") {
-        this.activeVoiceTargetDeviceId = targetDeviceId || null;
-      } else if (msg.command === "VOICE_CALL_STOP") {
-        this.activeVoiceTargetDeviceId = null;
+      if (msg.type === "BROADCAST_UPDATE") {
+        const updatePayload = JSON.stringify({
+          type: "APP_UPDATE_AVAILABLE",
+          ...readVersionInfo(),
+        });
+        sendToAllParents(room, updatePayload);
+        for (const info of room.children.values()) {
+          if (info.client && !info.client.closed) info.client.sendText(updatePayload);
+        }
+        return;
       }
 
-      if (targetDeviceId && targetDeviceId !== "ALL") {
-        const info = room.children.get(targetDeviceId);
-        if (info && info.client && !info.client.closed) {
-          info.client.sendText(raw);
-        } else {
-          if (!room.pendingForChild.has(targetDeviceId)) {
-            room.pendingForChild.set(targetDeviceId, []);
-          }
-          const q = room.pendingForChild.get(targetDeviceId);
-          q.push(raw);
-          if (q.length > 50) q.shift();
-        }
-      } else {
-        for (const [devId, info] of room.children.entries()) {
-          if (info.client && !info.client.closed) {
-            info.client.sendText(raw);
-          } else {
-            if (!room.pendingForChild.has(devId)) {
-              room.pendingForChild.set(devId, []);
-            }
-            const q = room.pendingForChild.get(devId);
-            q.push(raw);
-            if (q.length > 50) q.shift();
-          }
-        }
+      const targetDeviceId = msg.targetDeviceId || "";
+      const targetChildId = msg.targetChildId || "";
+      if (msg.command === "VOICE_CALL_START") {
+        this.activeVoiceTargetDeviceId = targetDeviceId || null;
+        this.activeVoiceTargetChildId = targetChildId || null;
+      } else if (msg.command === "VOICE_CALL_STOP") {
+        this.activeVoiceTargetDeviceId = null;
+        this.activeVoiceTargetChildId = null;
+      }
+
+      const targets = resolveTargetChildren(room, targetDeviceId, targetChildId);
+      for (const [devId, info] of targets) {
+        deliverOrQueueToChild(room, devId, info, raw);
+      }
+
+      if (msg.command === "UNPAIR_DEVICE" && targetDeviceId && targetDeviceId !== "ALL") {
+        room.children.delete(targetDeviceId);
+        sendToAllParents(room, buildDeviceListPayload(room));
+      }
+
+      // Diğer bağlı veliye çocuk durum değişikliğini senkronize et
+      if (room.parents.size > 1 && (msg.type === "POLICY_UPDATE" || msg.type === "COMMAND")) {
+        const syncMsg = JSON.stringify({
+          ...msg,
+          senderParentId: this.deviceId,
+        });
+        sendToAllParents(room, syncMsg, this);
       }
     }
   }
@@ -404,24 +511,29 @@ class WsClient {
     if (!this.familyCode || !this.role) return;
     const room = rooms.get(this.familyCode);
     if (!room) return;
-    if (this.role === "PARENT" && room.parent === this) {
-      room.parent = null;
+    if (this.role === "PARENT" && this.deviceId && room.parents.get(this.deviceId) === this) {
+      room.parents.delete(this.deviceId);
+      const anyParentLeft = hasOnlineParent(room);
       for (const info of room.children.values()) {
         if (info.client && !info.client.closed) {
-          info.client.sendText(JSON.stringify({ type: "PEER_STATUS", peerRole: "PARENT", online: false }));
+          info.client.sendText(JSON.stringify({ type: "PEER_STATUS", peerRole: "PARENT", online: anyParentLeft }));
         }
+      }
+      if (anyParentLeft) {
+        sendToAllParents(room, buildParentListPayload(room));
       }
     } else if (this.role === "CHILD" && this.deviceId) {
       const entry = room.children.get(this.deviceId);
       if (entry && entry.client === this) {
         entry.client = null;
         entry.lastSeen = Date.now();
-        if (room.parent) {
+        if (hasOnlineParent(room)) {
           const anyOnline = Array.from(room.children.values()).some((c) => c.client && !c.client.closed);
-          room.parent.sendText(
+          sendToAllParents(
+            room,
             JSON.stringify({ type: "PEER_STATUS", peerRole: "CHILD", online: anyOnline, deviceId: this.deviceId })
           );
-          room.parent.sendText(buildDeviceListPayload(room));
+          sendToAllParents(room, buildDeviceListPayload(room));
         }
       }
     }
@@ -457,21 +569,23 @@ function escapeHtml(str) {
 function renderInstallPage(query) {
   const code = escapeHtml(query.get("code") || "482915");
   const childName = escapeHtml(query.get("childName") || "Çocuk");
-  const childId = escapeHtml(query.get("childId") || "child-1");
+  const roleHint = escapeHtml(query.get("role") || "CHILD");
+  const versionInfo = readVersionInfo();
   const apkAvailable = Boolean(findApkPath());
+  const roleLabel = roleHint === "PARENT" ? "İkinci Veli Cihazı" : `${childName} Cihazı`;
 
   return `<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>KalkanRehber Çocuk Cihazı Kurulumu</title>
+  <title>KalkanRehber Kurulumu (v${escapeHtml(versionInfo.versionName)})</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f2d52; color: #fff; margin: 0; padding: 20px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b1f3a; color: #fff; margin: 0; padding: 20px; }
     .card { max-width: 440px; margin: 24px auto; background: #fff; color: #0f172a; border-radius: 20px; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.25); }
-    h1 { margin: 0 0 8px; font-size: 22px; color: #0f2d52; }
+    h1 { margin: 0 0 8px; font-size: 22px; color: #0b1f3a; }
     .code-box { background: #ecfeff; border: 2px dashed #0d9488; border-radius: 14px; padding: 14px; text-align: center; margin: 16px 0; }
-    .code { font-size: 30px; font-weight: 800; letter-spacing: 5px; color: #0f2d52; }
+    .code { font-size: 30px; font-weight: 800; letter-spacing: 5px; color: #0b1f3a; }
     .btn { display: block; width: 100%; box-sizing: border-box; text-align: center; background: #0d9488; color: #fff; text-decoration: none; font-weight: 700; padding: 15px; border-radius: 12px; font-size: 16px; margin-top: 12px; }
     .note { font-size: 13px; color: #475569; line-height: 1.5; margin-top: 14px; }
     ol { padding-left: 18px; font-size: 13px; color: #334155; line-height: 1.6; }
@@ -479,23 +593,22 @@ function renderInstallPage(query) {
 </head>
 <body>
   <div class="card">
-    <h1>🛡️ KalkanRehber Kurulum</h1>
-    <p><strong>${childName}</strong> (${childId}) cihazı için ebeveyn koruma kurulumu hazır.</p>
+    <h1>🛡️ KalkanRehber v${escapeHtml(versionInfo.versionName)}</h1>
+    <p><strong>${roleLabel}</strong> kurulumu veya güncellemesi için hazır.</p>
     <div class="code-box">
-      <div style="font-size:12px;color:#0d9488;font-weight:700;">VELİ AKTİVASYON KODU</div>
+      <div style="font-size:12px;color:#0d9488;font-weight:700;">AİLE KODU</div>
       <div class="code">${code}</div>
     </div>
     ${
       apkAvailable
-        ? `<a class="btn" href="/download/kalkanrehber.apk">⬇️ Uygulamayı İndir (APK)</a>`
+        ? `<a class="btn" href="/download/kalkanrehber.apk">⬇️ Uygulamayı İndir / Güncelle (APK)</a>`
         : `<p style="color:#dc2626;font-weight:700;">APK dosyası sunucu klasöründe bulunamadı.</p>`
     }
     <div class="note">
-      <strong>Kurulum Adımları:</strong>
+      <strong>Kurulum / Güncelleme Adımları:</strong>
       <ol>
-        <li>Yukarıdaki butona dokunup APK dosyasını indirin ve kurun.</li>
-        <li>Uygulamayı açıp <strong>Çocuk Cihazı</strong>nı seçin ve <strong>${code}</strong> veli kodunu girin (veya QR kodu yeniden okutun).</li>
-        <li>Açılan izin sihirbazında istenen tüm koruma izinlerini onaylayın.</li>
+        <li>Butona dokunup APK dosyasını indirin ve mevcut uygulamanın üzerine yükleyin (veriler korunur).</li>
+        <li>İlk kurulumsa rolünüzü seçip <strong>${code}</strong> kodunu girin veya karekodu okutun.</li>
       </ol>
     </div>
   </div>
@@ -508,16 +621,24 @@ function createServer() {
     const parsedUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
     if (parsedUrl.pathname === "/health") {
+      const versionInfo = readVersionInfo();
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
       res.end(
         JSON.stringify({
           status: "ok",
-          service: "KalkanRehber Relay Server v2",
+          service: "KalkanRehber Relay Server v3",
           activeRooms: rooms.size,
           apkAvailable: Boolean(findApkPath()),
+          latestVersion: versionInfo,
           timestamp: new Date().toISOString(),
         })
       );
+      return;
+    }
+
+    if (parsedUrl.pathname === "/api/version") {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(readVersionInfo()));
       return;
     }
 
@@ -546,8 +667,9 @@ function createServer() {
 
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
     res.end(
-      "KalkanRehber Sunucusu Calisiyor.\n" +
+      "KalkanRehber Sunucusu v3 Calisiyor.\n" +
         "WebSocket: ws://<IP>:" + PORT + "\n" +
+        "Surum Kontrol: http://<IP>:" + PORT + "/api/version\n" +
         "Karekod Kurulum Sayfasi: http://<IP>:" + PORT + "/install\n"
     );
   });
@@ -591,7 +713,7 @@ if (require.main === module) {
   const server = createServer();
   server.listen(PORT, HOST, () => {
     const ips = getLocalIps();
-    console.log(`[KalkanRehber v2] Sunucu baslatildi -> Port: ${PORT}`);
+    console.log(`[KalkanRehber v3] Sunucu baslatildi -> Port: ${PORT}`);
     for (const ip of ips) {
       console.log(`  - WebSocket: ws://${ip}:${PORT}`);
       console.log(`  - QR Kurulum: http://${ip}:${PORT}/install`);
