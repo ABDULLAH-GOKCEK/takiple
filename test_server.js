@@ -258,7 +258,39 @@ async function run() {
     const tabVoice = await waitForType(childTablet, (m) => m.kind === "binary");
     assert(tabVoice.data.equals(pcm));
 
+    // Kalıcı cihaz ID'ye geçişte (APK güncellemesi sonrası) eski offline cihaz kaydının üzerine yazılır (mükerrer oluşmaz)
     childPhone.close();
+    await new Promise((r) => setTimeout(r, 80));
+    const childPhoneUpgraded = await connectTestWs(port);
+    childPhoneUpgraded.sendJson({
+      type: "REGISTER",
+      role: "CHILD",
+      familyCode: familyUuid,
+      childId: "c-elif",
+      deviceId: "dev-android-fixed-01",
+      deviceName: "Elif Telefon",
+    });
+    await waitForType(childPhoneUpgraded, (m) => m.data && m.data.type === "REGISTERED");
+    const devListMsg = await waitForType(
+      parent1,
+      (m) => m.data && m.data.type === "DEVICE_LIST" && m.data.devices.some((d) => d.deviceId === "dev-android-fixed-01")
+    );
+    const phoneEntries = devListMsg.data.devices.filter((d) => d.deviceName === "Elif Telefon");
+    assert.strictEqual(phoneEntries.length, 1);
+    assert.strictEqual(phoneEntries[0].deviceId, "dev-android-fixed-01");
+
+    // Veli müdahalesiyle kalıcı serbest mod (SET_MANUAL_UNLOCK) senkronu
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "SET_MANUAL_UNLOCK",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-android-fixed-01",
+      unlocked: true,
+    });
+    const manualOnChild = await waitForType(childPhoneUpgraded, (m) => m.data && m.data.command === "SET_MANUAL_UNLOCK");
+    assert.strictEqual(manualOnChild.data.unlocked, true);
+
+    childPhoneUpgraded.close();
     childTablet.close();
     parent1.close();
     parent2.close();

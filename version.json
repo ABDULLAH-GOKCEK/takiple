@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "3.0.0",
+  "versionCode": 6,
+  "versionName": "3.1.0",
   "downloadUrl": "/download/kalkanrehber.apk",
-  "releaseNotes": "UUID aile kimligi, benzersiz deviceId yonlendirme, cevrimdisi kuyruk, 00:00 sifirlama, ebeveyn sohbet/konum, haftalik program, son 1 dk sayac ve Maarif Modeli gunluk gorev kilidi.",
+  "releaseNotes": "Kalici ANDROID_ID ile cihaz tekrari onlendi, birlesik gunluk Maarif + Okuma gorev kilidi, isManualUnlocked sinirsiz veli serbest zamani ve kaydirmasiz buton odakli yeni tasarim.",
   "mandatory": false
 }

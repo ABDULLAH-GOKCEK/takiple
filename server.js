@@ -375,6 +375,12 @@ class WsClient {
       const versionInfo = readVersionInfo();
 
       if (role === "PARENT") {
+        // Eski sürümden kalıcı kimliğe geçerken aynı deviceName + parentTitle sahip çevrimdışı kopyaları temizle (upsert)
+        for (const [oldId, oldClient] of room.parents.entries()) {
+          if (oldId !== this.deviceId && (oldClient.closed || oldClient.socket.destroyed) && oldClient.deviceName === this.deviceName) {
+            room.parents.delete(oldId);
+          }
+        }
         const prev = room.parents.get(this.deviceId);
         if (prev && prev !== this) {
           prev.close();
@@ -410,6 +416,17 @@ class WsClient {
           this.sendText(room.pendingForParents.shift());
         }
       } else {
+        // Güncelleme sonrası mükerrer çocuk cihazı oluşumunu önle: aynı childId + deviceName sahip eski kaydı devral
+        let inheritedSnapshot = null;
+        for (const [oldId, info] of room.children.entries()) {
+          if (oldId !== this.deviceId && info.childId === this.childId && info.deviceName === this.deviceName) {
+            if (!inheritedSnapshot && info.lastSnapshot) inheritedSnapshot = info.lastSnapshot;
+            if (info.client && info.client !== this && !info.client.closed) {
+              info.client.close();
+            }
+            room.children.delete(oldId);
+          }
+        }
         const existing = room.children.get(this.deviceId);
         if (existing && existing.client && existing.client !== this) {
           existing.client.close();
@@ -418,7 +435,7 @@ class WsClient {
           client: this,
           childId: this.childId,
           deviceName: this.deviceName,
-          lastSnapshot: existing ? existing.lastSnapshot : null,
+          lastSnapshot: existing ? existing.lastSnapshot : inheritedSnapshot,
           lastSeen: Date.now(),
         });
 
