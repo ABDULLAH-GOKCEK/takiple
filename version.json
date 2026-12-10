@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "2.2.0",
+  "versionCode": 5,
+  "versionName": "3.0.0",
   "downloadUrl": "/download/kalkanrehber.apk",
-  "releaseNotes": "Sanal klavye odak duzeltmesi, akilli kilit yonetimi, ses/TTS uyumu, 2. veli destegi, sabit kontrol cubugu ve yatay kaydirmali arayuz.",
+  "releaseNotes": "UUID aile kimligi, benzersiz deviceId yonlendirme, cevrimdisi kuyruk, 00:00 sifirlama, ebeveyn sohbet/konum, haftalik program, son 1 dk sayac ve Maarif Modeli gunluk gorev kilidi.",
   "mandatory": false
 }

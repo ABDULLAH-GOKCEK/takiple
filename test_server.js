@@ -1,5 +1,5 @@
 /**
- * KalkanRehber Relay Server v2 automated end-to-end verification test.
+ * KalkanRehber Relay Server v4 automated end-to-end verification test.
  */
 
 const assert = require("assert");
@@ -127,130 +127,139 @@ function httpGetText(url) {
   });
 }
 
+async function waitForType(client, predicate) {
+  for (let i = 0; i < 12; i++) {
+    const m = await client.nextMessage();
+    if (predicate(m)) return m;
+  }
+  throw new Error("Expected message not received");
+}
+
 async function run() {
   const server = createServer();
   await new Promise((res) => server.listen(0, "127.0.0.1", res));
   const port = server.address().port;
 
   try {
+    const familyUuid = "FAM-9B1DEB4D-3B7D-4BAD-9BDD";
+
     const health = await httpGetText(`http://127.0.0.1:${port}/health`);
-    assert.strictEqual(JSON.parse(health.body).status, "ok");
+    const healthJson = JSON.parse(health.body);
+    assert.strictEqual(healthJson.status, "ok");
+    assert(healthJson.versionCode >= 5);
 
-    const verResp = await httpGetText(`http://127.0.0.1:${port}/api/version`);
+    const verResp = await httpGetText(`http://127.0.0.1:${port}/version`);
     assert.strictEqual(verResp.status, 200);
-    assert(JSON.parse(verResp.body).versionCode >= 4);
+    assert(JSON.parse(verResp.body).versionCode >= 5);
 
-    const installPage = await httpGetText(`http://127.0.0.1:${port}/install?code=482915&childName=Elif`);
+    const installPage = await httpGetText(`http://127.0.0.1:${port}/install?code=${familyUuid}&childName=Elif`);
     assert.strictEqual(installPage.status, 200);
-    assert(installPage.body.includes("482915"));
-    assert(installPage.body.includes("Elif"));
+    assert(installPage.body.includes(familyUuid));
 
-    const child1 = await connectTestWs(port);
-    child1.sendJson({
+    // Aynı çocuk için 2 ayrı cihaz (dev-phone, dev-tablet)
+    const childPhone = await connectTestWs(port);
+    childPhone.sendJson({
       type: "REGISTER",
       role: "CHILD",
-      familyCode: "482915",
+      familyCode: familyUuid,
       childId: "c-elif",
-      deviceId: "dev-elif",
+      deviceId: "dev-phone",
       deviceName: "Elif Telefon",
     });
-    const r1 = await child1.nextMessage();
-    assert.strictEqual(r1.data.type, "REGISTERED");
+    await waitForType(childPhone, (m) => m.data && m.data.type === "REGISTERED");
 
-    const child2 = await connectTestWs(port);
-    child2.sendJson({
+    const childTablet = await connectTestWs(port);
+    childTablet.sendJson({
       type: "REGISTER",
       role: "CHILD",
-      familyCode: "482915",
-      childId: "c-ahmet",
-      deviceId: "dev-ahmet",
-      deviceName: "Ahmet Tablet",
+      familyCode: familyUuid,
+      childId: "c-elif",
+      deviceId: "dev-tablet",
+      deviceName: "Elif Tablet",
     });
-    const r2 = await child2.nextMessage();
-    assert.strictEqual(r2.data.type, "REGISTERED");
+    await waitForType(childTablet, (m) => m.data && m.data.type === "REGISTERED");
 
-    // 2 eş zamanlı veli bağlanıyor
+    // 2 eş zamanlı veli (Anne + Baba)
     const parent1 = await connectTestWs(port);
     parent1.sendJson({
       type: "REGISTER",
       role: "PARENT",
-      familyCode: "482915",
+      familyCode: familyUuid,
       deviceId: "parent-a",
-      deviceName: "Anne Telefonu",
+      deviceName: "Anne Tel",
+      parentTitle: "Anne",
+      contactIdentity: "anne@ornek.com",
     });
-    const pr1 = await parent1.nextMessage();
-    assert.strictEqual(pr1.data.type, "REGISTERED");
+    const pr1 = await waitForType(parent1, (m) => m.data && m.data.type === "REGISTERED");
     assert.strictEqual(pr1.data.peerOnline, true);
-
-    const devList = await parent1.nextMessage();
-    assert.strictEqual(devList.data.type, "DEVICE_LIST");
-    assert.strictEqual(devList.data.devices.length, 2);
-    await parent1.nextMessage(); // PARENT_LIST
 
     const parent2 = await connectTestWs(port);
     parent2.sendJson({
       type: "REGISTER",
       role: "PARENT",
-      familyCode: "482915",
+      familyCode: familyUuid,
       deviceId: "parent-b",
-      deviceName: "Baba Telefonu",
+      deviceName: "Baba Tel",
+      parentTitle: "Baba",
+      contactIdentity: "+905551112233",
     });
-    const pr2 = await parent2.nextMessage();
-    assert.strictEqual(pr2.data.type, "REGISTERED");
+    const pr2 = await waitForType(parent2, (m) => m.data && m.data.type === "REGISTERED");
     assert.strictEqual(pr2.data.parentCount, 2);
 
-    // İki veli farklı çocuklara bağımsız komut gönderebiliyor
+    // 2. cihaza (dev-tablet) özel deviceId ile bağımsız komut
     parent1.sendJson({
       type: "COMMAND",
-      command: "LOCK_DEVICE",
+      command: "START_COUNTDOWN",
       targetChildId: "c-elif",
-      targetDeviceId: "ALL",
-      reason: "Elif Mola",
+      targetDeviceId: "dev-tablet",
+      minutes: 10,
     });
+    const tabletCountdown = await waitForType(childTablet, (m) => m.data && m.data.command === "START_COUNTDOWN");
+    assert.strictEqual(tabletCountdown.data.minutes, 10);
+
+    // Ebeveynler arası sohbet & konum senkronu
+    parent1.sendJson({
+      type: "PARENT_CHAT",
+      text: "Elif ödevini bitirdi, 15 dk ekledim.",
+    });
+    const p2Chat = await waitForType(parent2, (m) => m.data && m.data.type === "PARENT_CHAT");
+    assert.strictEqual(p2Chat.data.senderTitle, "Anne");
+
+    parent2.sendJson({
+      type: "PARENT_LOCATION",
+      lat: 41.02,
+      lon: 29.01,
+      addressLabel: "Kadıköy",
+    });
+    const p1Loc = await waitForType(parent1, (m) => m.data && m.data.type === "PARENT_LOCATION");
+    assert.strictEqual(p1Loc.data.addressLabel, "Kadıköy");
+
+    // Korumayı uzaktan pasif/aktif yapma komutu dev-phone'a özel
     parent2.sendJson({
       type: "COMMAND",
-      command: "GRANT_REWARD",
-      targetChildId: "c-ahmet",
-      targetDeviceId: "ALL",
-      stars: 10,
-      bonusMinutes: 15,
+      command: "SET_PROTECTION_ACTIVE",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-phone",
+      active: false,
     });
+    const p1Off = await waitForType(childPhone, (m) => m.data && m.data.command === "SET_PROTECTION_ACTIVE");
+    assert.strictEqual(p1Off.data.active, false);
 
-    // Çocuk 1 sadece Elif komutunu almalı (PEER_STATUS mesajlarını atla)
-    let c1Cmd = null;
-    for (let i = 0; i < 6; i++) {
-      const m = await child1.nextMessage();
-      if (m.data.type === "COMMAND") { c1Cmd = m.data; break; }
-    }
-    assert.strictEqual(c1Cmd.command, "LOCK_DEVICE");
-    assert.strictEqual(c1Cmd.targetChildId, "c-elif");
-
-    let c2Cmd = null;
-    for (let i = 0; i < 6; i++) {
-      const m = await child2.nextMessage();
-      if (m.data.type === "COMMAND") { c2Cmd = m.data; break; }
-    }
-    assert.strictEqual(c2Cmd.command, "GRANT_REWARD");
-    assert.strictEqual(c2Cmd.targetChildId, "c-ahmet");
-
-    // Sesli çağrı hedef izolasyonu (sadece c-ahmet)
-    parent2.sendJson({
+    // Sesli binary yönlendirme (sadece dev-tablet)
+    parent1.sendJson({
       type: "COMMAND",
       command: "VOICE_CALL_START",
-      targetChildId: "c-ahmet",
-      targetDeviceId: "dev-ahmet",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
     });
-    const voiceStart = await child2.nextMessage();
-    assert.strictEqual(voiceStart.data.command, "VOICE_CALL_START");
-
+    await waitForType(childTablet, (m) => m.data && m.data.command === "VOICE_CALL_START");
     const pcm = Buffer.from([10, 20, 30, 40]);
-    parent2.sendBinary(pcm);
-    const tabVoice = await child2.nextMessage();
-    assert.strictEqual(tabVoice.kind, "binary");
+    parent1.sendBinary(pcm);
+    const tabVoice = await waitForType(childTablet, (m) => m.kind === "binary");
     assert(tabVoice.data.equals(pcm));
 
-    child1.close();
-    child2.close();
+    childPhone.close();
+    childTablet.close();
     parent1.close();
     parent2.close();
     console.log("ALL MULTI-DEVICE SERVER TESTS PASSED");

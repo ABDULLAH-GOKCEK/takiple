@@ -1,8 +1,10 @@
 /**
- * KalkanRehber Relay Server v3
- * - Coklu veli desteği (2. Veli aynı anda aynı aile odasında bağlanabilir, komutlar birbirine karışmaz).
- * - Bağımsız çocuk/cihaz oturum yönlendirmesi (targetDeviceId + targetChildId).
- * - Karekod (QR) kurulum sayfası (/install) ve uygulama içi OTA sürüm kontrolü (/api/version & /download/kalkanrehber.apk).
+ * KalkanRehber Relay Server v4
+ * - UUID tabanlı benzersiz familyId oda izolasyonu.
+ * - Benzersiz deviceId bazlı bağımsız çoklu çocuk cihazı yönlendirmesi.
+ * - Çoklu veli senkronizasyonu (eklenen çocuk/cihaz/politika tüm velilere anlık gider).
+ * - Ebeveynler arası sohbet (PARENT_CHAT), konum paylaşımı (PARENT_LOCATION) ve sesli iletişim (PARENT_VOICE).
+ * - /health, /version, /api/version, /install ve /download/kalkanrehber.apk uç noktaları.
  */
 
 const http = require("http");
@@ -32,10 +34,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 4,
-    versionName: "2.2.0",
+    versionCode: 5,
+    versionName: "3.0.0",
     downloadUrl: "/download/kalkanrehber.apk",
-    releaseNotes: "Yeni KalkanRehber sürümü hazır.",
+    releaseNotes: "Yeni KalkanRehber v3.0.0 sürümü hazır.",
     mandatory: false,
   };
   try {
@@ -59,6 +61,7 @@ function getOrCreateRoom(code) {
       children: new Map(),
       pendingForParents: [],
       pendingForChild: new Map(),
+      parentLocations: new Map(),
     };
     rooms.set(code, room);
   }
@@ -75,9 +78,9 @@ function sendToAllParents(room, text, excludeClient = null) {
   return delivered;
 }
 
-function sendBinaryToParents(room, buf) {
+function sendBinaryToParents(room, buf, excludeClient = null) {
   for (const p of room.parents.values()) {
-    if (p && !p.closed) {
+    if (p && !p.closed && p !== excludeClient) {
       p.sendBinary(buf);
     }
   }
@@ -97,6 +100,8 @@ function buildParentListPayload(room) {
       parents.push({
         deviceId,
         deviceName: client.deviceName,
+        parentTitle: client.parentTitle || "Veli",
+        contactIdentity: client.contactIdentity || "",
         online: true,
       });
     }
@@ -147,7 +152,7 @@ function deliverOrQueueToChild(room, devId, info, raw) {
     }
     const q = room.pendingForChild.get(devId);
     q.push(raw);
-    if (q.length > 50) q.shift();
+    if (q.length > 80) q.shift();
   }
 }
 
@@ -238,8 +243,11 @@ class WsClient {
     this.deviceId = null;
     this.childId = "";
     this.deviceName = "Cihaz";
+    this.parentTitle = "Veli";
+    this.contactIdentity = "";
     this.activeVoiceTargetDeviceId = null;
     this.activeVoiceTargetChildId = null;
+    this.activeVoiceTargetRole = "CHILD";
     this.closed = false;
 
     socket.on("data", (chunk) => this.handleData(chunk));
@@ -317,14 +325,18 @@ class WsClient {
       const room = rooms.get(this.familyCode);
       if (!room) return;
       if (this.role === "PARENT") {
-        const targets = resolveTargetChildren(
-          room,
-          this.activeVoiceTargetDeviceId,
-          this.activeVoiceTargetChildId
-        );
-        for (const [, info] of targets) {
-          if (info.client && !info.client.closed) {
-            info.client.sendBinary(payload);
+        if (this.activeVoiceTargetRole === "PARENT") {
+          sendBinaryToParents(room, payload, this);
+        } else {
+          const targets = resolveTargetChildren(
+            room,
+            this.activeVoiceTargetDeviceId,
+            this.activeVoiceTargetChildId
+          );
+          for (const [, info] of targets) {
+            if (info.client && !info.client.closed) {
+              info.client.sendBinary(payload);
+            }
           }
         }
       } else {
@@ -342,19 +354,22 @@ class WsClient {
     }
 
     if (msg.type === "REGISTER") {
-      const code = String(msg.familyCode || "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+      // UUID ve kısa kodların tümünü destekle (tireler korunur)
+      const code = String(msg.familyCode || "").replace(/[^0-9A-Za-z-]/g, "").toUpperCase();
       const role = msg.role === "PARENT" ? "PARENT" : "CHILD";
       if (!code) {
-        this.sendText(JSON.stringify({ type: "ERROR", message: "Geçersiz veli/aile kodu." }));
+        this.sendText(JSON.stringify({ type: "ERROR", message: "Geçersiz aile kimliği (familyId)." }));
         return;
       }
 
       this.detachFromRoom();
       this.familyCode = code;
       this.role = role;
-      this.deviceId = String(msg.deviceId || (role === "PARENT" ? `parent-${Date.now()}` : "child-dev-1"));
+      this.deviceId = String(msg.deviceId || (role === "PARENT" ? `parent-${Date.now()}` : `child-${Date.now()}`));
       this.childId = String(msg.childId || "");
       this.deviceName = String(msg.deviceName || (role === "PARENT" ? "Veli Cihazı" : "Çocuk Cihazı"));
+      this.parentTitle = String(msg.parentTitle || "Veli");
+      this.contactIdentity = String(msg.contactIdentity || "");
 
       const room = getOrCreateRoom(code);
       const versionInfo = readVersionInfo();
@@ -380,6 +395,10 @@ class WsClient {
         );
         this.sendText(buildDeviceListPayload(room));
         sendToAllParents(room, buildParentListPayload(room));
+
+        for (const locJson of room.parentLocations.values()) {
+          this.sendText(locJson);
+        }
 
         for (const info of room.children.values()) {
           if (info.lastSnapshot) this.sendText(info.lastSnapshot);
@@ -476,12 +495,61 @@ class WsClient {
         return;
       }
 
+      // Ebeveynler arası sohbet, konum paylaşımı ve sesli arama
+      if (msg.type === "PARENT_CHAT" || msg.type === "PARENT_LOCATION" || msg.type === "PARENT_VOICE") {
+        const payloadObj = {
+          ...msg,
+          senderParentId: this.deviceId,
+          senderTitle: msg.senderTitle || this.parentTitle || "Veli",
+          timestamp: msg.timestamp || Date.now(),
+        };
+        const outRaw = JSON.stringify(payloadObj);
+        if (msg.type === "PARENT_LOCATION") {
+          room.parentLocations.set(this.deviceId, outRaw);
+        }
+        if (msg.type === "PARENT_VOICE") {
+          if (msg.action === "START") {
+            this.activeVoiceTargetRole = "PARENT";
+          } else if (msg.action === "STOP") {
+            this.activeVoiceTargetRole = "CHILD";
+          }
+        }
+        sendToAllParents(room, outRaw, this);
+        return;
+      }
+
+      // Veli profil ekleme / silme / senkronizasyon
+      if (msg.type === "CHILD_PROFILE_SYNC" || msg.type === "CHILD_REMOVED") {
+        const syncMsg = JSON.stringify({
+          ...msg,
+          senderParentId: this.deviceId,
+        });
+        if (msg.type === "CHILD_REMOVED" && msg.childId) {
+          for (const [dId, info] of Array.from(room.children.entries())) {
+            if (info.childId === msg.childId) {
+              deliverOrQueueToChild(room, dId, info, JSON.stringify({
+                type: "COMMAND",
+                command: "UNPAIR_DEVICE",
+                targetChildId: msg.childId,
+                targetDeviceId: dId,
+              }));
+              room.children.delete(dId);
+            }
+          }
+          sendToAllParents(room, buildDeviceListPayload(room));
+        }
+        sendToAllParents(room, syncMsg, this);
+        return;
+      }
+
       const targetDeviceId = msg.targetDeviceId || "";
       const targetChildId = msg.targetChildId || "";
       if (msg.command === "VOICE_CALL_START") {
+        this.activeVoiceTargetRole = "CHILD";
         this.activeVoiceTargetDeviceId = targetDeviceId || null;
         this.activeVoiceTargetChildId = targetChildId || null;
       } else if (msg.command === "VOICE_CALL_STOP") {
+        this.activeVoiceTargetRole = "CHILD";
         this.activeVoiceTargetDeviceId = null;
         this.activeVoiceTargetChildId = null;
       }
@@ -496,7 +564,7 @@ class WsClient {
         sendToAllParents(room, buildDeviceListPayload(room));
       }
 
-      // Diğer bağlı veliye çocuk durum değişikliğini senkronize et
+      // Aynı oda içindeki diğer veliye senkronize et
       if (room.parents.size > 1 && (msg.type === "POLICY_UPDATE" || msg.type === "COMMAND")) {
         const syncMsg = JSON.stringify({
           ...msg,
@@ -567,7 +635,7 @@ function escapeHtml(str) {
 }
 
 function renderInstallPage(query) {
-  const code = escapeHtml(query.get("code") || "482915");
+  const code = escapeHtml(query.get("code") || "");
   const childName = escapeHtml(query.get("childName") || "Çocuk");
   const roleHint = escapeHtml(query.get("role") || "CHILD");
   const versionInfo = readVersionInfo();
@@ -585,7 +653,7 @@ function renderInstallPage(query) {
     .card { max-width: 440px; margin: 24px auto; background: #fff; color: #0f172a; border-radius: 20px; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.25); }
     h1 { margin: 0 0 8px; font-size: 22px; color: #0b1f3a; }
     .code-box { background: #ecfeff; border: 2px dashed #0d9488; border-radius: 14px; padding: 14px; text-align: center; margin: 16px 0; }
-    .code { font-size: 30px; font-weight: 800; letter-spacing: 5px; color: #0b1f3a; }
+    .code { font-size: 18px; font-weight: 800; word-break: break-all; color: #0b1f3a; }
     .btn { display: block; width: 100%; box-sizing: border-box; text-align: center; background: #0d9488; color: #fff; text-decoration: none; font-weight: 700; padding: 15px; border-radius: 12px; font-size: 16px; margin-top: 12px; }
     .note { font-size: 13px; color: #475569; line-height: 1.5; margin-top: 14px; }
     ol { padding-left: 18px; font-size: 13px; color: #334155; line-height: 1.6; }
@@ -596,7 +664,7 @@ function renderInstallPage(query) {
     <h1>🛡️ KalkanRehber v${escapeHtml(versionInfo.versionName)}</h1>
     <p><strong>${roleLabel}</strong> kurulumu veya güncellemesi için hazır.</p>
     <div class="code-box">
-      <div style="font-size:12px;color:#0d9488;font-weight:700;">AİLE KODU</div>
+      <div style="font-size:12px;color:#0d9488;font-weight:700;">AİLE KİMLİĞİ (UUID)</div>
       <div class="code">${code}</div>
     </div>
     ${
@@ -608,7 +676,7 @@ function renderInstallPage(query) {
       <strong>Kurulum / Güncelleme Adımları:</strong>
       <ol>
         <li>Butona dokunup APK dosyasını indirin ve mevcut uygulamanın üzerine yükleyin (veriler korunur).</li>
-        <li>İlk kurulumsa rolünüzü seçip <strong>${code}</strong> kodunu girin veya karekodu okutun.</li>
+        <li>İlk kurulumsa rolünüzü seçip karekodu okutun veya aile kimliğini girin.</li>
       </ol>
     </div>
   </div>
@@ -626,9 +694,10 @@ function createServer() {
       res.end(
         JSON.stringify({
           status: "ok",
-          service: "KalkanRehber Relay Server v3",
+          service: "KalkanRehber Relay Server v4",
           activeRooms: rooms.size,
           apkAvailable: Boolean(findApkPath()),
+          ...versionInfo,
           latestVersion: versionInfo,
           timestamp: new Date().toISOString(),
         })
@@ -636,7 +705,7 @@ function createServer() {
       return;
     }
 
-    if (parsedUrl.pathname === "/api/version") {
+    if (parsedUrl.pathname === "/version" || parsedUrl.pathname === "/api/version") {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(readVersionInfo()));
       return;
@@ -658,7 +727,7 @@ function createServer() {
       const stat = fs.statSync(apkPath);
       res.writeHead(200, {
         "Content-Type": "application/vnd.android.package-archive",
-        "Content-Disposition": 'attachment; filename="KalkanRehber.apk"',
+        "Content-Disposition": 'attachment; filename="KalkanRehber-Release.apk"',
         "Content-Length": stat.size,
       });
       fs.createReadStream(apkPath).pipe(res);
@@ -667,9 +736,9 @@ function createServer() {
 
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
     res.end(
-      "KalkanRehber Sunucusu v3 Calisiyor.\n" +
+      "KalkanRehber Sunucusu v4 Calisiyor.\n" +
         "WebSocket: ws://<IP>:" + PORT + "\n" +
-        "Surum Kontrol: http://<IP>:" + PORT + "/api/version\n" +
+        "Surum Kontrol: http://<IP>:" + PORT + "/version\n" +
         "Karekod Kurulum Sayfasi: http://<IP>:" + PORT + "/install\n"
     );
   });
@@ -713,7 +782,7 @@ if (require.main === module) {
   const server = createServer();
   server.listen(PORT, HOST, () => {
     const ips = getLocalIps();
-    console.log(`[KalkanRehber v3] Sunucu baslatildi -> Port: ${PORT}`);
+    console.log(`[KalkanRehber v4] Sunucu baslatildi -> Port: ${PORT}`);
     for (const ip of ips) {
       console.log(`  - WebSocket: ws://${ip}:${PORT}`);
       console.log(`  - QR Kurulum: http://${ip}:${PORT}/install`);
