@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "3.2.0",
+  "versionCode": 9,
+  "versionName": "3.2.1",
   "downloadUrl": "/download/kalkanrehber.apk",
-  "releaseNotes": "BilgePusula v3.2.0: Velide canli geri sayim, Anne/Baba rol secimi, gunluk ilk acilis egitim kilidi ve sonsuz dongu duzeltmesi, MEB/MEBI tarzı genisletilmis soru havuzu, watchdog guvencesi, akilli odev tarayici bulut analizi, gorsel cocuk secimi/profil ve cihaza ozel panel, coklu veli tek kumanda, gunun ozlu sozu ve ayeti (hafiz sesli), gercek cevrimici bilgisi.",
+  "releaseNotes": "BilgePusula v3.2.1: Acilis sertlestirmesi - uygulama artik bozuk durum/izin/JSON hatalarinda sessizce kapanmiyor; guvenli hata ekrani ve otomatik yeniden baslatma ile aciliyor, veriler korunuyor. Servisler (monitor/ses/VPN) ve gece yarisi sifirlamasi hata durumunda da dayanikli calisir.",
   "mandatory": false
 }
