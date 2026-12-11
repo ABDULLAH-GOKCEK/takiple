@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "3.1.1",
+  "versionCode": 8,
+  "versionName": "3.2.0",
   "downloadUrl": "/download/kalkanrehber.apk",
-  "releaseNotes": "BilgePusula v3.1.1: Uygulama adi BilgePusula olarak guncellendi (paket adi com.yazili.cocuktakip ve OTA yolu korundu). Kalici ANDROID_ID ile cihaz tekrari onlendi, birlesik gunluk Maarif + Okuma gorev kilidi, isManualUnlocked sinirsiz veli serbest zamani ve kaydirmasiz buton odakli tasarim.",
+  "releaseNotes": "BilgePusula v3.2.0: Velide canli geri sayim, Anne/Baba rol secimi, gunluk ilk acilis egitim kilidi ve sonsuz dongu duzeltmesi, MEB/MEBI tarzı genisletilmis soru havuzu, watchdog guvencesi, akilli odev tarayici bulut analizi, gorsel cocuk secimi/profil ve cihaza ozel panel, coklu veli tek kumanda, gunun ozlu sozu ve ayeti (hafiz sesli), gercek cevrimici bilgisi.",
   "mandatory": false
 }

@@ -290,6 +290,28 @@ async function run() {
     const manualOnChild = await waitForType(childPhoneUpgraded, (m) => m.data && m.data.command === "SET_MANUAL_UNLOCK");
     assert.strictEqual(manualOnChild.data.unlocked, true);
 
+    // v3.2.0 Madde 10: Tek kumanda senkronu — parent1 komutu parent2'ye seq ile yansır
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "ADJUST_MINUTES",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      deltaMinutes: 15,
+    });
+    const p2Sync = await waitForType(parent2, (m) => m.data && m.data.command === "ADJUST_MINUTES");
+    assert.strictEqual(p2Sync.data.senderParentId, "parent-a");
+    assert(typeof p2Sync.data.seq === "number" && p2Sync.data.seq > 0);
+
+    // v3.2.0 Madde 15: PING/PONG heartbeat
+    parent2.sendJson({ type: "PING" });
+    const pong = await waitForType(parent2, (m) => m.data && m.data.type === "PONG");
+    assert(typeof pong.data.ts === "number");
+
+    // v3.2.0 Madde 14: Veliler arası ses (PARENT_VOICE) yönlendirmesi
+    parent1.sendJson({ type: "PARENT_VOICE", action: "START" });
+    const pv = await waitForType(parent2, (m) => m.data && m.data.type === "PARENT_VOICE" && m.data.action === "START");
+    assert.strictEqual(pv.data.senderParentId, "parent-a");
+
     childPhoneUpgraded.close();
     childTablet.close();
     parent1.close();

@@ -1,6 +1,12 @@
-# BilgePusula (v3.1.1) Bulut Sunucu (`wss://`) Kurulum Rehberi — **v3.1.1**
+# BilgePusula (v3.2.0) Bulut Sunucu (`wss://`) Kurulum Rehberi — **v3.2.0**
 
 Bu rehber, Veli ve Çocuk cihazlarının dünyanın her yerinden (Wi-Fi + 4.5G/5G mobil internet) haberleşebilmesi için [server.js](file:///d:/YAZILI-HAZIRLIK/CocukTakipApp/server/server.js) sunucusunu ücretsiz bir bulut adresine nasıl yükleyeceğinizi adım adım anlatır.
+
+## Sürüm 3.2.0 Yenilikleri
+- **Canlı geri sayım & gerçek çevrimiçi:** Snapshot'ta `remainingSecondsToday` + `lastSeenOnlineMs`; sunucuda 90 sn heartbeat sweep ile zombi soket temizliği.
+- **Tek kumanda:** `POLICY_UPDATE`/`COMMAND` diğer veliye `seq` + `senderParentId` ile yansır; çakışma istemcide elenir.
+- **Veliler arası ses onarımı:** `PARENT_VOICE` binary yönlendirmesi test ile doğrulandı; mikrofon izni kontrolü eklendi.
+- **Paket/OTA korundu:** `com.yazili.cocuktakip`, `/download/kalkanrehber.apk` aynı; yalnızca `versionCode 8 / versionName 3.2.0`.
 
 ## Sürüm 3.1.1 Yenilikleri
 - **Marka Adı Güncellemesi:** Uygulamanın görünen adı `BilgePusula` oldu (`versionCode: 7`, `versionName: "3.1.1"`). Paket adı (`com.yazili.cocuktakip`), OTA dosya adları (`KalkanRehber-Release.apk`, `/download/kalkanrehber.apk`) ve sunucu uç noktaları OTA uyumluluğu için aynen korundu.

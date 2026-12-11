@@ -34,8 +34,8 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 7,
-    versionName: "3.1.1",
+    versionCode: 8,
+    versionName: "3.2.0",
     downloadUrl: "/download/kalkanrehber.apk",
     releaseNotes: "Kalıcı ANDROID_ID ile cihaz tekrarı önlendi, birleşik günlük Maarif + Okuma görev kilidi, isManualUnlocked sınırsız veli serbest zamanı ve kaydırmasız buton odaklı yeni tasarım.",
     mandatory: false,
@@ -249,6 +249,9 @@ class WsClient {
     this.activeVoiceTargetChildId = null;
     this.activeVoiceTargetRole = "CHILD";
     this.closed = false;
+    // Madde 15: Heartbeat damgası — zombi soket tespiti için kullanılır
+    this.lastSeenMs = Date.now();
+    this.lastPongMs = Date.now();
 
     socket.on("data", (chunk) => this.handleData(chunk));
     socket.on("close", () => this.handleClose());
@@ -285,6 +288,8 @@ class WsClient {
   }
 
   handleData(chunk) {
+    this.lastSeenMs = Date.now();
+    this.lastPongMs = Date.now();
     this.buffer = Buffer.concat([this.buffer, chunk]);
     this.buffer = parseWsFrames(this.buffer, ({ fin, opcode, payload }) => {
       if (opcode === 0x8) {
@@ -296,6 +301,7 @@ class WsClient {
         return;
       }
       if (opcode === 0xA) {
+        this.lastPongMs = Date.now();
         return;
       }
 
@@ -469,7 +475,13 @@ class WsClient {
     }
 
     if (msg.type === "PING") {
+      this.lastSeenMs = Date.now();
+      this.lastPongMs = Date.now();
       this.sendText(JSON.stringify({ type: "PONG", ts: Date.now() }));
+      return;
+    }
+    if (msg.type === "PONG") {
+      this.lastPongMs = Date.now();
       return;
     }
 
@@ -587,11 +599,16 @@ class WsClient {
         sendToAllParents(room, buildDeviceListPayload(room));
       }
 
-      // Aynı oda içindeki diğer veliye senkronize et
+      // Aynı oda içindeki diğer veliye senkronize et (Madde 10: tek kumanda)
+      // senderParentId + seq eklenir; alıcı veli yalnızca kendi gönderdiği
+      // komutu yok sayar, diğer velinin komutunu uygular. Sıra numarası ile
+      // çakışan/eski komutlar istemcide elenir.
       if (room.parents.size > 1 && (msg.type === "POLICY_UPDATE" || msg.type === "COMMAND")) {
+        room.commandSeq = (room.commandSeq || 0) + 1;
         const syncMsg = JSON.stringify({
           ...msg,
           senderParentId: this.deviceId,
+          seq: room.commandSeq,
         });
         sendToAllParents(room, syncMsg, this);
       }
@@ -707,6 +724,29 @@ function renderInstallPage(query) {
 </html>`;
 }
 
+// Madde 15: Heartbeat sweep — 90 sn'den uzun süredir pong göndermeyen
+// zombi soketleri kapatır ve çevrimiçi durumunu anında düzeltir.
+function startHeartbeatSweep() {
+  const interval = setInterval(() => {
+    const now = Date.now();
+    for (const room of rooms.values()) {
+      for (const client of Array.from(room.parents.values())) {
+        if (!client.closed && now - (client.lastPongMs || now) > 90000) {
+          try { client.close(); } catch { /* yoksay */ }
+        }
+      }
+      for (const info of Array.from(room.children.values())) {
+        const c = info.client;
+        if (c && !c.closed && now - (c.lastPongMs || now) > 90000) {
+          try { c.close(); } catch { /* yoksay */ }
+        }
+      }
+    }
+  }, 30000);
+  if (interval.unref) interval.unref();
+  return interval;
+}
+
 function createServer() {
   const server = http.createServer((req, res) => {
     const parsedUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
@@ -802,6 +842,7 @@ function getLocalIps() {
 }
 
 if (require.main === module) {
+  startHeartbeatSweep();
   const server = createServer();
   server.listen(PORT, HOST, () => {
     const ips = getLocalIps();
@@ -813,4 +854,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, rooms };
+module.exports = { createServer, rooms, startHeartbeatSweep };
