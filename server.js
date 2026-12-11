@@ -34,10 +34,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 5,
-    versionName: "3.0.0",
+    versionCode: 6,
+    versionName: "3.1.0",
     downloadUrl: "/download/kalkanrehber.apk",
-    releaseNotes: "Yeni KalkanRehber v3.0.0 sürümü hazır.",
+    releaseNotes: "Kalıcı ANDROID_ID ile cihaz tekrarı önlendi, birleşik günlük Maarif + Okuma görev kilidi, isManualUnlocked sınırsız veli serbest zamanı ve kaydırmasız buton odaklı yeni tasarım.",
     mandatory: false,
   };
   try {
@@ -532,6 +532,12 @@ class WsClient {
           }
         }
         sendToAllParents(room, outRaw, this);
+        // Veli konumu çocuk cihazlarına da iletilir (çocuk ekranı "Konumu Haritada Aç" butonu)
+        if (msg.type === "PARENT_LOCATION") {
+          for (const info of room.children.values()) {
+            if (info.client && !info.client.closed) info.client.sendText(outRaw);
+          }
+        }
         return;
       }
 

@@ -1,6 +1,12 @@
-# KalkanRehber Bulut Sunucu (`wss://`) Kurulum Rehberi
+# KalkanRehber Bulut Sunucu (`wss://`) Kurulum Rehberi — **v3.1.0**
 
 Bu rehber, Veli ve Çocuk cihazlarının dünyanın her yerinden (Wi-Fi + 4.5G/5G mobil internet) haberleşebilmesi için [server.js](file:///d:/YAZILI-HAZIRLIK/CocukTakipApp/server/server.js) sunucusunu ücretsiz bir bulut adresine nasıl yükleyeceğinizi adım adım anlatır.
+
+## Sürüm 3.1.0 Yenilikleri
+- **Acil Çağrı Harita Tıklanabilirliği:** `PARENT_LOCATION` mesajındaki `lat/lon` verisi ile `geo:` intent açma; çocuk ekranında "Acil Çağrı Geldi" kartında "Konumu Haritada Aç" butonu eklendi.
+- **TTS Tamamlandı Bildirimi:** `GuardianVoiceService.playTts` → `onDone` seslendirme bitince "🔊 Sesli Mesaj Çalındı" local notification.
+- **PARENT_LOCATION Çoklu Rol Desteği:** Mesaj artık çocuk rolünde de işlenir; çocuk cihazı veli konumunu alıp saklar ve harita butonu ile görüntüler.
+- Sunucu tarafında `PARENT_LOCATION` broadcast mantığı değişmedi (her odada son konum saklanır, yeni bağlananlara iletilir).
 
 ---
 
