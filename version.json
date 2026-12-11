@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "3.2.1",
+  "versionCode": 10,
+  "versionName": "3.2.2",
   "downloadUrl": "/download/kalkanrehber.apk",
-  "releaseNotes": "BilgePusula v3.2.1: Acilis sertlestirmesi - uygulama artik bozuk durum/izin/JSON hatalarinda sessizce kapanmiyor; guvenli hata ekrani ve otomatik yeniden baslatma ile aciliyor, veriler korunuyor. Servisler (monitor/ses/VPN) ve gece yarisi sifirlamasi hata durumunda da dayanikli calisir.",
+  "releaseNotes": "BilgePusula v3.2.2: Mobil veride internet kesintisi giderildi - DNS artik 1.1.1.3, 1.1.1.1, 9.9.9.9, 8.8.8.8 zincirini dener; IPv6 DNS de desteklenir. Veli cihazinda veya serbest zamanda VPN otomatik kapanir; tunel kurulamazsa stale VPN birakmadan servis kendini kapatir.",
   "mandatory": false
 }
