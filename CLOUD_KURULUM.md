@@ -1,6 +1,9 @@
-# KalkanRehber Bulut Sunucu (`wss://`) Kurulum Rehberi — **v3.1.0**
+# BilgePusula (v3.1.1) Bulut Sunucu (`wss://`) Kurulum Rehberi — **v3.1.1**
 
 Bu rehber, Veli ve Çocuk cihazlarının dünyanın her yerinden (Wi-Fi + 4.5G/5G mobil internet) haberleşebilmesi için [server.js](file:///d:/YAZILI-HAZIRLIK/CocukTakipApp/server/server.js) sunucusunu ücretsiz bir bulut adresine nasıl yükleyeceğinizi adım adım anlatır.
+
+## Sürüm 3.1.1 Yenilikleri
+- **Marka Adı Güncellemesi:** Uygulamanın görünen adı `BilgePusula` oldu (`versionCode: 7`, `versionName: "3.1.1"`). Paket adı (`com.yazili.cocuktakip`), OTA dosya adları (`KalkanRehber-Release.apk`, `/download/kalkanrehber.apk`) ve sunucu uç noktaları OTA uyumluluğu için aynen korundu.
 
 ## Sürüm 3.1.0 Yenilikleri
 - **Acil Çağrı Harita Tıklanabilirliği:** `PARENT_LOCATION` mesajındaki `lat/lon` verisi ile `geo:` intent açma; çocuk ekranında "Acil Çağrı Geldi" kartında "Konumu Haritada Aç" butonu eklendi.

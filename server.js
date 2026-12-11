@@ -1,5 +1,5 @@
 /**
- * KalkanRehber Relay Server v4
+ * BilgePusula Relay Server v4
  * - UUID tabanlı benzersiz familyId oda izolasyonu.
  * - Benzersiz deviceId bazlı bağımsız çoklu çocuk cihazı yönlendirmesi.
  * - Çoklu veli senkronizasyonu (eklenen çocuk/cihaz/politika tüm velilere anlık gider).
@@ -34,8 +34,8 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 6,
-    versionName: "3.1.0",
+    versionCode: 7,
+    versionName: "3.1.1",
     downloadUrl: "/download/kalkanrehber.apk",
     releaseNotes: "Kalıcı ANDROID_ID ile cihaz tekrarı önlendi, birleşik günlük Maarif + Okuma görev kilidi, isManualUnlocked sınırsız veli serbest zamanı ve kaydırmasız buton odaklı yeni tasarım.",
     mandatory: false,
@@ -670,7 +670,7 @@ function renderInstallPage(query) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>KalkanRehber Kurulumu (v${escapeHtml(versionInfo.versionName)})</title>
+  <title>BilgePusula Kurulumu (v${escapeHtml(versionInfo.versionName)})</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b1f3a; color: #fff; margin: 0; padding: 20px; }
     .card { max-width: 440px; margin: 24px auto; background: #fff; color: #0f172a; border-radius: 20px; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.25); }
@@ -684,7 +684,7 @@ function renderInstallPage(query) {
 </head>
 <body>
   <div class="card">
-    <h1>🛡️ KalkanRehber v${escapeHtml(versionInfo.versionName)}</h1>
+    <h1>🛡️ BilgePusula v${escapeHtml(versionInfo.versionName)}</h1>
     <p><strong>${roleLabel}</strong> kurulumu veya güncellemesi için hazır.</p>
     <div class="code-box">
       <div style="font-size:12px;color:#0d9488;font-weight:700;">AİLE KİMLİĞİ (UUID)</div>
@@ -717,7 +717,7 @@ function createServer() {
       res.end(
         JSON.stringify({
           status: "ok",
-          service: "KalkanRehber Relay Server v4",
+          service: "BilgePusula Relay Server v4",
           activeRooms: rooms.size,
           apkAvailable: Boolean(findApkPath()),
           ...versionInfo,
@@ -759,7 +759,7 @@ function createServer() {
 
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
     res.end(
-      "KalkanRehber Sunucusu v4 Calisiyor.\n" +
+      "BilgePusula Sunucusu v4 Calisiyor.\n" +
         "WebSocket: ws://<IP>:" + PORT + "\n" +
         "Surum Kontrol: http://<IP>:" + PORT + "/version\n" +
         "Karekod Kurulum Sayfasi: http://<IP>:" + PORT + "/install\n"
@@ -805,7 +805,7 @@ if (require.main === module) {
   const server = createServer();
   server.listen(PORT, HOST, () => {
     const ips = getLocalIps();
-    console.log(`[KalkanRehber v4] Sunucu baslatildi -> Port: ${PORT}`);
+    console.log(`[BilgePusula v4] Sunucu baslatildi -> Port: ${PORT}`);
     for (const ip of ips) {
       console.log(`  - WebSocket: ws://${ip}:${PORT}`);
       console.log(`  - QR Kurulum: http://${ip}:${PORT}/install`);

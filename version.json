@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "3.1.0",
+  "versionCode": 7,
+  "versionName": "3.1.1",
   "downloadUrl": "/download/kalkanrehber.apk",
-  "releaseNotes": "Kalici ANDROID_ID ile cihaz tekrari onlendi, birlesik gunluk Maarif + Okuma gorev kilidi, isManualUnlocked sinirsiz veli serbest zamani ve kaydirmasiz buton odakli yeni tasarim.",
+  "releaseNotes": "BilgePusula v3.1.1: Uygulama adi BilgePusula olarak guncellendi (paket adi com.yazili.cocuktakip ve OTA yolu korundu). Kalici ANDROID_ID ile cihaz tekrari onlendi, birlesik gunluk Maarif + Okuma gorev kilidi, isManualUnlocked sinirsiz veli serbest zamani ve kaydirmasiz buton odakli tasarim.",
   "mandatory": false
 }
