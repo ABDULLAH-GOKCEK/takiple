@@ -1,0 +1,452 @@
+package com.yazili.cocuktakip.ui.components
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.yazili.cocuktakip.ui.theme.NavyPrimary
+import com.yazili.cocuktakip.ui.theme.SafeGreen
+import com.yazili.cocuktakip.ui.theme.TealSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import android.util.Base64
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun formatTime(timestamp: Long): String {
+    val sdf = SimpleDateFormat("HH:mm", Locale("tr", "TR"))
+    return sdf.format(Date(timestamp))
+}
+
+@Composable
+fun AutoSizeText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    maxFontSize: TextUnit = 14.sp,
+    minFontSize: TextUnit = 7.sp,
+    stepSp: Float = 0.5f,
+    fontWeight: FontWeight? = null,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    textAlign: TextAlign? = null,
+    maxLines: Int = 1
+) {
+    var fontSize by remember(text, maxFontSize, minFontSize, maxLines) { mutableStateOf(maxFontSize) }
+    var readyToDraw by remember(text, maxFontSize, minFontSize, maxLines) { mutableStateOf(false) }
+
+    Text(
+        text = text,
+        color = color,
+        fontSize = fontSize,
+        lineHeight = if (maxLines > 1) (fontSize.value + 2f).sp else TextUnit.Unspecified,
+        fontWeight = fontWeight,
+        letterSpacing = letterSpacing,
+        textAlign = textAlign,
+        maxLines = maxLines,
+        softWrap = maxLines > 1,
+        overflow = TextOverflow.Clip,
+        modifier = modifier.drawWithContent {
+            if (readyToDraw) drawContent()
+        },
+        onTextLayout = { result ->
+            val overflowed = result.didOverflowWidth || result.didOverflowHeight
+            if (overflowed && fontSize.value > minFontSize.value) {
+                val next = (fontSize.value - stepSp).coerceAtLeast(minFontSize.value)
+                fontSize = next.sp
+            } else {
+                readyToDraw = true
+            }
+        }
+    )
+}
+
+@Composable
+fun StatusPill(
+    text: String,
+    bgColor: Color,
+    textColor: Color = Color.White,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .wrapContentWidth(unbounded = false)
+            .background(bgColor, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
+
+@Composable
+fun SectionHeader(title: String, subtitle: String? = null) {
+    Column(modifier = Modifier.padding(vertical = 2.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+        }
+    }
+}
+
+/**
+ * Seçilen galeri/kamera görselini küçültüp (max 160px) sıkıştırılmış JPEG Base64 data URI'sine çevirir;
+ * ayrıca yerel önizleme kopyasını günceller (v3.8.0 ortak profil paylaşımı için kota dostu).
+ */
+fun savePickedAvatarToInternalFile(context: Context, sourceUri: Uri, prefix: String = "avatar"): String {
+    return runCatching {
+        val optsBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, optsBounds)
+        }
+        val maxSide = maxOf(optsBounds.outWidth, optsBounds.outHeight).coerceAtLeast(1)
+        val sampleSize = (maxSide / 160).coerceAtLeast(1)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, opts)
+        } ?: return@runCatching sourceUri.toString()
+
+        val scale = (160f / maxOf(decoded.width, decoded.height).coerceAtLeast(1)).coerceAtMost(1f)
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).toInt().coerceAtLeast(32),
+                (decoded.height * scale).toInt().coerceAtLeast(32),
+                true
+            ).also { if (it !== decoded) decoded.recycle() }
+        } else {
+            decoded
+        }
+
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 72, baos)
+        val bytes = baos.toByteArray()
+        runCatching {
+            val dir = File(context.filesDir, "avatars").apply { mkdirs() }
+            val outFile = File(dir, "${prefix}_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(outFile).use { it.write(bytes) }
+        }
+        scaled.recycle()
+        "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }.getOrDefault(sourceUri.toString())
+}
+
+/**
+ * Emoji veya galeri/selfie fotoğrafını dairesel profil rozeti olarak gösterir.
+ */
+@Composable
+fun ProfileAvatarView(
+    emoji: String,
+    imageUri: String,
+    size: Dp = 40.dp,
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = Color(0xFFE0F2FE),
+    borderColor: Color = TealSecondary
+) {
+    val context = LocalContext.current
+    var loadedBitmap by remember(imageUri) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(imageUri) {
+        loadedBitmap = if (imageUri.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val bmp: Bitmap? = if (imageUri.startsWith("data:image", ignoreCase = true)) {
+                        val commaIdx = imageUri.indexOf(',')
+                        if (commaIdx > 0) {
+                            val b64 = imageUri.substring(commaIdx + 1)
+                            val raw = Base64.decode(b64, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                        } else null
+                    } else {
+                        val uri = Uri.parse(imageUri)
+                        if (uri.scheme == "file" && uri.path != null) {
+                            BitmapFactory.decodeFile(uri.path)
+                        } else {
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                BitmapFactory.decodeStream(stream)
+                            }
+                        }
+                    }
+                    bmp?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(backgroundColor)
+            .border(1.5.dp, borderColor, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        val img = loadedBitmap
+        if (img != null) {
+            Image(
+                bitmap = img,
+                contentDescription = "Profil Görseli",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = emoji.ifBlank { "👤" },
+                fontSize = (size.value * 0.52f).sp
+            )
+        }
+    }
+}
+
+val PRESET_PROFILE_EMOJIS = listOf(
+    "🧒", "👧", "👦", "🧑", "👩", "👨", "🦸", "🤖",
+    "🦁", "🐼", "🦊", "🦉", "🚀", "🌟", "🎓", "🛡️"
+)
+
+/**
+ * Hem veliler hem çocuklar için emoji, galeri fotoğrafı veya kamera selfie seçimi.
+ */
+@Composable
+fun ProfileAvatarPickerDialog(
+    title: String,
+    currentEmoji: String,
+    currentImageUri: String,
+    onSave: (emoji: String, imageUri: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var selectedEmoji by remember(currentEmoji) { mutableStateOf(currentEmoji.ifBlank { "🧒" }) }
+    var selectedImageUri by remember(currentImageUri) { mutableStateOf(currentImageUri) }
+    var pendingCamUri by remember { mutableStateOf<Uri?>(null) }
+    var statusMsg by remember { mutableStateOf("") }
+
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            selectedImageUri = savePickedAvatarToInternalFile(context, uri, "gallery")
+            statusMsg = "Galeriden fotoğraf seçildi ✓"
+        }
+    }
+
+    val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) {
+            pendingCamUri?.let { uri ->
+                selectedImageUri = savePickedAvatarToInternalFile(context, uri, "selfie")
+                statusMsg = "Kameradan selfie kaydedildi ✓"
+            }
+        }
+    }
+
+    fun startCameraCapture() {
+        runCatching {
+            val dir = File(context.cacheDir, "avatars").apply { mkdirs() }
+            val f = File(dir, "selfie_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", f)
+            pendingCamUri = uri
+            camLauncher.launch(uri)
+        }.onFailure {
+            statusMsg = "Kamera açılamadı."
+        }
+    }
+
+    val camPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCameraCapture() else statusMsg = "Selfie çekmek için kamera izni gereklidir."
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ProfileAvatarView(
+                    emoji = selectedEmoji,
+                    imageUri = selectedImageUri,
+                    size = 76.dp,
+                    borderColor = NavyPrimary
+                )
+
+                Text("Hazır Emojiler", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = NavyPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PRESET_PROFILE_EMOJIS.forEach { e ->
+                        FilterChip(
+                            selected = selectedImageUri.isBlank() && selectedEmoji == e,
+                            onClick = {
+                                selectedEmoji = e
+                                selectedImageUri = ""
+                                statusMsg = "Emoji seçildi"
+                            },
+                            label = { Text(e, fontSize = 18.sp) }
+                        )
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { galleryLauncher.launch("image/*") },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 6.dp)
+                    ) {
+                        Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Galeriden", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                            if (granted) startCameraCapture() else camPermLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 6.dp)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Selfie Çek", fontSize = 11.sp)
+                    }
+                }
+                if (statusMsg.isNotBlank()) {
+                    Text(statusMsg, fontSize = 11.sp, color = SafeGreen, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                onSave(selectedEmoji, selectedImageUri)
+                onDismiss()
+            }) { Text("Kaydet") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("İptal") }
+        }
+    )
+}
+
+@Composable
+fun PinVerificationDialog(
+    title: String = "Veli PIN Doğrulaması",
+    expectedPin: String,
+    onDismiss: () -> Unit,
+    onVerified: () -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        delay(120)
+        runCatching {
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Devam etmek için veli PIN kodunu girin.")
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = {
+                        pin = it.filter { ch -> ch.isDigit() }.take(6)
+                        error = false
+                    },
+                    label = { Text("Veli PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    isError = error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                )
+                if (error) {
+                    Text("PIN hatalı, tekrar deneyin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (pin == expectedPin) {
+                    keyboardController?.hide()
+                    onVerified()
+                } else {
+                    error = true
+                }
+            }) {
+                Text("Doğrula")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                keyboardController?.hide()
+                onDismiss()
+            }) {
+                Text("İptal")
+            }
+        }
+    )
+}

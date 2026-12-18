@@ -1,0 +1,67 @@
+name: Release APK Derle ve GitHub Releases'a Yükle
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kod Çıkar
+        uses: actions/checkout@v4
+
+      - name: Java 17 (Temurin) Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Gradle Cache'ini Etkinleştir
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+
+      - name: Release APK Derle
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Anahtar Deposu (Keystore) Şifre Çöz (Varsa)
+        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/kalkanrehber-release.jks
+          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
+          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> $GITHUB_ENV
+          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> $GITHUB_ENV
+
+      - name: APK Dosyasını Yeniden Adlandır
+        run: |
+          mv android/app/build/outputs/apk/release/app-release.apk EvlatGuvende-Release.apk
+          ls -la EvlatGuvende-Release.apk
+
+      - name: SHA-256 Toplamı Oluştur
+        run: sha256sum EvlatGuvende-Release.apk > EvlatGuvende-Release.apk.sha256
+
+      - name: GitHub Releases Yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref }}
+          name: EvlatGüvende ${{ github.ref_name }}
+          body: |
+            Otomatik olarak derlenen Release APK.
+            
+            Dosyalar:
+            - `EvlatGuvende-Release.apk` — imzalı Release APK
+            - `EvlatGuvende-Release.apk.sha256` — SHA-256 doğrulama toplamı
+            
+            Kurulum: APK dosyasını indirip mevcut uygulamanın üzerine yükleyin (veriler korunur).
+          files: |
+            EvlatGuvende-Release.apk
+            EvlatGuvende-Release.apk.sha256
+          draft: false
+          prerelease: false

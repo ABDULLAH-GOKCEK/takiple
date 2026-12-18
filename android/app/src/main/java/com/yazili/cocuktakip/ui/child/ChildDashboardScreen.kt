@@ -1,0 +1,877 @@
+package com.yazili.cocuktakip.ui.child
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yazili.cocuktakip.data.EducationalCatalog
+import com.yazili.cocuktakip.data.GuardianRepository
+import com.yazili.cocuktakip.model.*
+import com.yazili.cocuktakip.service.GuardianMonitorService
+import com.yazili.cocuktakip.service.GuardianVpnService
+import com.yazili.cocuktakip.ui.components.PinVerificationDialog
+import com.yazili.cocuktakip.ui.components.ProfileAvatarPickerDialog
+import com.yazili.cocuktakip.ui.components.ProfileAvatarView
+import com.yazili.cocuktakip.ui.components.StatusPill
+import com.yazili.cocuktakip.ui.components.UsageStatisticsCard
+import com.yazili.cocuktakip.ui.components.formatTime
+import com.yazili.cocuktakip.ui.license.LicenseStatusBanner
+import com.yazili.cocuktakip.ui.theme.*
+import com.yazili.cocuktakip.util.PermissionHelper
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChildDashboardScreen(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    onOpenPortal: (EduPortalSite) -> Unit
+) {
+    var activeTab by remember { mutableIntStateOf(0) }
+    var showMaarifReadingModal by remember { mutableStateOf(false) }
+    var showChildAvatarPicker by remember { mutableStateOf(false) }
+
+    if (showMaarifReadingModal) {
+        MaarifAndReadingGateScreen(
+            state = state,
+            repo = repo,
+            isModalOverlay = false,
+            onCloseIfOptional = { showMaarifReadingModal = false }
+        )
+        return
+    }
+
+    Scaffold(
+        containerColor = Color(0xFFF6FBF9),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.clickable { showChildAvatarPicker = true }
+                    ) {
+                        ProfileAvatarView(
+                            emoji = state.avatarEmoji,
+                            imageUri = state.avatarImageUri,
+                            size = 38.dp,
+                            borderColor = Color.White
+                        )
+                        Column {
+                            Text(
+                                "Merhaba ${state.childName.ifBlank { "Öğrenci" }} 👋",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 16.sp
+                            )
+                            val liveBarSec = if (state.countdownEndMs > 0L) state.countdownRemainingSeconds else state.liveRemainingSeconds
+                            val liveBarFormatted = if (liveBarSec >= 3600) "%d:%02d:%02d".format(liveBarSec / 3600, (liveBarSec % 3600) / 60, liveBarSec % 60) else "%02d:%02d".format(liveBarSec / 60, liveBarSec % 60)
+                            Text(
+                                "${state.gradeLevel}. Sınıf • ⏳ $liveBarFormatted • ⭐ ${state.totalStars}",
+                                fontSize = 11.sp,
+                                color = Color(0xFFCBD5E1)
+                            )
+                            LicenseStatusBanner(
+                                repo = repo,
+                                onClick = { /* bilgi chipsi; anahtar yönetimi paywall üzerinden */ }
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (state.availableUpdate != null) {
+                        IconButton(onClick = { repo.checkForAppUpdate(notifyIfAvailable = true) }) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = "Güncelleme", tint = AmberGold)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = TealSecondary,
+                    titleContentColor = Color.White
+                )
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                val navItems = listOf(
+                    Triple(0, Icons.Default.Home, "Ana Sayfa"),
+                    Triple(1, Icons.Default.CameraAlt, "Ödev Lens"),
+                    Triple(2, Icons.Default.School, "Eğitim"),
+                    Triple(3, Icons.Default.EmojiEvents, "Hedefler"),
+                    Triple(4, Icons.Default.Security, "Koruma")
+                )
+                navItems.forEach { (idx, icon, label) ->
+                    NavigationBarItem(
+                        selected = activeTab == idx,
+                        onClick = { activeTab = idx },
+                        icon = { Icon(icon, contentDescription = null) },
+                        label = {
+                            Text(
+                                label,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when (activeTab) {
+                0 -> ChildHomeTab(
+                    state = state,
+                    repo = repo,
+                    onGoToDevelopment = { activeTab = 2 },
+                    onGoToHomeworkCoach = { activeTab = 1 },
+                    onGoToGoals = { activeTab = 3 },
+                    onOpenMaarifReading = { showMaarifReadingModal = true }
+                )
+                1 -> HomeworkAndBehaviorTab(state, repo)
+                2 -> ChildDevelopmentTab(state, repo, onOpenPortal)
+                3 -> ChildRewardsTab(state, repo)
+                else -> ChildProtectionTab(state, repo)
+            }
+        }
+    }
+
+    if (state.pendingPermissionWizard) {
+        PermissionWizardDialog(
+            state = state,
+            repo = repo,
+            onGoToProtectionTab = {
+                activeTab = 4
+                repo.dismissPermissionWizard()
+            },
+            onDismiss = { repo.dismissPermissionWizard() }
+        )
+    }
+
+    if (showChildAvatarPicker) {
+        ProfileAvatarPickerDialog(
+            title = "Profil Görselimi Seç",
+            currentEmoji = state.avatarEmoji,
+            currentImageUri = state.avatarImageUri,
+            onSave = { emoji, imageUri ->
+                if (imageUri.isNotBlank()) {
+                    repo.setChildAvatarImageUri(state.childId, imageUri)
+                } else {
+                    repo.setChildAvatarEmoji(state.childId, emoji)
+                }
+            },
+            onDismiss = { showChildAvatarPicker = false }
+        )
+    }
+}
+
+@Composable
+private fun PermissionWizardDialog(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    onGoToProtectionTab: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val perms = state.permissions
+
+    val runtimePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        repo.refreshPermissions()
+        GuardianMonitorService.start(context)
+    }
+    val vpnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) GuardianVpnService.start(context)
+        repo.refreshPermissions()
+    }
+    val adminLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { repo.refreshPermissions() }
+
+    val completedCount = listOf(
+        perms.locationGranted && perms.recordAudioGranted,
+        perms.usageStatsGranted,
+        perms.overlayGranted,
+        perms.deviceAdminEnabled,
+        perms.accessibilityEnabled,
+        perms.notificationListenerEnabled,
+        perms.vpnPrepared
+    ).count { it }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Zorunlu Koruma İzinleri ($completedCount/7)", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Veli kodu (${state.familyCode}) ile cihaz aktifleştirildi. BilgePusula'nın tam çalışması ve izinsiz kaldırılamaması için sıradaki ayarları onaylayın:",
+                    fontSize = 12.sp
+                )
+                LinearProgressIndicator(progress = { completedCount / 7f }, modifier = Modifier.fillMaxWidth())
+
+                if (!perms.locationGranted || !perms.recordAudioGranted || !perms.postNotificationsGranted) {
+                    Button(
+                        onClick = {
+                            val reqs = mutableListOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.RECORD_AUDIO
+                            )
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                reqs.add(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            runtimePermLauncher.launch(reqs.toTypedArray())
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("1. Konum, Mikrofon ve Bildirim İzni Ver") }
+                } else if (!perms.deviceAdminEnabled) {
+                    Button(
+                        onClick = { adminLauncher.launch(PermissionHelper.createDeviceAdminIntent(context)) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("2. Cihaz Yöneticisi (Kaldırma Koruması) Aç") }
+                } else if (!perms.overlayGranted) {
+                    Button(
+                        onClick = { PermissionHelper.openOverlaySettings(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("3. Ekran Üstü Kilit İznini Aç") }
+                } else if (!perms.usageStatsGranted) {
+                    Button(
+                        onClick = { PermissionHelper.openUsageStatsSettings(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("4. Uygulama Kullanım İznini Aç") }
+                } else if (!perms.accessibilityEnabled) {
+                    Button(
+                        onClick = { PermissionHelper.openAccessibilitySettings(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("5. Erişilebilirlik Koruma Servisini Aç") }
+                    OutlinedButton(
+                        onClick = { PermissionHelper.openAppDetailsSettings(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Android 13+: Kısıtlı Ayarlara İzin Ver", fontSize = 11.sp) }
+                } else if (!perms.notificationListenerEnabled) {
+                    Button(
+                        onClick = { PermissionHelper.openNotificationListenerSettings(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("6. Bildirim Analiz İznini Aç") }
+                } else if (!perms.vpnPrepared) {
+                    Button(
+                        onClick = {
+                            val prep = VpnService.prepare(context)
+                            if (prep != null) vpnLauncher.launch(prep) else {
+                                GuardianVpnService.start(context)
+                                repo.refreshPermissions()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("7. Güvenli İnternet VPN Filtresini Aç") }
+                } else {
+                    Text("Harika! Tüm koruma izinleri eksiksiz etkinleştirildi.", color = SafeGreen, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onGoToProtectionTab) { Text("Tüm İzin Listesi") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Kapat") }
+        }
+    )
+}
+
+@Composable
+private fun ChildHomeTab(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    onGoToDevelopment: () -> Unit,
+    onGoToHomeworkCoach: () -> Unit,
+    onGoToGoals: () -> Unit,
+    onOpenMaarifReading: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF6FBF9))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (state.sosAudioActive) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)),
+                border = BorderStroke(1.dp, AlertRed),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "🆘 SOS Acil Durum Ses Akışı Aktif",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        color = AlertRed,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { repo.stopSosAudio() },
+                        colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text("Durdur", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        if (state.countdownEndMs > 0L) {
+            val activeCdSec = ((state.countdownEndMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)), border = BorderStroke(1.dp, AlertRed), shape = RoundedCornerShape(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val m = activeCdSec / 60
+                    val s = activeCdSec % 60
+                    Text("⏳ Süre Sonu Kilit: %02d:%02d kaldı".format(m, s), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AlertRed)
+                    StatusPill("CANLI", AlertRed)
+                }
+            }
+        }
+        if (state.isManualUnlocked || !state.isProtectionActive) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
+                border = BorderStroke(1.dp, Color(0xFF6EE7B7)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    "🔓 Veli Serbest Zamanı Aktif! Tüm uygulamalar şu an serbest.",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF047857)
+                )
+            }
+        }
+        if (state.eyeRestReminderVisible) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)), shape = RoundedCornerShape(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("👀 20-20-20 Göz Molası: 20 sn uzağa bak!", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyPrimary, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { repo.dismissEyeRestReminder() }) { Text("Tamam ✓", fontSize = 11.sp) }
+                }
+            }
+        }
+
+        if (state.voiceState.active || state.voiceState.lastAnnouncement.isNotBlank()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2FE)), shape = RoundedCornerShape(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(20.dp))
+                    Text(
+                        if (state.voiceState.active) "Veli ile Canlı Sesli Bağlantı Aktif"
+                        else "Veli Mesajı: “${state.voiceState.lastAnnouncement}”",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = NavyPrimary
+                    )
+                }
+            }
+        }
+
+        // 1. Pastel Pedagojik Kalan Ekran Süresi Kartı (Tek bakışta net bilgi)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
+            border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val cardSec = if (state.countdownEndMs > 0L) state.countdownRemainingSeconds else state.liveRemainingSeconds
+                    val cardClock = if (cardSec >= 3600) "%d:%02d:%02d".format(cardSec / 3600, (cardSec % 3600) / 60, cardSec % 60) else "%02d:%02d".format(cardSec / 60, cardSec % 60)
+                    Column {
+                        Text("Kalan Ekran Süren", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color(0xFF065F46))
+                        Text(
+                            "$cardClock kaldı",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (cardSec <= 60 && state.isProtectionActive) AlertRed else Color(0xFF0F766E)
+                        )
+                    }
+                    StatusPill(
+                        text = if (state.isManualUnlocked || !state.isProtectionActive) "SERBEST" else if (state.studyModeActive) "DERS MODU" else if (state.isDeviceLocked) "KİLİTLİ" else "AKTİF",
+                        bgColor = if (state.isManualUnlocked || !state.isProtectionActive) Color(0xFF059669) else if (state.isDeviceLocked) AlertRed else if (state.studyModeActive) AmberGold else Color(0xFF0D9488)
+                    )
+                }
+                val total = (state.dailyLimitMinutes + state.bonusMinutesToday).coerceAtLeast(1)
+                LinearProgressIndicator(
+                    progress = { (state.usedMinutesToday.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(7.dp),
+                    color = Color(0xFF0D9488),
+                    trackColor = Color(0xFFD1FAE5)
+                )
+                Text("Kullanılan: ${state.usedMinutesToday} dk / Toplam: $total dk (+${state.bonusMinutesToday} dk ödül)", fontSize = 11.sp, color = Color(0xFF065F46))
+            }
+        }
+
+        // 2. Günün Özlü Sözü & Günün Ayeti (Tekil — Çift Tekrar Yok)
+        com.yazili.cocuktakip.ui.components.DailyAphorismCard(state)
+        com.yazili.cocuktakip.ui.components.DailyAyahCard(
+            state = state,
+            onAyahCompleted = { repo.rewardDailyAyahCompleted() }
+        )
+
+        // 3. Yumuşak Hızlı Aksiyonlar (Tek bakışta ferah 2'li satır + Kompakt SOS)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+                onClick = onOpenMaarifReading,
+                modifier = Modifier.weight(1f).height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color(0xFFE0F2FE),
+                    contentColor = NavyPrimary
+                )
+            ) {
+                Text("📘 Maarif (+5 dk)", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalButton(
+                onClick = onGoToHomeworkCoach,
+                modifier = Modifier.weight(1f).height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color(0xFFCCFBF1),
+                    contentColor = Color(0xFF0F766E)
+                )
+            ) {
+                Text("📷 Ödev Lens", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onGoToDevelopment,
+                modifier = Modifier.weight(1f).height(42.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFF99F6E4)),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) {
+                Text("🎓 Eğitim", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF0F766E), maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = onGoToGoals,
+                modifier = Modifier.weight(1f).height(42.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) {
+                Text("🎯 Hedefler", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF92400E), maxLines = 1, softWrap = false)
+            }
+            Button(
+                onClick = { repo.sendChildSos() },
+                modifier = Modifier.weight(0.95f).height(42.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+            ) {
+                Text("🆘 SOS", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+            }
+        }
+
+        // Acil Çağrı Geldi — PARENT_LOCATION kartı + Konumu Haritada Aç butonu
+        val latestParentLoc = state.parentLocations.firstOrNull()
+        if (latestParentLoc != null) {
+            val context = LocalContext.current
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)),
+                border = BorderStroke(1.dp, AlertRed),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("🆘 Acil Çağrı Geldi", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AlertRed)
+                    Text(
+                        "📍 ${latestParentLoc.parentTitle}: ${latestParentLoc.addressLabel} (${formatTime(latestParentLoc.timestamp)})",
+                        fontSize = 12.sp,
+                        color = NavyPrimary
+                    )
+                    Button(
+                        onClick = {
+                            val uri = Uri.parse("geo:${latestParentLoc.latitude},${latestParentLoc.longitude}?q=${latestParentLoc.latitude},${latestParentLoc.longitude}(${Uri.encode(latestParentLoc.parentTitle)})")
+                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Konumu Haritada Aç", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChildDevelopmentTab(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    onOpenPortal: (EduPortalSite) -> Unit
+) {
+    var selectedCategory by remember { mutableStateOf<EduCategory?>(null) }
+    val sites = remember(state.childAgeGroup, selectedCategory) {
+        val ageSites = EducationalCatalog.forAgeGroup(state.childAgeGroup)
+        if (selectedCategory == null) ageSites else ageSites.filter { it.category == selectedCategory }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Güvenli Eğitim & Gelişim Dünyası", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = NavyPrimary)
+        if (state.schoolTimetable.isNotEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDFA)), border = BorderStroke(1.dp, TealSecondary.copy(alpha = 0.35f)), shape = RoundedCornerShape(12.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("📚 Haftalık Ders Programım (${state.schoolTimetable.size} Ders)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyPrimary)
+                    val days = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+                    state.schoolTimetable.take(4).forEach { c ->
+                        Text("${days.getOrElse(c.dayOfWeek - 1) { "Gün" }} ${c.timeRange} • ${c.subject}", fontSize = 11.sp, color = MutedText)
+                    }
+                }
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { FilterChip(selected = selectedCategory == null, onClick = { selectedCategory = null }, label = { Text("Tümü", fontSize = 11.sp) }) }
+            items(EduCategory.entries) { cat ->
+                FilterChip(selected = selectedCategory == cat, onClick = { selectedCategory = cat }, label = { Text(cat.label, fontSize = 11.sp) })
+            }
+        }
+
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(sites, key = { it.id }) { site ->
+                val isRewarded = repo.isRewardedSite(site.domain)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(site.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            StatusPill(
+                                text = if (isRewarded) "🏆 30dk=+10dk" else site.badge,
+                                bgColor = if (isRewarded) AmberGold else NavyPrimary,
+                                textColor = if (isRewarded) Color.Black else Color.White
+                            )
+                        }
+                        Text(site.description, fontSize = 12.sp, color = MutedText)
+                        Button(
+                            onClick = { onOpenPortal(site) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = TealSecondary)
+                        ) { Text("Güvenli Tarayıcıda Aç", fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChildRewardsTab(state: GuardianUiState, repo: GuardianRepository) {
+    var subTab by remember { mutableIntStateOf(0) } // 0: Ödül Mağazası, 1: Hedeflerim, 2: Grafik & Geçmiş
+    var goalCategory by remember { mutableStateOf("Kitap Okuma") }
+    var goalTitle by remember { mutableStateOf("") }
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = NavyPrimary), shape = RoundedCornerShape(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Biriken Yıldızlarım", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                    Text("⭐ ${state.totalStars} Yıldız", color = AmberGold, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = AmberGold, modifier = Modifier.size(36.dp))
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Ödül Mağazası", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+            FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Hedeflerim (${state.childGoals.size})", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+            FilterChip(selected = subTab == 2, onClick = { subTab = 2 }, label = { Text("İstatistik", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+        }
+
+        if (subTab == 0) {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.rewardItems, key = { it.id }) { item ->
+                    val canAfford = state.totalStars >= item.costStars
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(item.description, fontSize = 11.sp, color = MutedText)
+                            }
+                            Button(onClick = { repo.requestRewardRedemption(item) }, enabled = canAfford) {
+                                Text("${item.costStars} ⭐", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                items(state.rewardRequests, key = { "req_${it.id}" }) { req ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(req.rewardTitle, fontSize = 12.sp)
+                            StatusPill(req.status.label, when (req.status) {
+                                RewardStatus.PENDING -> AmberGold
+                                RewardStatus.APPROVED -> SafeGreen
+                                RewardStatus.REJECTED -> AlertRed
+                            })
+                        }
+                    }
+                }
+            }
+        } else if (subTab == 1) {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(14.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("🎯 Yeni Kişisel Hedef Belirle", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf("Kitap Okuma", "Ders Çalışma", "Ev İşlerine Yardım")) { cat ->
+                                    FilterChip(selected = goalCategory == cat, onClick = { goalCategory = cat }, label = { Text(cat, fontSize = 11.sp) })
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = goalTitle,
+                                    onValueChange = { goalTitle = it },
+                                    label = { Text("Örn: 20 sayfa kitap bitir") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(onClick = {
+                                    if (goalTitle.isNotBlank()) {
+                                        repo.addChildGoal(goalCategory, goalTitle, 30, 15)
+                                        goalTitle = ""
+                                    }
+                                }) { Text("Ekle") }
+                            }
+                        }
+                    }
+                }
+                items(state.childGoals, key = { "cgoal_${it.id}" }) { g ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${g.category}: ${g.title}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyPrimary)
+                                Text("Ödül talebi: +${g.requestedRewardMinutes} dk", fontSize = 11.sp, color = MutedText)
+                            }
+                            if (g.completedAt == 0L) {
+                                Button(
+                                    onClick = { repo.completeChildGoal(g.id) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SafeGreen),
+                                    contentPadding = PaddingValues(horizontal = 10.dp)
+                                ) { Text("Tamamladım", fontSize = 11.sp) }
+                            } else {
+                                StatusPill(
+                                    text = when (g.status) {
+                                        RewardStatus.PENDING -> "Onay Bekliyor"
+                                        RewardStatus.APPROVED -> "+${g.requestedRewardMinutes}dk Onaylı"
+                                        RewardStatus.REJECTED -> "Reddedildi"
+                                    },
+                                    bgColor = when (g.status) {
+                                        RewardStatus.PENDING -> AmberGold
+                                        RewardStatus.APPROVED -> SafeGreen
+                                        RewardStatus.REJECTED -> AlertRed
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { UsageStatisticsCard(state) }
+                items(state.autoRewardLogs, key = { it.id }) { log ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${log.sourceTitle} (${formatTime(log.timestamp)})", fontSize = 12.sp)
+                            StatusPill("+${log.bonusMinutesGranted} dk", SafeGreen)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChildProtectionTab(state: GuardianUiState, repo: GuardianRepository) {
+    val context = LocalContext.current
+    val perms = state.permissions
+    var pinAction by remember { mutableStateOf<String?>(null) }
+
+    val runtimePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        repo.refreshPermissions()
+        GuardianMonitorService.start(context)
+    }
+
+    val vpnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            GuardianVpnService.start(context)
+        }
+        repo.refreshPermissions()
+    }
+
+    val adminLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { repo.refreshPermissions() }
+
+    LaunchedEffect(Unit) { repo.refreshPermissions() }
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF)), shape = RoundedCornerShape(14.dp)) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("PIN Korumalı Cihaz Güvenliği", fontWeight = FontWeight.Bold, color = NavyPrimary, fontSize = 14.sp)
+                    StatusPill(
+                        text = if (repo.isTamperProtectedNow()) "KİLİT KORUMALI" else "BAKIM AÇIK",
+                        bgColor = if (repo.isTamperProtectedNow()) SafeGreen else AmberGold
+                    )
+                }
+                Text("Bu cihaz (${state.thisDeviceName}) Veli Kodu (${state.familyCode}) ile korunur.", fontSize = 11.sp, color = MutedText)
+            }
+        }
+
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (!perms.accessibilityEnabled || !perms.notificationListenerEnabled)) {
+                item {
+                    OutlinedButton(onClick = { PermissionHelper.openAppDetailsSettings(context) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Android 13+: Kısıtlı Ayarlara İzin Ver", fontSize = 11.sp)
+                    }
+                }
+            }
+            item {
+                Button(
+                    onClick = {
+                        val list = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.RECORD_AUDIO)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) list.add(Manifest.permission.POST_NOTIFICATIONS)
+                        runtimePermLauncher.launch(list.toTypedArray())
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Konum, Mikrofon ve Bildirim İzni Ver", fontSize = 12.sp) }
+            }
+            item { PermissionRow("Kullanım İstatistikleri", perms.usageStatsGranted) { PermissionHelper.openUsageStatsSettings(context) } }
+            item { PermissionRow("Ekran Üstü Kilit (Overlay)", perms.overlayGranted) { PermissionHelper.openOverlaySettings(context) } }
+            item { PermissionRow("Erişilebilirlik Koruması", perms.accessibilityEnabled) { PermissionHelper.openAccessibilitySettings(context) } }
+            item { PermissionRow("Bildirim Risk Analizi", perms.notificationListenerEnabled) { PermissionHelper.openNotificationListenerSettings(context) } }
+            item { PermissionRow("Cihaz Yöneticisi (Kaldırma Koruması)", perms.deviceAdminEnabled) { adminLauncher.launch(PermissionHelper.createDeviceAdminIntent(context)) } }
+            item {
+                PermissionRow("Güvenli İnternet VPN", perms.vpnPrepared) {
+                    val prepare = VpnService.prepare(context)
+                    if (prepare != null) vpnLauncher.launch(prepare) else {
+                        GuardianVpnService.start(context)
+                        repo.refreshPermissions()
+                    }
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+                onClick = { pinAction = "PAUSE" },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = SafeGreen)
+            ) { Text("PIN: Korumayı Durdur", fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+            Button(
+                onClick = { pinAction = "MAINTENANCE" },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = AmberGold)
+            ) { Text("PIN: 2 Dk İzin", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+            OutlinedButton(
+                onClick = { pinAction = "RESET" },
+                modifier = Modifier.weight(1f)
+            ) { Text("PIN: Sıfırla", color = AlertRed, fontSize = 10.sp) }
+        }
+    }
+
+    pinAction?.let { action ->
+        PinVerificationDialog(
+            title = when (action) {
+                "RESET" -> "Kurulumu Sıfırla (Veli PIN)"
+                "PAUSE" -> "Korumayı Devre Dışı Bırak (Veli PIN)"
+                else -> "Bakım / Ayar İzni (Veli PIN)"
+            },
+            expectedPin = state.parentPin,
+            onDismiss = { pinAction = null },
+            onVerified = {
+                pinAction = null
+                when (action) {
+                    "RESET" -> repo.resetSetupWithPin(state.parentPin)
+                    "PAUSE" -> repo.unlockByParentPin(state.parentPin)
+                    else -> repo.unlockTamperWithPin(state.parentPin)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PermissionRow(title: String, granted: Boolean, onEnable: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            if (granted) StatusPill("Aktif ✓", SafeGreen) else TextButton(onClick = onEnable) { Text("Etkinleştir", fontSize = 11.sp) }
+        }
+    }
+}

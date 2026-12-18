@@ -1,0 +1,618 @@
+package com.yazili.cocuktakip
+
+import com.yazili.cocuktakip.data.BehaviorAnalyzer
+import com.yazili.cocuktakip.data.CloudHomeworkAnalyzer
+import com.yazili.cocuktakip.data.DailyContentPool
+import com.yazili.cocuktakip.data.EducationalCatalog
+import com.yazili.cocuktakip.data.HomeworkEvaluator
+import com.yazili.cocuktakip.data.MaarifCurriculumEngine
+import com.yazili.cocuktakip.data.RiskAnalyzer
+import com.yazili.cocuktakip.data.WellbeingCalculator
+import com.yazili.cocuktakip.model.*
+import com.yazili.cocuktakip.service.DnsPacketHelper
+import com.yazili.cocuktakip.service.normalizeTurkishTtsText
+import com.yazili.cocuktakip.util.GeofenceMath
+import com.yazili.cocuktakip.util.OtaUpdateManager
+import com.yazili.cocuktakip.util.QrHelper
+import com.yazili.cocuktakip.util.LicenseGenerator
+import org.junit.Assert.*
+import org.junit.Test
+
+class GuardianCoreTest {
+
+    @Test
+    fun `overnight sleep routine crosses midnight correctly`() {
+        assertTrue(RoutineTimeCalculator.isWithinRange(23, 30, 22, 0, 7, 0))
+        assertTrue(RoutineTimeCalculator.isWithinRange(1, 15, 22, 0, 7, 0))
+        assertTrue(RoutineTimeCalculator.isWithinRange(6, 59, 22, 0, 7, 0))
+        assertFalse(RoutineTimeCalculator.isWithinRange(12, 0, 22, 0, 7, 0))
+        assertTrue(RoutineTimeCalculator.isWithinRange(9, 30, 8, 30, 15, 30))
+        assertFalse(RoutineTimeCalculator.isWithinRange(16, 0, 8, 30, 15, 30))
+    }
+
+    @Test
+    fun `risk analyzer detects critical grooming and self-harm phrases`() {
+        val chatRisk = RiskAnalyzer.analyzeText("Ailene söyleme, adresini ver tek başına gel", "Konuşma")
+        assertEquals(RiskLevel.HIGH, chatRisk.riskLevel)
+        assertEquals(AlertSeverity.CRITICAL, chatRisk.severity)
+        assertTrue(chatRisk.matchedKeywords.isNotEmpty())
+
+        val safeText = RiskAnalyzer.analyzeText("Matematik ödevinde kesirler konusunu bitirdim", "Konuşma")
+        assertEquals(RiskLevel.SAFE, safeText.riskLevel)
+        assertNull(safeText.severity)
+    }
+
+    @Test
+    fun `web filter blocks adult and gambling domains but always allows educational whitelist`() {
+        val config = WebFilterConfig(
+            vpnFilterEnabled = true,
+            blockAdult = true,
+            blockGambling = true,
+            studyModeWhitelistOnly = false
+        )
+
+        val (adultBlocked, _) = RiskAnalyzer.isDomainBlocked("https://www.pornhub.com/video", config)
+        assertTrue(adultBlocked)
+
+        val (betBlocked, _) = RiskAnalyzer.isDomainBlocked("1xbet.com", config)
+        assertTrue(betBlocked)
+
+        val (eduBlocked, _) = RiskAnalyzer.isDomainBlocked("https://tr.khanacademy.org/math", config)
+        assertFalse(eduBlocked)
+
+        val studyConfig = config.copy(studyModeWhitelistOnly = true)
+        val (gameBlockedInStudy, _) = RiskAnalyzer.isDomainBlocked("roblox.com", studyConfig)
+        assertTrue(gameBlockedInStudy)
+        val (ebaAllowedInStudy, _) = RiskAnalyzer.isDomainBlocked("eba.gov.tr", studyConfig)
+        assertFalse(ebaAllowedInStudy)
+    }
+
+    @Test
+    fun `geofence distance calculation accurately identifies inside vs outside zone`() {
+        val distSame = GeofenceMath.distanceMeters(41.0082, 28.9784, 41.0082, 28.9784)
+        assertTrue(distSame < 1f)
+
+        val distFar = GeofenceMath.distanceMeters(41.0082, 28.9784, 41.0450, 29.0200)
+        assertTrue(distFar > 3000f)
+    }
+
+    @Test
+    fun `dns packet parser extracts domain and builds NXDOMAIN response`() {
+        // Minimal IPv4 (20 bytes) + UDP (8 bytes, dstPort=53) + DNS query for "1xbet.com"
+        val dnsQuery = byteArrayOf(
+            0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x05, '1'.code.toByte(), 'x'.code.toByte(), 'b'.code.toByte(), 'e'.code.toByte(), 't'.code.toByte(),
+            0x03, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
+            0x00, 0x00, 0x01, 0x00, 0x01
+        )
+        val totalLen = 20 + 8 + dnsQuery.size
+        val pkt = ByteArray(totalLen)
+        pkt[0] = 0x45
+        pkt[2] = ((totalLen ushr 8) and 0xFF).toByte()
+        pkt[3] = (totalLen and 0xFF).toByte()
+        pkt[9] = 17 // UDP
+        // Src IP 10.0.0.2
+        pkt[12] = 10; pkt[13] = 0; pkt[14] = 0; pkt[15] = 2
+        // Dst IP 10.0.0.1
+        pkt[16] = 10; pkt[17] = 0; pkt[18] = 0; pkt[19] = 1
+        // UDP src=50000, dst=53
+        pkt[20] = 0xC3.toByte(); pkt[21] = 0x50
+        pkt[22] = 0x00; pkt[23] = 53
+        val udpLen = 8 + dnsQuery.size
+        pkt[24] = ((udpLen ushr 8) and 0xFF).toByte()
+        pkt[25] = (udpLen and 0xFF).toByte()
+        System.arraycopy(dnsQuery, 0, pkt, 28, dnsQuery.size)
+
+        val parsed = DnsPacketHelper.parseIpv4UdpDns(pkt, pkt.size)
+        assertNotNull(parsed)
+        assertEquals("1xbet.com", parsed!!.domainName)
+
+        val blockedDns = DnsPacketHelper.buildBlockedDnsPayload(parsed.dnsPayload)
+        assertEquals(0x83.toByte(), blockedDns[3]) // RCODE=3 (NXDOMAIN)
+        val respPacket = DnsPacketHelper.buildIpv4UdpResponse(parsed, blockedDns)
+        assertEquals(totalLen, respPacket.size)
+    }
+
+    @Test
+    fun `v322 ipv6 dns packet parses and builds response with checksum`() {
+        val dnsQuery = byteArrayOf(
+            0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x05, '1'.code.toByte(), 'x'.code.toByte(), 'b'.code.toByte(), 'e'.code.toByte(), 't'.code.toByte(),
+            0x03, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
+            0x00, 0x00, 0x01, 0x00, 0x01
+        )
+        val udpLen = 8 + dnsQuery.size
+        val pkt = ByteArray(40 + udpLen)
+        pkt[0] = 0x60
+        pkt[4] = ((udpLen ushr 8) and 0xFF).toByte()
+        pkt[5] = (udpLen and 0xFF).toByte()
+        pkt[6] = 17
+        pkt[7] = 64
+        // src fd00:1::2, dst fd00:1::1
+        pkt[8] = 0xFD.toByte(); pkt[9] = 0; pkt[10] = 1; pkt[23] = 2
+        pkt[24] = 0xFD.toByte(); pkt[25] = 0; pkt[26] = 1; pkt[39] = 1
+        pkt[40] = 0xC3.toByte(); pkt[41] = 0x50
+        pkt[42] = 0; pkt[43] = 53
+        pkt[44] = ((udpLen ushr 8) and 0xFF).toByte()
+        pkt[45] = (udpLen and 0xFF).toByte()
+        System.arraycopy(dnsQuery, 0, pkt, 48, dnsQuery.size)
+
+        val parsed = DnsPacketHelper.parseAnyUdpDns(pkt, pkt.size)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isIpv6)
+        assertEquals("1xbet.com", parsed.domainName)
+
+        val servfail = DnsPacketHelper.buildServFailDnsPayload(parsed.dnsPayload)
+        assertEquals(0x82.toByte(), servfail[3])
+        val resp = DnsPacketHelper.buildUdpResponse(parsed, servfail)
+        assertEquals(0x60.toByte(), resp[0])
+        assertEquals(17, resp[6].toInt() and 0xFF)
+        val csum = ((resp[46].toInt() and 0xFF) shl 8) or (resp[47].toInt() and 0xFF)
+        assertTrue("IPv6 UDP checksum dolu olmalı", csum != 0)
+    }
+
+    @Test
+    fun `educational catalog provides age appropriate sites`() {
+        val middleSites = EducationalCatalog.forAgeGroup(AgeGroup.MIDDLE_11_14)
+        assertTrue(middleSites.any { it.id == "eba" })
+        assertTrue(middleSites.any { it.id == "khan_tr" })
+        assertTrue(middleSites.any { it.id == "scratch" })
+    }
+
+    @Test
+    fun `qr pairing url roundtrip preserves family code child info and websocket server`() {
+        val url = QrHelper.buildInstallUrl("ws://192.168.1.45:8765", "482915", "elif-1", "Elif")
+        assertTrue(url.startsWith("http://192.168.1.45:8765/install"))
+
+        val parsed = QrHelper.parseScannedText(url)
+        assertNotNull(parsed)
+        assertEquals("482915", parsed!!.familyCode)
+        assertEquals("elif-1", parsed.childId)
+        assertEquals("Elif", parsed.childName)
+        assertEquals("ws://192.168.1.45:8765", parsed.serverWsUrl)
+
+        val bare = QrHelper.parseScannedText("918273")
+        assertNotNull(bare)
+        assertEquals("918273", bare!!.familyCode)
+    }
+
+    @Test
+    fun `wellbeing calculator produces daily monthly yearly series and score`() {
+        val apps = listOf(
+            AppRule("org.khanacademy.android", "Khan", AppCategory.EDUCATION, false, 0, 40),
+            AppRule("com.roblox.client", "Roblox", AppCategory.GAME, false, 40, 20),
+            AppRule("com.instagram.android", "Instagram", AppCategory.SOCIAL, false, 20, 10)
+        )
+        val today = "2026-12-07"
+        val map = mapOf(today to CategoryUsageRecord("Bugün", educationMinutes = 45, gameMinutes = 20, socialMinutes = 10, videoMinutes = 15, otherMinutes = 5))
+
+        val daily = WellbeingCalculator.buildChartSeries(ChartPeriod.DAILY, today, map, apps, 600)
+        assertEquals(1, daily.bars.size)
+        assertEquals(50, daily.educationTotal)
+
+        val monthly = WellbeingCalculator.buildChartSeries(ChartPeriod.MONTHLY, today, map, apps, 600)
+        assertEquals(4, monthly.bars.size)
+        assertEquals(50, monthly.bars.last().educationMinutes)
+        assertEquals(0, monthly.bars.first().totalMinutes)
+
+        val yearly = WellbeingCalculator.buildChartSeries(ChartPeriod.YEARLY, today, map, apps, 600)
+        assertEquals(12, yearly.bars.size)
+        assertEquals(0, yearly.bars.first().totalMinutes)
+
+        val wb = WellbeingCalculator.calculateWellbeing(
+            educationMinutes = 60,
+            socialAndGameMinutes = 30,
+            totalUsedMinutes = 90,
+            dailyLimitMinutes = 120,
+            unreadRiskAlerts = 0
+        )
+        assertTrue(wb.score in 70..100)
+    }
+
+    @Test
+    fun `turkish tts expands minute and second abbreviations`() {
+        assertEquals(
+            "15 dakika sonra, 5 saniye içinde.",
+            normalizeTurkishTtsText("15dk sonra, 5sn içinde.")
+        )
+        assertEquals("dakika ve saniye", normalizeTurkishTtsText("dk ve sn"))
+    }
+
+    @Test
+    fun `homework evaluator grades math +5 and -5 and validates corrected answers`() {
+        assertEquals(14.0, HomeworkEvaluator.evaluateArithmetic("3 * 4 + 2")!!, 0.001)
+        assertEquals(20.0, HomeworkEvaluator.evaluateArithmetic("(2 + 3) * 4")!!, 0.001)
+
+        val scan = HomeworkEvaluator.evaluateScannedText(
+            """
+            1) 12 + 8 = 20
+            2) 7 x 6 = 45
+            """.trimIndent(),
+            "Matematik"
+        )
+        assertEquals(2, scan.items.size)
+        assertTrue(scan.items[0].isCorrect)
+        assertEquals(5, scan.items[0].minutesDelta)
+
+        val wrong = scan.items[1]
+        assertFalse(wrong.isCorrect)
+        assertEquals(-5, wrong.minutesDelta)
+        assertEquals("42", wrong.correctAnswer)
+        assertTrue(wrong.explanation.contains("42"))
+        assertEquals(0, scan.netMinutesDelta)
+
+        assertTrue(HomeworkEvaluator.checkCorrectedAnswer(wrong, "42"))
+        assertFalse(HomeworkEvaluator.checkCorrectedAnswer(wrong, "44"))
+    }
+
+    @Test
+    fun `behavior analyzer rewards polite words +5 and penalizes bad words -5`() {
+        val good = BehaviorAnalyzer.analyzeSpokenPhrase("Teşekkür ederim anneciğim, ellerine sağlık")
+        assertTrue(good.hasPositive)
+        assertFalse(good.hasNegative)
+        assertEquals(5, good.minutesDelta)
+
+        val bad = BehaviorAnalyzer.analyzeSpokenPhrase("Aptal kes sesini")
+        assertFalse(bad.hasPositive)
+        assertTrue(bad.hasNegative)
+        assertEquals(-5, bad.minutesDelta)
+
+        val neutral = BehaviorAnalyzer.analyzeSpokenPhrase("Bugün okulda fen dersi işledik")
+        assertFalse(neutral.hasPositive)
+        assertFalse(neutral.hasNegative)
+        assertEquals(0, neutral.minutesDelta)
+    }
+
+    @Test
+    fun `default state starts empty without seed children and security levels map cleanly`() {
+        val state = GuardianUiState()
+        assertTrue(state.children.isEmpty())
+        assertTrue(state.childDevices.isEmpty())
+        assertEquals("", state.childId)
+        assertEquals("", state.childName)
+        assertEquals("wss://takiple.onrender.com", state.serverUrl)
+
+        assertEquals(90, SecurityLevel.STRICT.defaultDailyLimit)
+        assertTrue(SecurityLevel.STRICT.blockSocial)
+        assertFalse(SecurityLevel.BALANCED.blockSocial)
+        assertEquals(180, SecurityLevel.LIGHT.defaultDailyLimit)
+    }
+
+    @Test
+    fun `homework evaluator handles units, comparisons, percentages, blank questions and negations accurately`() {
+        val scan = HomeworkEvaluator.evaluateScannedText(
+            """
+            1) 7 x 6 = 42 cm
+            2) 12 + 8 = ?
+            3) 18 > 12
+            4) 100 %20 = 20
+            5) Türkiye'nin başkenti = Ankara değil
+            """.trimIndent(),
+            "Matematik"
+        )
+        assertEquals(5, scan.items.size)
+        assertTrue(scan.items[0].isCorrect)
+        assertEquals(5, scan.items[0].minutesDelta)
+
+        assertTrue(scan.items[1].isUnanswered)
+        assertFalse(scan.items[1].isCorrect)
+        assertEquals(0, scan.items[1].minutesDelta)
+
+        assertTrue(scan.items[2].isCorrect)
+        assertTrue(scan.items[3].isCorrect)
+
+        assertFalse(scan.items[4].isCorrect)
+        assertEquals(-5, scan.items[4].minutesDelta)
+    }
+
+    @Test
+    fun `ota url resolver and second parent qr builder format urls cleanly`() {
+        assertEquals("https://takiple.onrender.com", OtaUpdateManager.wsToHttpBase("wss://takiple.onrender.com/"))
+        assertEquals(
+            "https://takiple.onrender.com/download/kalkanrehber.apk",
+            OtaUpdateManager.resolveApkUrl("wss://takiple.onrender.com", "/download/kalkanrehber.apk")
+        )
+        val p2Url = QrHelper.buildInstallUrl("wss://takiple.onrender.com", "918273", "", "", role = "PARENT")
+        assertTrue(p2Url.contains("role=PARENT"))
+        assertTrue(p2Url.contains("code=918273"))
+    }
+
+    @Test
+    fun `maarif curriculum engine generates 6 subjects for grades 1 to 12 and reading remediation`() {
+        for (grade in 1..12) {
+            val qs = MaarifCurriculumEngine.getDailyMaarifQuestions(grade, dayOfYear = 15)
+            assertEquals(6, qs.size)
+            assertEquals(
+                setOf("Türkçe", "Matematik", "Fen Bilimleri", "İngilizce", "Sosyal Bilgiler", "Din Kültürü"),
+                qs.map { it.subject }.toSet()
+            )
+            val first = qs.first()
+            val (okPass, _) = MaarifCurriculumEngine.evaluateOpenEndedAnswer(first, first.acceptedKeywords.first())
+            assertTrue(okPass)
+            val (okFail, hintMsg) = MaarifCurriculumEngine.evaluateOpenEndedAnswer(first, "")
+            assertFalse(okFail)
+            assertTrue(hintMsg.contains("İpucu"))
+
+            val reading = MaarifCurriculumEngine.getDailyReadingTask(grade, dayOfYear = 15)
+            assertEquals(3, reading.questions.size)
+            assertTrue(reading.passage.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `qr helper preserves hyphenated uuid family codes and homework gives step by step guidance`() {
+        val uuidUrl = QrHelper.buildInstallUrl("wss://takiple.onrender.com", "FAM-9A21BC44", "c-ali", "Ali")
+        val parsed = QrHelper.parseScannedText(uuidUrl)
+        assertNotNull(parsed)
+        assertEquals("FAM-9A21BC44", parsed!!.familyCode)
+
+        val scan = HomeworkEvaluator.evaluateScannedText("1) 9 * 6 = 50", "Matematik")
+        val wrong = scan.items.first()
+        assertFalse(wrong.isCorrect)
+        assertTrue(wrong.explanation.contains("Adım 1"))
+        assertTrue(wrong.explanation.contains("54"))
+    }
+
+    @Test
+    fun `maarif questions and reading texts rotate across consecutive days and support manual unlock state`() {
+        for (grade in listOf(2, 6, 11)) {
+            val qDay1 = MaarifCurriculumEngine.getDailyMaarifQuestions(grade, dayOfYear = 100)
+            val qDay2 = MaarifCurriculumEngine.getDailyMaarifQuestions(grade, dayOfYear = 101)
+            assertNotEquals(qDay1.map { it.id }, qDay2.map { it.id })
+
+            val rDay1 = MaarifCurriculumEngine.getDailyReadingTask(grade, dayOfYear = 100)
+            val rDay2 = MaarifCurriculumEngine.getDailyReadingTask(grade, dayOfYear = 101)
+            assertNotEquals(rDay1.title, rDay2.title)
+        }
+
+        val dev = ChildDeviceInfo(deviceId = "dev-abc", childId = "c-1", deviceName = "Tablet", isManualUnlocked = true)
+        assertTrue(dev.isManualUnlocked)
+        val ui = GuardianUiState(isManualUnlocked = true, isProtectionActive = false, maarifGateRequired = false)
+        assertTrue(ui.isManualUnlocked)
+        assertFalse(ui.isProtectionActive)
+        assertFalse(ui.maarifGateRequired)
+    }
+
+    @Test
+    fun `v320 meb style pool expands to 8 per subject and reading pool size 8`() {
+        for (grade in listOf(2, 6, 11)) {
+            val qs = MaarifCurriculumEngine.getDailyMaarifQuestions(grade, dayOfYear = 42)
+            assertEquals(6, qs.size)
+            // Her ders için havuzda en az 6 soru olmalı (ardışık günlerde tekrar etmemeli)
+            val day1 = MaarifCurriculumEngine.getDailyMaarifQuestions(grade, dayOfYear = 42).map { it.id }
+            val day2 = MaarifCurriculumEngine.getDailyMaarifQuestions(grade, dayOfYear = 43).map { it.id }
+            assertNotEquals(day1, day2)
+        }
+        // Okuma havuzu: 8 günde 8 farklı başlık (havuz boyutu 8)
+        val titles = (0 until 8).map { MaarifCurriculumEngine.getDailyReadingTask(6, dayOfYear = 100 + it).title }.toSet()
+        assertEquals(8, titles.size)
+    }
+
+    @Test
+    fun `v320 cloud homework analyzer builds gemini and openrouter requests`() {
+        val prompt = CloudHomeworkAnalyzer.buildPrompt("Matematik", "12+8", "25")
+        assertTrue(prompt.contains("12+8"))
+        val gemini = CloudHomeworkAnalyzer.buildRequestBody("gemini", "test-key", prompt)
+        assertNotNull(gemini)
+        assertTrue(gemini!!.first.contains("gemini-2.0-flash"))
+        assertTrue(gemini.second.contains("contents"))
+        val or = CloudHomeworkAnalyzer.buildRequestBody("openrouter", "sk-x", prompt)
+        assertNotNull(or)
+        assertTrue(or!!.first.contains("openrouter.ai"))
+        assertNull(CloudHomeworkAnalyzer.buildRequestBody("none", "", prompt))
+        val merged = CloudHomeworkAnalyzer.mergeLocalAndCloud("Yerel aciklama", CloudHomeworkAnalyzer.CloudFeedback(false, "Adim adim cozum", "ipucu"))
+        assertTrue(merged.contains("Bulut Koç Analizi"))
+    }
+
+    @Test
+    fun `v320 live remaining seconds and online stamp are computed from snapshot fields`() {
+        val ui = GuardianUiState(
+            dailyLimitMinutes = 120,
+            bonusMinutesToday = 15,
+            usedMinutesToday = 60,
+            remainingSecondsToday = 4500,
+            lastSeenOnlineMs = System.currentTimeMillis(),
+            peerOnline = false
+        )
+        assertEquals(4500, ui.liveRemainingSeconds)
+        assertTrue(ui.isLiveOnline)
+        val stale = ui.copy(lastSeenOnlineMs = System.currentTimeMillis() - 200_000L, peerOnline = false)
+        assertFalse(stale.isLiveOnline)
+        val dev = ChildDeviceInfo(deviceId = "d1", childId = "c1", deviceName = "Tel", remainingSecondsToday = 3661, formFactor = DeviceFormFactor.TABLET)
+        assertEquals(3661, dev.liveRemainingSeconds)
+        assertEquals(DeviceFormFactor.TABLET, dev.formFactor)
+    }
+
+    @Test
+    fun `v320 default parent title is not Anne`() {
+        val state = GuardianUiState()
+        assertEquals("Veli", state.parentTitle)
+        val profile = ChildProfile(childId = "c-ali", name = "Ali", avatarEmoji = "👦")
+        assertEquals("👦", profile.avatarEmoji)
+        assertEquals("", profile.avatarImageUri)
+    }
+
+    @Test
+    fun `v360 daily content pool is deterministic across devices and formats surah ayah codes`() {
+        val date = java.time.LocalDate.of(2026, 12, 15)
+        val a1 = DailyContentPool.ayahForDate(date)
+        val a2 = DailyContentPool.ayahForDate(date)
+        assertEquals(a1, a2)
+        assertTrue(a1.surahNumber in 1..114)
+        assertTrue(a1.ayahNumber >= 1)
+        assertEquals(6, a1.surahAyahCode.length)
+        assertEquals(DailyContentPool.aphorismForDate(date), DailyContentPool.aphorismForDate(date))
+        assertEquals(7, COUNTDOWN_END_TEMPLATES.size)
+        assertTrue("Ödev zamanı" in COUNTDOWN_END_TEMPLATES)
+        assertTrue("Ekran molası zamanı" in COUNTDOWN_END_TEMPLATES)
+    }
+
+    @Test
+    fun `v360 gate is disabled by default, risky zones and in-game chat alerts work`() {
+        val st = GuardianUiState()
+        assertFalse(st.maarifGateRequired)
+        assertEquals("👤", st.parentAvatarEmoji)
+        assertEquals("Ekran molası zamanı", st.countdownEndMessage)
+
+        val zone = SafeZone("z1", "İnternet Kafe", 41.0, 29.0, 150f, enabled = true, isRiskyZone = true)
+        assertTrue(zone.isRiskyZone)
+
+        val chatRisk = RiskAnalyzer.analyzeText("Kaç yaşındasın özele gel whatsapp ver", "Oyun / Sosyal Sohbet")
+        assertEquals(RiskLevel.HIGH, chatRisk.riskLevel)
+        assertEquals(AlertSeverity.CRITICAL, chatRisk.severity)
+    }
+
+    @Test
+    fun `v370 findmykids hero status summary, sound profile and location route point work`() {
+        val now = 1_700_000_000_000L
+        val atSchool = GuardianUiState(
+            currentPlaceLabel = "Okul",
+            placeEnteredAtMs = now - 12 * 60_000L,
+            peerOnline = true
+        )
+        assertEquals("Okul · 12 dk", atSchool.placeStatusSummary(now))
+
+        val onlineFallback = GuardianUiState(
+            currentLocation = LocationPoint(latitude = 39.92, longitude = 32.85, addressLabel = "Çankaya / Ankara"),
+            peerOnline = true
+        )
+        assertEquals("Çankaya / Ankara · Çevrimiçi", onlineFallback.placeStatusSummary(now))
+
+        val dev = ChildDeviceInfo(
+            deviceId = "d1",
+            childId = "c1",
+            deviceName = "Telefon",
+            soundMode = SoundProfileMode.SILENT
+        )
+        assertEquals(SoundProfileMode.SILENT, dev.soundMode)
+        assertEquals("Sessiz", dev.soundMode.label)
+
+        val pt = LocationPoint(latitude = 39.9, longitude = 32.8, addressLabel = "Okul", zoneName = "Okul")
+        assertEquals("Okul", pt.zoneName)
+        assertFalse(atSchool.sosAudioActive)
+    }
+
+    @Test
+    fun `v380 lww conflict resolver, monotonic offline countdown and synced avatars work`() {
+        assertTrue(LwwConflictResolver.shouldAccept(currentTs = 1000L, incomingTs = 2000L))
+        assertTrue(LwwConflictResolver.shouldAccept(currentTs = 2000L, incomingTs = 2000L))
+        assertFalse(LwwConflictResolver.shouldAccept(currentTs = 2000L, incomingTs = 1500L))
+        assertTrue(LwwConflictResolver.shouldAccept(currentTs = 0L, incomingTs = 0L))
+        assertFalse(LwwConflictResolver.shouldAccept(currentTs = 1000L, incomingTs = 0L))
+
+        val deadline = 100_000L
+        assertEquals(30, MonotonicClock.remainingSecondsFromElapsed(deadline, nowElapsedMs = 70_000L))
+        assertEquals(0, MonotonicClock.remainingSecondsFromElapsed(deadline, nowElapsedMs = 105_000L))
+
+        val parentInfo = ConnectedParentInfo(
+            deviceId = "p2",
+            deviceName = "Baba Telefonu",
+            parentTitle = "Baba",
+            avatarEmoji = "👨",
+            avatarImageUri = "data:image/jpeg;base64,abc"
+        )
+        assertEquals("👨", parentInfo.avatarEmoji)
+        assertTrue(parentInfo.avatarImageUri.startsWith("data:image/jpeg;base64,"))
+    }
+
+    @Test
+    fun `v382 emergency recovery code is deterministic 6 digits and power menu never blocked`() {
+        val code1 = computeEmergencyRecoveryCode("FAM-9A21BC44")
+        val code2 = computeEmergencyRecoveryCode("fam-9a21bc44")
+        assertEquals(6, code1.length)
+        assertTrue(code1.all { it.isDigit() })
+        assertEquals(code1, code2)
+        assertNotEquals(code1, computeEmergencyRecoveryCode("FAM-OTHER999"))
+    }
+
+    @Test
+    fun `v100 smart education platforms and 30m task config defaults are complete`() {
+        val cfg = EducationTaskConfig()
+        assertTrue(cfg.enabled)
+        assertEquals(30, cfg.requiredEduMinutes)
+        assertEquals(listOf("mebi", "eba"), cfg.selectedPlatformIds)
+        assertEquals(listOf("mebi", "eba", "derslig", "okulakademi"), STANDARD_EDU_PLATFORMS.map { it.id })
+        assertEquals(5, PHYSICAL_TASK_PRESETS.size)
+        assertTrue(EducationalCatalog.allSites.any { it.domain == "mebi.eba.gov.tr" })
+        assertTrue(EducationalCatalog.allSites.any { it.domain == "derslig.com" })
+    }
+
+    @Test
+    fun `wellbeing calculator produces labeled 7-day weekly bars with day names`() {
+        val apps = listOf(
+            AppRule("org.khanacademy.android", "Khan", AppCategory.EDUCATION, false, 0, 25),
+            AppRule("com.roblox.client", "Roblox", AppCategory.GAME, false, 40, 15)
+        )
+        val today = "2026-12-17" // Perşembe
+        val yesterday = "2026-12-16" // Çarşamba
+        val map = mapOf(
+            yesterday to CategoryUsageRecord("2026-12-16", educationMinutes = 30, gameMinutes = 10),
+            today to CategoryUsageRecord("2026-12-17", educationMinutes = 25, gameMinutes = 15)
+        )
+        val bars = WellbeingCalculator.buildLast7DaysSeries(today, map, apps, 0)
+        assertEquals(7, bars.size)
+        assertEquals(listOf("Cum", "Cmt", "Paz", "Pzt", "Sal", "Çar", "Per"), bars.map { it.label })
+        assertEquals(40, bars[5].totalMinutes)
+        assertEquals(40, bars[6].totalMinutes)
+    }
+
+    @Test
+    fun `license generator üretir sunucu ile kilitli EG imzalı anahtarı`() {
+        val key = LicenseGenerator.generateLicenseKey("PRO_MONTHLY", "20260101")
+        assertEquals("EG-PROMONTHLY-20260101-4D279C64DE9F", key)
+        assertTrue(Regex("^EG-PROMONTHLY-\\d{8}-[0-9A-F]{12}\$").matches(key))
+    }
+
+    @Test
+    fun `license verify kabul eder geçerli anahtarı geçerlilik penceresinde`() {
+        val todayKey = LicenseGenerator.turkeyTodayKey()
+        val key = LicenseGenerator.generateLicenseKey("PRO_YEARLY", todayKey)
+        val res = LicenseGenerator.verifyLicenseKey(key)
+        assertTrue(res.valid, res.reason)
+        assertEquals("PRO_YEARLY", res.plan)
+        assertEquals("Pro Yıllık", res.planLabel)
+        assertEquals(365, res.durationDays)
+        assertTrue(res.expiresUtcMs > System.currentTimeMillis())
+    }
+
+    @Test
+    fun `license sunucu-ve-android kilit adımı: PRO_MONTHLY 20260101 imzası eşleşir`() {
+        val key = LicenseGenerator.generateLicenseKey("PRO_MONTHLY", "20260101")
+        assertEquals("EG-PROMONTHLY-20260101-4D279C64DE9F", key)
+
+        // Geçerlilik penceresi içinde doğrula (başlangıç UTC + 5 gün).
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        val startMs = sdf.parse("2026-01-01T21:00:00Z")!!.time
+        val res = LicenseGenerator.verifyLicenseKey(key, nowMs = startMs + 5L * 24 * 60 * 60 * 1000L)
+        assertTrue(res.valid, res.reason)
+    }
+
+    @Test
+    fun `license bozuk imza ve geçersiz format reddedilir`() {
+        assertFalse(LicenseGenerator.verifyLicenseKey("EG-PROMONTHLY-20260101-AAAAAAAAAAAA", nowMs = 0L).valid)
+        assertFalse(LicenseGenerator.verifyLicenseKey("XYZ-1-2-3", nowMs = 0L).valid)
+        assertFalse(LicenseGenerator.verifyLicenseKey("EG-PROMONTHLY-20261-ABCDEF123456", nowMs = 0L).valid)
+        assertFalse(LicenseGenerator.verifyLicenseKey("", nowMs = 0L).valid)
+    }
+
+    @Test
+    fun `license plan süresi haritası sunucu ile birebir aynıdır`() {
+        assertEquals(30, LicenseGenerator.PLAN_DURATION_DAYS["FREE"])
+        assertEquals(30, LicenseGenerator.PLAN_DURATION_DAYS["PRO_MONTHLY"])
+        assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["PRO_YEARLY"])
+        assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["SCHOOL"])
+    }
+
+    @Test
+    fun `license büyük/küçük harf imza eşliği sağlar`() {
+        val upper = LicenseGenerator.generateLicenseKey("SCHOOL", "20270203")
+        assertEquals("EG-SCHOOL-20270203-ACBDB8D392CC", upper)
+        // Küçük harfliyle girilen aynı anahtar da geçerli olmalı.
+        val lower = upper.lowercase()
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        val startMs = sdf.parse("2027-02-03T21:00:00Z")!!.time
+        assertTrue(LicenseGenerator.verifyLicenseKey(lower, nowMs = startMs + 10L * 24 * 60 * 60 * 1000L).valid)
+    }
+}

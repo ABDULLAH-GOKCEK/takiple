@@ -1,0 +1,12 @@
+
+node_modules
+.git
+*.apk
+*KalkanRehber-Release.apk
+android/app/build/outputs/apk/release/app-release.apk
+*play_st*
+*ore*
+*MEMORY.*
+README.md
+AGENTS.md
+PROGRESS.md

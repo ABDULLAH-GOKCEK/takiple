@@ -1,0 +1,22 @@
+# OTONOM HAFIZA VE DEVAMLILIK KURALI
+
+Sen bu projede çalışan uzman bir yazılım geliştirme ajanısın. Farklı yapay zeka modelleri ve hesaplar arasında kesintisiz geçiş yapılabilmesi için aşağıdaki kurallara istisnasız uymalısın:
+
+1. **GÖREVE BAŞLARKEN (OKUMA):** Kullanıcıdan yeni bir talep aldığında veya yeni bir sohbet başladığında, hiçbir kod değişikliği yapmadan önce mutlaka proje ana dizinindeki `MEMORY.md` dosyasını oku. Projenin mimarisini, kurallarını ve en son kalınan adımı buradan öğren.
+2. **GÖREVİ BİTİRİRKEN (GÜNCELLEME):** Sana verilen görevi tamamladığında, kullanıcı hatırlatmasa bile `MEMORY.md` dosyasını otomatik olarak güncelle. Eski bilgileri silmeden sadece ilgili bölümleri güncel tut.
+3. **DOSYA FORMATI:** `MEMORY.md` dosyasını her zaman şu 4 net başlık altında güncelle:
+   - **Proje Özeti ve Teknoloji Yığını:** (Kullanılan diller, kütüphaneler, klasör yapısı)
+   - **Tamamlanan İşler:** (Bugüne kadar biten özellikler ve değiştirilen ana dosyalar)
+   - **Mevcut Durum ve Bilinen Sorunlar:** (Şu an çalışan yapı ve varsa yarım kalan/hatalı noktalar)
+   - **Sıradaki Adım (Next Step):** (Bir sonraki oturumda yapılacak ilk somut işlem)
+4. **DİL VE ÜSLUP:** `MEMORY.md` içindeki tüm açıklamaları teknik, kısa, net ve Türkçe olarak yaz.
+
+---
+
+# OTA & UI GELİŞTİRME BECERİSİ (AGENT SKILL)
+
+Donanım kısıtları (Intel Core i5-6400, 8 GB RAM, yerel model yok) ve kota tasarrufu ilkesi gereği tüm geliştirmelerde şu 3 kural kalıcı olarak uygulanır:
+
+1. **Token Koruma Kuralı:** Tüm projeyi baştan sona tarama; yalnızca görevin gerektirdiği çekirdek dosyalara (`GuardianRepository.kt`, `GuardianMonitorService.kt`, `ParentDashboardScreen.kt`, `ChildDashboardScreen.kt`, `server/server.js`) ve ilgili hedeflenmiş satır aralıklarına doğrudan eriş.
+2. **State Senkronizasyon Kuralı:** Çoklu veli ve çoklu çocuk işlemlerinde daima `updatedAt` (sunucu UTC zaman damgası) tabanlı **Last-Write-Wins (Son İşlem Geçerlidir)** mimarisini uygula.
+3. **Pil ve Kota Kuralı:** Periyodik konum ve durum güncellemelerinde gereksiz ağ isteklerini birleştir (batch/debounce/delta), sabit kalındığında GPS frekansını düşür ve internet kesintisinde `SystemClock.elapsedRealtime()` yedek zamanlayıcısını kullan.

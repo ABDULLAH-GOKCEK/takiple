@@ -1,0 +1,445 @@
+package com.yazili.cocuktakip.service
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.yazili.cocuktakip.data.GuardianRepository
+import com.yazili.cocuktakip.model.MonotonicClock
+
+/**
+ * Çocuk cihazındaki pencere üstü (SYSTEM_ALERT_WINDOW) görünümlerini yönetir:
+ * 1. Tam Cihaz Kilidi (PIN ile kilidi aç + klavye odak korumalı).
+ * 2. Akıllı Uyarı Ekranı (yasaklı/süresi dolmuş uygulama açıldığında ana ekrana dönüp bilgi verir).
+ * 3. Dokunma geçiren yüzen köşe geri sayım sayacı (oyun/video oynarken son 1 dakikada engel oluşturmaz).
+ */
+object OverlayLockManager {
+    private var lockView: View? = null
+    private var reasonTextView: TextView? = null
+    private var pinEditText: EditText? = null
+
+    private var smartWarningView: View? = null
+    private var countdownCornerView: TextView? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun isShowing(): Boolean = lockView != null && lockView?.isAttachedToWindow == true
+
+    // Madde 4: "Ana Ekrana Dön" sonsuz döngü koruması — aynı saniye içinde tekrar
+    // kilit gösterimi istenirse (HOME → gate → HOME) ilk gösterim korunur, yeni
+    // gösterim bastırılır. Ayrıca kısa süre önce HOME'a dönülmüşse kilit tekrar
+    // çekilmez; kullanıcı kilit ekranında kalması gereken durumda PIN/SOS ile
+    // kurtulur.
+    @Volatile
+    private var lastHomeRedirectMs: Long = 0L
+
+    @Volatile
+    private var lastLockShowMs: Long = 0L
+
+    @Volatile
+    private var powerMenuSuppressUntilMs: Long = 0L
+
+    private const val HOME_REDIRECT_COOLDOWN_MS = 3000L
+    private const val LOCK_RESHOW_SUPPRESS_MS = 1500L
+
+    fun noteHomeRedirect() {
+        lastHomeRedirectMs = System.currentTimeMillis()
+    }
+
+    fun wasRecentHomeRedirect(): Boolean {
+        return System.currentTimeMillis() - lastHomeRedirectMs < HOME_REDIRECT_COOLDOWN_MS
+    }
+
+    fun shouldSuppressLockReshow(): Boolean {
+        val since = System.currentTimeMillis() - lastLockShowMs
+        return since in 0..LOCK_RESHOW_SUPPRESS_MS
+    }
+
+    fun markLockShown() {
+        lastLockShowMs = System.currentTimeMillis()
+    }
+
+    /** Madde 13 & v3.8.2: Fiziksel güç menüsü (Power Dialog / Shutdown) açıkken kilidi geçici gizler. */
+    fun allowsPhysicalPowerButton(context: Context): Boolean = true
+
+    fun isPowerMenuSuppressed(): Boolean = MonotonicClock.elapsedRealtimeMs() < powerMenuSuppressUntilMs
+
+    fun suppressForPowerMenu(context: Context, durationMs: Long = 15_000L) {
+        powerMenuSuppressUntilMs = MonotonicClock.elapsedRealtimeMs() + durationMs
+        hide(context)
+        hideSmartAppWarning(context)
+    }
+
+    fun showLock(context: Context, reason: String) {
+        if (isPowerMenuSuppressed()) return
+        // Madde 4: Sonsuz döngü koruması — kısa süre önce HOME'a dönüldüyse veya
+        // kilit çok yeni gösterildiyse tekrar gösterim bastırılır. MonitorService'in
+        // periyodik kontrolü cooldown sonrasında kilidi gerektiğinde tekrar gösterir.
+        if (wasRecentHomeRedirect() && isShowing()) return
+        if (isShowing() && shouldSuppressLockReshow()) return
+        markLockShown()
+        val displayReason = reason.ifBlank {
+            "Dinlenme / Mola zamanı. Veli cihaz kilidini açana veya PIN girene kadar bekleyiniz."
+        }
+        mainHandler.post {
+            if (isPowerMenuSuppressed()) return@post
+            if (!Settings.canDrawOverlays(context)) return@post
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+            // Pencere zaten ekrandaysa yok etme — metni güncelle, sanal klavye odağını koru
+            if (lockView != null && lockView?.isAttachedToWindow == true) {
+                reasonTextView?.text = displayReason
+                return@post
+            }
+
+            val root = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.parseColor("#F00B1F3A"))
+                setPadding(64, 64, 64, 64)
+                isFocusableInTouchMode = false
+            }
+
+            val iconText = TextView(context).apply {
+                text = "🛡️"
+                textSize = 52f
+                gravity = Gravity.CENTER
+            }
+
+            val title = TextView(context).apply {
+                text = "Ekran Koruması Aktif"
+                textSize = 23f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(0, 20, 0, 10)
+            }
+
+            val reasonView = TextView(context).apply {
+                text = displayReason
+                textSize = 22f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#FCD34D"))
+                gravity = Gravity.CENTER
+                setPadding(0, 8, 0, 28)
+            }
+            reasonTextView = reasonView
+
+            val pinInput = EditText(context).apply {
+                hint = "Veli PIN (Korumayı Devre Dışı Bırak)"
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#1E3A5F"))
+                setPadding(32, 24, 32, 24)
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            }
+            pinEditText = pinInput
+
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            pinInput.setOnClickListener {
+                pinInput.requestFocus()
+                imm.showSoftInput(pinInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+
+            val unlockBtn = Button(context).apply {
+                text = "Veli PIN Doğrula & Korumayı Durdur"
+                setBackgroundColor(Color.parseColor("#0D9488"))
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    val repo = GuardianRepository.get(context)
+                    val pin = pinInput.text.toString().trim()
+                    if (repo.unlockByParentPin(pin)) {
+                        imm.hideSoftInputFromWindow(pinInput.windowToken, 0)
+                        hide(context)
+                    } else {
+                        Toast.makeText(context, "Hatalı Veli PIN", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            val homeBtn = Button(context).apply {
+                text = "Ana Ekrana Dön"
+                setBackgroundColor(Color.parseColor("#334155"))
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    // Madde 4: Redirect döngüsünü kırmak için önce flag'i işaretle,
+                    // sonra HOME'a dön. Kilit görünümü yalnızca isDeviceLocked değilse
+                    // kapatılır; kilitli ise görünüm korunur ama HOME'a dönüş bir kez
+                    // işaretlendiği için Accessibility/Monitor anında tekrar çekmez.
+                    noteHomeRedirect()
+                    val home = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    context.startActivity(home)
+                    if (!GuardianRepository.get(context).state.value.isDeviceLocked) {
+                        imm.hideSoftInputFromWindow(pinInput.windowToken, 0)
+                        hide(context)
+                    }
+                }
+            }
+
+            val sosBtn = Button(context).apply {
+                text = "🚨 Acil Durumda Veliye Seslen"
+                setBackgroundColor(Color.parseColor("#DC2626"))
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    GuardianRepository.get(context).sendChildSos()
+                    Toast.makeText(context, "Veliye acil durum bildirimi gönderildi", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            val spacerParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 14, 0, 0)
+            }
+
+            root.addView(iconText)
+            root.addView(title)
+            root.addView(reasonView)
+            root.addView(pinInput, spacerParams)
+            root.addView(unlockBtn, spacerParams)
+            root.addView(homeBtn, spacerParams)
+            root.addView(sosBtn, spacerParams)
+
+            // v3.8.2: Tablet/küçük ekranda klavye açıldığında PIN alanı ve kilit aç butonu asla altta kalmasın
+            val scrollRoot = ScrollView(context).apply {
+                isFillViewport = true
+                setBackgroundColor(Color.parseColor("#F00B1F3A"))
+                addView(root)
+            }
+
+            @Suppress("DEPRECATION")
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                0,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            }
+
+            try {
+                wm.addView(scrollRoot, params)
+                lockView = scrollRoot
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Madde 14: Yasaklı veya süresi dolmuş uygulama/site açıldığında cihazı tamamen dondurmak
+     * yerine ana ekrana atıp bilgilendirici şık uyarı ekranı gösterir.
+     */
+    fun showSmartAppWarning(context: Context, title: String, message: String) {
+        if (isPowerMenuSuppressed()) return
+        mainHandler.post {
+            if (isPowerMenuSuppressed()) return@post
+            if (!Settings.canDrawOverlays(context)) return@post
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+            // Halihazırda uyarı açıksa kaldırıp temiz göster
+            smartWarningView?.let { old ->
+                runCatching { wm.removeView(old) }
+                smartWarningView = null
+            }
+
+            val container = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.parseColor("#E60F172A"))
+                setPadding(56, 56, 56, 56)
+            }
+
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.WHITE)
+                setPadding(44, 44, 44, 44)
+            }
+
+            val emoji = TextView(context).apply {
+                text = "⏳"
+                textSize = 44f
+                gravity = Gravity.CENTER
+            }
+            val titleView = TextView(context).apply {
+                text = title
+                textSize = 18f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0B1F3A"))
+                gravity = Gravity.CENTER
+                setPadding(0, 12, 0, 8)
+            }
+            val msgView = TextView(context).apply {
+                text = message
+                textSize = 14f
+                setTextColor(Color.parseColor("#475569"))
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 20)
+            }
+            val okBtn = Button(context).apply {
+                text = "Anladım • Ana Ekrana Dön"
+                setBackgroundColor(Color.parseColor("#0D9488"))
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    // Madde 4: HOME'a dönüşü işaretle ki gate/lock anında geri çekmesin
+                    noteHomeRedirect()
+                    hideSmartAppWarning(context)
+                    val home = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    context.startActivity(home)
+                }
+            }
+
+            card.addView(emoji)
+            card.addView(titleView)
+            card.addView(msgView)
+            card.addView(okBtn)
+            container.addView(card)
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+
+            try {
+                wm.addView(container, params)
+                smartWarningView = container
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun hideSmartAppWarning(context: Context) {
+        mainHandler.post {
+            val v = smartWarningView ?: return@post
+            runCatching {
+                val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                wm.removeView(v)
+            }
+            smartWarningView = null
+        }
+    }
+
+    /**
+     * Madde 4+15: Oyun/video sırasında periyodik olarak (10-15 dk'da bir) veya son 1 dakikada
+     * ekran köşesinde dokunmaları engellemeyen (FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE)
+     * şeffaf yüzen geri sayım sayacı gösterir.
+     */
+    fun showOrUpdateCountdownPill(context: Context, remainingSeconds: Int, isUrgent: Boolean = remainingSeconds <= 60) {
+        mainHandler.post {
+            if (!Settings.canDrawOverlays(context)) return@post
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val mins = remainingSeconds / 60
+            val secs = remainingSeconds % 60
+            val textLabel = if (isUrgent) {
+                "⏳ Son %02d:%02d".format(mins, secs)
+            } else {
+                "⏱️ Kalan %02d:%02d".format(mins, secs)
+            }
+            val bgColor = if (isUrgent) Color.parseColor("#D9DC2626") else Color.parseColor("#CC0B1F3A")
+            val strokeColor = if (isUrgent) Color.parseColor("#FFFCA5A5") else Color.parseColor("#FF2DD4BF")
+
+            val existing = countdownCornerView
+            if (existing != null && existing.isAttachedToWindow) {
+                existing.text = textLabel
+                existing.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 28f
+                    setColor(bgColor)
+                    setStroke(2, strokeColor)
+                }
+                return@post
+            }
+
+            val badge = TextView(context).apply {
+                text = textLabel
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 28f
+                    setColor(bgColor)
+                    setStroke(2, strokeColor)
+                }
+                setPadding(24, 12, 24, 12)
+            }
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = 24
+                y = 90
+            }
+
+            try {
+                wm.addView(badge, params)
+                countdownCornerView = badge
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun hideCountdownPill(context: Context) {
+        mainHandler.post {
+            val v = countdownCornerView ?: return@post
+            runCatching {
+                val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                wm.removeView(v)
+            }
+            countdownCornerView = null
+        }
+    }
+
+    fun hide(context: Context) {
+        mainHandler.post {
+            val existing = lockView ?: return@post
+            try {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                pinEditText?.windowToken?.let { imm.hideSoftInputFromWindow(it, 0) }
+                val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                wm.removeView(existing)
+            } catch (_: Exception) {
+            }
+            lockView = null
+            reasonTextView = null
+            pinEditText = null
+        }
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EvlatGüvende</string>
+    <string name="accessibility_service_label">EvlatGüvende Ebeveyn Koruma Servisi</string>
+    <string name="accessibility_service_description">Çocuk cihazında engellenen uygulamaları anlık durdurmak, ziyaret edilen tarayıcı adresleri ve video başlıklarındaki zararlı içerikleri tespit ederek veliyi uyarmak için kullanılır.</string>
+    <string name="notification_service_label">EvlatGüvende Mesaj Risk Analizi</string>
+    <string name="device_admin_label">EvlatGüvende Cihaz Koruması</string>
+    <string name="device_admin_description">Veli tarafından uzaktan ekran kilitleme (kapatma) ve yetkisiz uygulama kaldırmaya karşı koruma sağlar.</string>
+</resources>
