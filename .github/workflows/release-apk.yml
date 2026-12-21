@@ -2,8 +2,8 @@ name: Build and Release APK
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -31,13 +33,17 @@ jobs:
         working-directory: ./android
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Rename APK
+      - name: Rename APK and Read Version
+        id: meta
         run: |
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          echo "Found APK: $APK_PATH"
           cp "$APK_PATH" EvlatGuvende-Release.apk
+          VERSION=$(node -p "require('fs').readFileSync('android/app/build.gradle.kts','utf8').match(/versionName\s*=\s*\x22([^\x22]+)\x22/)[1]")
+          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
 
       - name: Upload to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: EvlatGüvende ${{ steps.meta.outputs.tag }}
           files: EvlatGuvende-Release.apk
