@@ -18,10 +18,6 @@ class LicenseManager private constructor(
     private val prefs: SharedPreferences,
 ) {
 
-    private const val PREF_KEY = "license_key"
-    private const val PREF_TRIAL_START = "license_trial_start_ms"
-    private const val TRIAL_DAYS = 7
-
     /** Canlı durumu akış olarak yayınlar; Compose tarafında collectAsState ile takip edilebilir. */
     val statusFlow = MutableStateFlow<LicenseStatus>(LicenseStatus.NoLicense)
 
@@ -102,6 +98,10 @@ class LicenseManager private constructor(
     }
 
     companion object {
+        private const val PREF_KEY = "license_key"
+        private const val PREF_TRIAL_START = "license_trial_start_ms"
+        private const val TRIAL_DAYS = 7
+
         @Volatile private var instance: LicenseManager? = null
 
         fun get(context: Context): LicenseManager {

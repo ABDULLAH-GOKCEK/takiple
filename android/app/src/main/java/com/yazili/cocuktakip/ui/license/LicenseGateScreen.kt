@@ -1,24 +1,33 @@
 package com.yazili.cocuktakip.ui.license
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Icons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.GuardianUiState
 import com.yazili.cocuktakip.ui.theme.AlertRed
@@ -42,7 +52,8 @@ import com.yazili.cocuktakip.ui.theme.SoftBackground
 import com.yazili.cocuktakip.ui.theme.TealSecondary
 import com.yazili.cocuktakip.util.LicenseGenerator
 import com.yazili.cocuktakip.util.LicenseStatus
-import kotlinx.coroutines.flow.asStateFlow
+
+private enum class MessageType { Info, Success, Error }
 
 /**
  * v1.1.1: Tam ekran lisans paywall'ı.
@@ -61,14 +72,12 @@ fun LicenseGateScreen(
     var message by remember { mutableStateOf("") }
     var messageType by remember { mutableStateOf(MessageType.Info) }
 
-    private enum class MessageType { Info, Success, Error }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(SoftBackground)
             .padding(24.dp),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Card(
@@ -77,11 +86,11 @@ fun LicenseGateScreen(
                 .widthIn(min = 300.dp, max = 540.dp),
             colors = CardDefaults.cardColors(CardSurface),
             shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+            border = BorderStroke(1.dp, Color(0xFFE2E8F0))
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
@@ -96,9 +105,9 @@ fun LicenseGateScreen(
                     color = NavyPrimary,
                     fontWeight = FontWeight.Bold
                 )
-                when (licStatus) {
+                when (val currentStatus = licStatus) {
                     is LicenseStatus.TrialActive -> {
-                        val remainingMs = licStatus.expiresMs - System.currentTimeMillis()
+                        val remainingMs = currentStatus.expiresMs - System.currentTimeMillis()
                         val days = (remainingMs / 86_400_000L).coerceAtLeast(0) + 1
                         Text(
                             text = "7 günlük ücretsiz Pro denemeniz aktif. Kalan: $days gün",
@@ -125,7 +134,7 @@ fun LicenseGateScreen(
                     }
                     is LicenseStatus.Licensed -> {
                         Text(
-                            text = "${licStatus.planLabel} aktifleştirildi.",
+                            text = "${currentStatus.planLabel} aktifleştirildi.",
                             fontSize = 13.sp,
                             color = SafeGreen,
                             textAlign = TextAlign.Center
@@ -143,9 +152,9 @@ fun LicenseGateScreen(
                     },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = TextFieldDefaults.outlinedTextFieldColors(
-                        focusedLineColor = TealSecondary,
-                        unfocusedLineColor = Color(0xFFCBD5E1)
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = TealSecondary,
+                        unfocusedBorderColor = Color(0xFFCBD5E1)
                     )
                 )
                 if (message.isNotBlank()) {
@@ -228,18 +237,18 @@ fun LicenseStatusBanner(
     onClick: () -> Unit = {},
 ) {
     val licStatus by repo.licenseStatusState.collectAsState()
-    val (label, color, icon) = when (licStatus) {
+    val (label, color, icon) = when (val currentStatus = licStatus) {
         is LicenseStatus.TrialActive -> {
-            val days = ((licStatus.expiresMs - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0) + 1
-            "Deneme: $days gün" to TealSecondary to androidx.compose.material3.Icons.Default.HourglassEmpty
+            val days = ((currentStatus.expiresMs - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0) + 1
+            Triple("Deneme: $days gün", TealSecondary, Icons.Default.HourglassEmpty)
         }
-        LicenseStatus.TrialExpired -> "Deneme doldu" to androidx.compose.ui.graphics.Color(0xFFF59E0B) to androidx.compose.material3.Icons.Default.Error
-        LicenseStatus.NoLicense -> "Lisans yok" to AlertRed to androidx.compose.material3.Icons.Default.Error
-        is LicenseStatus.Licensed -> "${licStatus.planLabel}" to SafeGreen to androidx.compose.material3.Icons.Default.Verified
+        LicenseStatus.TrialExpired -> Triple("Deneme doldu", Color(0xFFF59E0B), Icons.Default.Error)
+        LicenseStatus.NoLicense -> Triple("Lisans yok", AlertRed, Icons.Default.Error)
+        is LicenseStatus.Licensed -> Triple(currentStatus.planLabel, SafeGreen, Icons.Default.Verified)
     }
     Row(
         modifier = Modifier.clickable(onClick = onClick),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
