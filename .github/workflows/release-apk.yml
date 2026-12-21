@@ -1,39 +1,39 @@
-name: Release APK Derle ve GitHub Releases'a Yükle
+name: Build & Release APK
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
-  packages: write
 
 jobs:
-  build-and-release:
+  build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Kod Çıkar
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Java 17 (Temurin) Kur
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 17
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Gradle Cache'ini Etkinleştir
-        uses: gradle/actions/setup-gradle@v4
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
         with:
-          gradle-version: wrapper
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
-      - name: Release APK Derle
-        working-directory: android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon
-
-      - name: Anahtar Deposu (Keystore) Şifre Çöz (Varsa)
+      - name: Decode Keystore (if provided)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -41,35 +41,54 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/kalkanrehber-release.jks
-            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> $GITHUB_ENV
-            echo "KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
-            echo "KEY_PASSWORD=$KEY_PASSWORD" >> $GITHUB_ENV
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+            echo "KEYSTORE_DECODED=true" >> $GITHUB_ENV
+          else
+            echo "KEYSTORE_DECODED=false" >> $GITHUB_ENV
           fi
 
-      - name: APK Dosyasını Yeniden Adlandır
+      - name: Make Gradlew Executable
+        run: chmod +x ./gradlew
+        working-directory: android
+
+      - name: Build Release APK
         run: |
-          mv android/app/build/outputs/apk/release/app-release.apk EvlatGuvende-Release.apk
-          ls -la EvlatGuvende-Release.apk
+          if [ "$KEYSTORE_DECODED" = "true" ]; then
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file=release.jks \
+              -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
+              -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
+              -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
+          else
+            ./gradlew assembleRelease
+          fi
+        working-directory: android
 
-      - name: SHA-256 Toplamı Oluştur
-        run: sha256sum EvlatGuvende-Release.apk > EvlatGuvende-Release.apk.sha256
+      - name: Rename APK with Version
+        id: apk_info
+        run: |
+          VERSION_TAG="${{ github.ref_name }}"
+          if [ -z "$VERSION_TAG" ] || [ "$VERSION_TAG" = "main" ]; then
+            VERSION_TAG="latest"
+          fi
+          APK_PATH=$(find android/app/build/outputs/apk/release/ -name "*.apk" | head -n 1)
+          if [ -f "$APK_PATH" ]; then
+            TARGET_NAME="EvlatGuvende-${VERSION_TAG}.apk"
+            cp "$APK_PATH" "android/app/build/outputs/apk/release/${TARGET_NAME}"
+            echo "apk_path=android/app/build/outputs/apk/release/${TARGET_NAME}" >> $GITHUB_OUTPUT
+            echo "apk_name=${TARGET_NAME}" >> $GITHUB_OUTPUT
+          else
+            echo "No APK found!"
+            exit 1
+          fi
 
-      - name: GitHub Releases Yayınla
+      - name: Create GitHub Release and Upload APK
         uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          tag_name: ${{ github.ref }}
-          name: EvlatGüvende ${{ github.ref_name }}
-          body: |
-            Otomatik olarak derlenen Release APK.
-            
-            Dosyalar:
-            - `EvlatGuvende-Release.apk` — imzalı Release APK
-            - `EvlatGuvende-Release.apk.sha256` — SHA-256 doğrulama toplamı
-            
-            Kurulum: APK dosyasını indirip mevcut uygulamanın üzerine yükleyin (veriler korunur).
-          files: |
-            EvlatGuvende-Release.apk
-            EvlatGuvende-Release.apk.sha256
+          files: ${{ steps.apk_info.outputs.apk_path }}
+          name: Release ${{ github.ref_name }}
           draft: false
           prerelease: false
+          generate_release_notes: true
+
