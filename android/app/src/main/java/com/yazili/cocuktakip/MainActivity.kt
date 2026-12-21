@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                             repo = repo,
                             onUnlocked = { /* enterLicenseKey zaten akışı günceller; yeniden çizim otomatik */ },
                             onOpenAdminPanel = {
-                                val rawUrl = state.serverUrl.ifBlank { "wss://takiple.onrender.com" }
+                                val rawUrl = state.serverUrl.ifBlank { "wss://gokcekag-evlatguvende.hf.space" }
                                 val httpUrl = if (rawUrl.startsWith("ws")) {
                                     rawUrl.replaceFirst("ws", "http")
                                 } else rawUrl

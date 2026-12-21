@@ -61,7 +61,7 @@ object QrHelper {
                     val childId = params["childId"].orEmpty().ifBlank { "child-1" }
                     val childName = params["childName"].orEmpty().ifBlank { "Çocuk" }
                     val wsParam = params["ws"].orEmpty().ifBlank {
-                        val host = uri.host ?: "takiple.onrender.com"
+                        val host = uri.host ?: "gokcekag-evlatguvende.hf.space"
                         val scheme = if (uri.scheme.equals("https", true)) "wss" else "ws"
                         val portPart = if (uri.port > 0) ":${uri.port}" else ""
                         "$scheme://$host$portPart"

@@ -256,7 +256,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             .filter { it.isLetterOrDigit() || it == '-' }
             .ifBlank { "FAM-${UUID.randomUUID().toString().take(8).uppercase()}" }
         val cleanPin = parentPin.filter { it.isDigit() }.take(6).ifBlank { "1234" }
-        val cleanServer = serverUrl.trim().ifBlank { "wss://takiple.onrender.com" }
+        val cleanServer = serverUrl.trim().ifBlank { "wss://gokcekag-evlatguvende.hf.space" }
         val cleanTitle = parentTitle.trim().ifBlank { "Veli" }
         val cleanContact = parentContact.trim()
 
@@ -5209,7 +5209,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 parentPin = obj.optString("parentPin", "").ifBlank {
                     runCatching { identityPrefs.getString("persistent_parent_pin", null) }.getOrNull().orEmpty()
                 }.ifBlank { defaults.parentPin },
-                serverUrl = obj.optString("serverUrl", defaults.serverUrl).ifBlank { "wss://takiple.onrender.com" },
+                serverUrl = obj.optString("serverUrl", defaults.serverUrl).ifBlank { "wss://gokcekag-evlatguvende.hf.space" },
                 lastResetDateKey = obj.optString("lastResetDateKey", ""),
                 maarifRewardMinutes = obj.optInt("maarifRewardMinutes", 15),
                 maarifCompletedDateKey = maarifDate,

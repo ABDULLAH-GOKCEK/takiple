@@ -270,7 +270,7 @@ class GuardianCoreTest {
         assertTrue(state.childDevices.isEmpty())
         assertEquals("", state.childId)
         assertEquals("", state.childName)
-        assertEquals("wss://takiple.onrender.com", state.serverUrl)
+        assertEquals("wss://gokcekag-evlatguvende.hf.space", state.serverUrl)
 
         assertEquals(90, SecurityLevel.STRICT.defaultDailyLimit)
         assertTrue(SecurityLevel.STRICT.blockSocial)
@@ -307,12 +307,12 @@ class GuardianCoreTest {
 
     @Test
     fun `ota url resolver and second parent qr builder format urls cleanly`() {
-        assertEquals("https://takiple.onrender.com", OtaUpdateManager.wsToHttpBase("wss://takiple.onrender.com/"))
+        assertEquals("https://hf.space", OtaUpdateManager.wsToHttpBase("wss://gokcekag-evlatguvende.hf.space/"))
         assertEquals(
-            "https://takiple.onrender.com/download/kalkanrehber.apk",
-            OtaUpdateManager.resolveApkUrl("wss://takiple.onrender.com", "/download/kalkanrehber.apk")
+            "https://hf.space/download/kalkanrehber.apk",
+            OtaUpdateManager.resolveApkUrl("wss://gokcekag-evlatguvende.hf.space", "/download/kalkanrehber.apk")
         )
-        val p2Url = QrHelper.buildInstallUrl("wss://takiple.onrender.com", "918273", "", "", role = "PARENT")
+        val p2Url = QrHelper.buildInstallUrl("wss://gokcekag-evlatguvende.hf.space", "918273", "", "", role = "PARENT")
         assertTrue(p2Url.contains("role=PARENT"))
         assertTrue(p2Url.contains("code=918273"))
     }
@@ -341,7 +341,7 @@ class GuardianCoreTest {
 
     @Test
     fun `qr helper preserves hyphenated uuid family codes and homework gives step by step guidance`() {
-        val uuidUrl = QrHelper.buildInstallUrl("wss://takiple.onrender.com", "FAM-9A21BC44", "c-ali", "Ali")
+        val uuidUrl = QrHelper.buildInstallUrl("wss://gokcekag-evlatguvende.hf.space", "FAM-9A21BC44", "c-ali", "Ali")
         val parsed = QrHelper.parseScannedText(uuidUrl)
         assertNotNull(parsed)
         assertEquals("FAM-9A21BC44", parsed!!.familyCode)

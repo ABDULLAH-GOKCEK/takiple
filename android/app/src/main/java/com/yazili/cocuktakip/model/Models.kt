@@ -611,7 +611,7 @@ data class GuardianUiState(
     val tamperBypassUntilMs: Long = 0L,
     val familyCode: String = "",
     val parentPin: String = "1234",
-    val serverUrl: String = "wss://takiple.onrender.com",
+    val serverUrl: String = "wss://gokcekag-evlatguvende.hf.space",
     val serverConnected: Boolean = false,
     val peerOnline: Boolean = false,
     val lastResetDateKey: String = "",

@@ -69,7 +69,7 @@ fun SetupAndPairingScreen(
     var securityLevel by remember { mutableStateOf(SecurityLevel.BALANCED) }
     var familyCode by remember { mutableStateOf(state.familyCode) }
     var parentPin by remember { mutableStateOf("") }
-    var serverUrl by remember { mutableStateOf(state.serverUrl.ifBlank { "wss://takiple.onrender.com" }) }
+    var serverUrl by remember { mutableStateOf(state.serverUrl.ifBlank { "wss://gokcekag-evlatguvende.hf.space" }) }
     var showServerField by remember { mutableStateOf(false) }
     var qrStatus by remember { mutableStateOf<String?>(null) }
 

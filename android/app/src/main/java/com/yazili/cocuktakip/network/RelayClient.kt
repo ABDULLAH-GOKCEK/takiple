@@ -19,7 +19,7 @@ import kotlin.math.min
 /**
  * OkHttp tabanlı WebSocket istemcisi.
  * - Bağlantı koptuğunda üstel geri çekilme (exponential backoff: 2s..30s) ile yeniden bağlanır.
- * - Sunucu uykudayken (Render.com) gönderilen komutları çevrimdışı kuyrukta biriktirip bağlanınca iletir.
+ * - Sunucu uykudayken (HF Spaces) gönderilen komutları çevrimdışı kuyrukta biriktirip bağlanınca iletir.
  */
 class RelayClient(
     private val onConnectionChanged: (connected: Boolean, peerOnline: Boolean) -> Unit,
