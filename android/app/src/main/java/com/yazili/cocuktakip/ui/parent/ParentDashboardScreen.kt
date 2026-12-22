@@ -1949,7 +1949,7 @@ private fun ParentAlertsAndSettingsPage(
                                 Text("Bağlan", fontSize = 12.sp)
                             }
                             OutlinedButton(onClick = { repo.broadcastUpdateToDevices() }, modifier = Modifier.weight(1f)) {
-                                Text("Güncelleme Kontrol", fontSize = 12.sp)
+                                Text("Güncelle & Bildir", fontSize = 12.sp)
                             }
                         }
                         if (state.children.isNotEmpty()) {

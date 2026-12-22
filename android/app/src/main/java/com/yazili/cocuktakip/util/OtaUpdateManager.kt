@@ -59,6 +59,35 @@ object OtaUpdateManager {
         }
     }
 
+    const val FALLBACK_APK_URL = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk"
+
+    fun shouldOfferUpdate(
+        remoteCode: Long,
+        currentCode: Long,
+        remoteName: String,
+        apkAvailable: Boolean,
+        downloadUrl: String
+    ): Boolean {
+        val cleanUrl = downloadUrl.trim()
+        val hasHttpUrl = cleanUrl.startsWith("http://", ignoreCase = true) || cleanUrl.startsWith("https://", ignoreCase = true)
+        return remoteCode > currentCode && remoteName.isNotBlank() && (apkAvailable || hasHttpUrl)
+    }
+
+    fun extractUpdateInfo(root: JSONObject, currentCode: Long, serverUrl: String): OtaUpdateInfo? {
+        val obj = root.optJSONObject("latestVersion") ?: root
+        val remoteCode = obj.optLong("versionCode", 0L)
+        val remoteName = obj.optString("versionName", "").trim()
+        val rawDl = obj.optString("downloadUrl", "").trim().ifBlank { FALLBACK_APK_URL }
+        val apkAvail = root.optBoolean("apkAvailable", obj.optBoolean("apkAvailable", true))
+        if (!shouldOfferUpdate(remoteCode, currentCode, remoteName, apkAvail, rawDl)) return null
+        return OtaUpdateInfo(
+            versionCode = remoteCode,
+            versionName = remoteName,
+            downloadUrl = resolveApkUrl(serverUrl, rawDl),
+            releaseNotes = obj.optString("releaseNotes", "Yeni sürüm yayınlandı.").ifBlank { "Yeni sürüm yayınlandı." }
+        )
+    }
+
     fun checkForUpdate(
         context: Context,
         serverUrl: String,
@@ -75,21 +104,7 @@ object OtaUpdateManager {
                     val ok = client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use false
                         val body = resp.body?.string() ?: return@use false
-                        val root = JSONObject(body)
-                        val obj = root.optJSONObject("latestVersion") ?: root
-                        val remoteCode = obj.optLong("versionCode", 0L)
-                        val remoteName = obj.optString("versionName", "")
-                        val rawDl = obj.optString("downloadUrl", "/download/kalkanrehber.apk")
-                        val notes = obj.optString("releaseNotes", "Yeni sürüm yayınlandı.")
-                        val apkAvail = root.optBoolean("apkAvailable", obj.optBoolean("apkAvailable", true))
-                        if (remoteCode > currentCode && apkAvail && remoteName.isNotBlank()) {
-                            found = OtaUpdateInfo(
-                                versionCode = remoteCode,
-                                versionName = remoteName,
-                                downloadUrl = resolveApkUrl(serverUrl, rawDl),
-                                releaseNotes = notes
-                            )
-                        }
+                        found = extractUpdateInfo(JSONObject(body), currentCode, serverUrl)
                         true
                     }
                     if (ok) break

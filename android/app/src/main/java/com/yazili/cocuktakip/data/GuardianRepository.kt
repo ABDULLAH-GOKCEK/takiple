@@ -3484,17 +3484,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
             "REGISTERED" -> {
                 val lv = msg.optJSONObject("latestVersion")
                 if (lv != null) {
-                    val remoteCode = lv.optLong("versionCode", 0L)
-                    val remoteName = lv.optString("versionName", "")
-                    val apkAvail = lv.optBoolean("apkAvailable", true)
-                    if (remoteCode > OtaUpdateManager.currentVersionCode(appContext) && apkAvail && remoteName.isNotBlank()) {
-                        val info = OtaUpdateInfo(
-                            versionCode = remoteCode,
-                            versionName = remoteName,
-                            downloadUrl = OtaUpdateManager.resolveApkUrl(_state.value.serverUrl, lv.optString("downloadUrl", "/download/kalkanrehber.apk")),
-                            releaseNotes = lv.optString("releaseNotes", "Yeni sürüm hazır.")
-                        )
-                        _state.update { it.copy(availableUpdate = info) }
+                    val info = OtaUpdateManager.extractUpdateInfo(lv, OtaUpdateManager.currentVersionCode(appContext), _state.value.serverUrl)
+                    if (info != null) {
+                        _state.update { it.copy(availableUpdate = info, statusBanner = "Yeni sürüm hazır: v${info.versionName}") }
                         NotificationHelper.showUpdateNotification(appContext, info.versionName, info.downloadUrl, info.releaseNotes)
                     }
                 }
@@ -3514,16 +3506,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 }
             }
             "APP_UPDATE_AVAILABLE" -> {
-                val remoteCode = msg.optLong("versionCode", 0L)
-                val remoteName = msg.optString("versionName", "")
-                if (remoteCode > OtaUpdateManager.currentVersionCode(appContext) && remoteName.isNotBlank()) {
-                    val info = OtaUpdateInfo(
-                        versionCode = remoteCode,
-                        versionName = remoteName,
-                        downloadUrl = OtaUpdateManager.resolveApkUrl(_state.value.serverUrl, msg.optString("downloadUrl", "/download/kalkanrehber.apk")),
-                        releaseNotes = msg.optString("releaseNotes", "Yeni sürüm hazır.")
-                    )
-                    _state.update { it.copy(availableUpdate = info, statusBanner = "Yeni sürüm bildirimi: v$remoteName") }
+                val info = OtaUpdateManager.extractUpdateInfo(msg, OtaUpdateManager.currentVersionCode(appContext), _state.value.serverUrl)
+                if (info != null) {
+                    _state.update { it.copy(availableUpdate = info, statusBanner = "Yeni sürüm bildirimi: v${info.versionName}") }
                     NotificationHelper.showUpdateNotification(appContext, info.versionName, info.downloadUrl, info.releaseNotes)
                 }
             }

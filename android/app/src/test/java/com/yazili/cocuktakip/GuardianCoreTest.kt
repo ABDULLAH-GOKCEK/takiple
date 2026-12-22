@@ -337,6 +337,24 @@ class GuardianCoreTest {
             "https://gokcekag-evlatguvende.hf.space/download/kalkanrehber.apk",
             OtaUpdateManager.resolveApkUrl("wss://gokcekag-evlatguvende.hf.space", "/download/kalkanrehber.apk")
         )
+        assertTrue(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 29L,
+                currentCode = 28L,
+                remoteName = "1.1.5",
+                apkAvailable = false,
+                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL
+            )
+        )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 28L,
+                currentCode = 28L,
+                remoteName = "1.1.4",
+                apkAvailable = true,
+                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL
+            )
+        )
         val p2Url = QrHelper.buildInstallUrl("wss://gokcekag-evlatguvende.hf.space", "918273", "", "", role = "PARENT")
         assertTrue(p2Url.contains("role=PARENT"))
         assertTrue(p2Url.contains("code=918273"))
