@@ -229,6 +229,15 @@ fun ParentDashboardScreen(
     }
 
     showQrDialogRole?.let { qrRole ->
+        val totalPairedCount = remember(state.children) {
+            state.children.size + state.children.sumOf { it.devices.size }
+        }
+        val initialPairedCount = remember(qrRole) { totalPairedCount }
+        LaunchedEffect(totalPairedCount, qrRole) {
+            if (qrRole == "CHILD" && totalPairedCount > initialPairedCount) {
+                showQrDialogRole = null
+            }
+        }
         AddDeviceOrParentQrDialog(
             state = state,
             targetRole = qrRole,
@@ -1970,8 +1979,20 @@ private fun AddDeviceOrParentQrDialog(
 ) {
     val context = LocalContext.current
     val isSecondParent = targetRole == "PARENT"
-    val installUrl = remember(state.serverUrl, state.familyCode, state.childId, state.childName, targetRole) {
-        QrHelper.buildInstallUrl(state.serverUrl, state.familyCode, state.childId, state.childName, role = targetRole)
+    var bindToSelectedChild by remember(targetRole, state.childId) {
+        mutableStateOf(state.childId.isNotBlank() && state.children.isNotEmpty())
+    }
+    val qrChildId = if (!isSecondParent && bindToSelectedChild) state.childId else ""
+    val qrChildName = if (!isSecondParent && bindToSelectedChild) state.childName else ""
+    val installUrl = remember(state.serverUrl, state.familyCode, qrChildId, qrChildName, targetRole, state.thisDeviceId) {
+        QrHelper.buildInstallUrl(
+            serverWsUrl = state.serverUrl,
+            familyCode = state.familyCode,
+            childId = qrChildId,
+            childName = qrChildName,
+            role = targetRole,
+            parentId = state.thisDeviceId
+        )
     }
     val qrBitmap = remember(installUrl) { QrHelper.generateQrBitmap(installUrl, 440) }
 
@@ -1985,11 +2006,29 @@ private fun AddDeviceOrParentQrDialog(
         },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isSecondParent && state.childId.isNotBlank() && state.children.isNotEmpty()) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = !bindToSelectedChild,
+                            onClick = { bindToSelectedChild = false },
+                            label = { Text("Yeni Çocuk", fontSize = 11.sp, maxLines = 1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = bindToSelectedChild,
+                            onClick = { bindToSelectedChild = true },
+                            label = { Text("${state.childName} Cihazı", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 Text(
                     if (isSecondParent) {
                         "Eşinizin/ikinci velinin telefonunda '2. Veli Cihazı' seçip bu karekodu taratın veya Aile Kodu + PIN girin. İki veli farklı çocukları aynı anda yönetebilir."
+                    } else if (bindToSelectedChild && state.childName.isNotBlank()) {
+                        "Çocuğun yeni telefon/tabletinden bu karekodu okutun; cihaz doğrudan ${state.childName} profiline bağlanır."
                     } else {
-                        "Çocuğun cihazından bu karekodu taratın; çocuğun adı, yaşı ve güvenlik düzeyini seçtiğinizde cihaz bu panele eklenecektir."
+                        "Çocuğun cihazından bu karekodu taratın; çocuğun adı, yaşı ve güvenlik düzeyini seçtiğinizde panelinize otomatik eklenecektir."
                     },
                     fontSize = 12.sp
                 )

@@ -34,6 +34,7 @@ import com.yazili.cocuktakip.util.LicenseStatus
 import com.yazili.cocuktakip.util.NotificationHelper
 import com.yazili.cocuktakip.util.OtaUpdateManager
 import com.yazili.cocuktakip.util.PermissionHelper
+import com.yazili.cocuktakip.util.QrHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +50,16 @@ import java.util.UUID
  * - RelayClient üzerinden gerçek zamanlı WebSocket senkronizasyonunu yürütür.
  * - Çevrimdışı / Demo modda tüm özelliklerin tek cihazda test edilebilmesini sağlar.
  */
+private data class RemoteDevEntry(
+    val childId: String,
+    val deviceId: String,
+    val childName: String,
+    val deviceName: String,
+    val gradeLevel: Int,
+    val online: Boolean,
+    val lastSeen: Long
+)
+
 class GuardianRepository private constructor(private val appContext: Context) {
 
     private val prefs = appContext.getSharedPreferences("kalkan_rehber_prefs", Context.MODE_PRIVATE)
@@ -250,13 +261,14 @@ class GuardianRepository private constructor(private val appContext: Context) {
         deviceName: String = "",
         parentTitle: String = "Anne",
         parentContact: String = "",
-        gradeLevel: Int = 5
+        gradeLevel: Int = 5,
+        preferredChildId: String = ""
     ) {
         val normalizedCode = familyCode.trim().uppercase()
             .filter { it.isLetterOrDigit() || it == '-' }
             .ifBlank { "FAM-${UUID.randomUUID().toString().take(8).uppercase()}" }
         val cleanPin = parentPin.filter { it.isDigit() }.take(6).ifBlank { "1234" }
-        val cleanServer = serverUrl.trim().ifBlank { "wss://gokcekag-evlatguvende.hf.space" }
+        val cleanServer = QrHelper.normalizeWsUrl(serverUrl)
         val cleanTitle = parentTitle.trim().ifBlank { "Veli" }
         val cleanContact = parentContact.trim()
 
@@ -286,7 +298,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     }
                 )
             }
-            persistConfig()
+            persistConfig(immediate = true)
             connectRelay()
             checkForAppUpdate(notifyIfAvailable = true)
             return
@@ -296,7 +308,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
         val resolvedAgeGroup = MaarifCurriculumEngine.ageGroupFromGrade(resolvedGrade)
         val cleanChildName = childName.trim().ifBlank { "Öğrenci" }
         val slug = cleanChildName.lowercase(Locale("tr", "TR")).filter { it.isLetterOrDigit() }.take(12).ifBlank { "cocuk" }
-        val generatedChildId = "c-$slug"
+        val cleanPreferredChildId = preferredChildId.trim().takeIf { it.isNotBlank() && it != "child-1" }
+        val generatedChildId = cleanPreferredChildId ?: "c-$slug"
         val resolvedDeviceName = deviceName.trim().ifBlank { "$cleanChildName - ${Build.MODEL}" }
         val perms = PermissionHelper.collectSummary(appContext)
         val needsWizard = !PermissionHelper.allCoreChildPermissionsGranted(perms)
@@ -347,7 +360,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 )
             )
         }
-        persistConfig()
+        persistConfig(immediate = true)
+        lastSnapshotDigest = ""
+        lastSnapshotSentMs = 0L
         scanInstalledApps()
         MidnightResetScheduler.schedule(appContext)
         GuardianMonitorService.start(appContext)
@@ -355,6 +370,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             GuardianVpnService.start(appContext)
         }
         connectRelay()
+        sendChildSnapshot(force = true)
     }
 
     fun dismissPermissionWizard() {
@@ -1904,17 +1920,36 @@ class GuardianRepository private constructor(private val appContext: Context) {
         appContext.stopService(Intent(appContext, GuardianMonitorService::class.java))
         GuardianVpnService.stop(appContext)
         appContext.stopService(Intent(appContext, GuardianVpnService::class.java))
+        lastSnapshotDigest = ""
+        lastSnapshotSentMs = 0L
+        lwwTimestamps.clear()
         _state.update { it.copy(role = DeviceRole.UNSET, childActivated = false) }
-        persistConfig()
+        persistConfig(immediate = true)
     }
 
     fun connectRelay() {
         val s = _state.value
         if (s.role == DeviceRole.UNSET) return
+        val normalizedUrl = QrHelper.normalizeWsUrl(s.serverUrl)
+        if (normalizedUrl != s.serverUrl) {
+            _state.update { it.copy(serverUrl = normalizedUrl) }
+            persistConfig()
+        }
         val deviceName = s.thisDeviceName.ifBlank {
             if (s.role == DeviceRole.PARENT) "${s.parentTitle} (${Build.MODEL})" else "Çocuk (${Build.MODEL})"
         }
-        relayClient.connect(s.serverUrl, s.role, s.familyCode, s.thisDeviceId, s.childId, deviceName, s.parentTitle, s.parentContact)
+        relayClient.connect(
+            url = normalizedUrl,
+            role = s.role,
+            familyCode = s.familyCode,
+            deviceId = s.thisDeviceId,
+            childId = s.childId,
+            deviceName = deviceName,
+            parentTitle = s.parentTitle,
+            contactIdentity = s.parentContact,
+            childName = s.childName,
+            gradeLevel = s.gradeLevel
+        )
     }
 
     fun sendVoiceAudio(pcmBytes: ByteArray) {
@@ -3463,6 +3498,20 @@ class GuardianRepository private constructor(private val appContext: Context) {
                         NotificationHelper.showUpdateNotification(appContext, info.versionName, info.downloadUrl, info.releaseNotes)
                     }
                 }
+                val curState = _state.value
+                if (curState.role == DeviceRole.CHILD && curState.childActivated) {
+                    sendChildSnapshot(force = true)
+                } else if (curState.role == DeviceRole.PARENT) {
+                    relayClient.sendJson(JSONObject().apply {
+                        put("type", "REQUEST_SYNC")
+                    })
+                }
+            }
+            "REQUEST_SNAPSHOT" -> {
+                val curState = _state.value
+                if (curState.role == DeviceRole.CHILD && curState.childActivated) {
+                    sendChildSnapshot(force = true)
+                }
             }
             "APP_UPDATE_AVAILABLE" -> {
                 val remoteCode = msg.optLong("versionCode", 0L)
@@ -3644,24 +3693,157 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 }
                 persistConfig()
             }
-            "DEVICE_LIST" -> {
-                val arr = msg.optJSONArray("devices") ?: return
-                // v3.3.0: Çevrimiçi durumu bileşik anahtarla (childId + deviceId) ayrıştırılır.
-                val onlineKeys = mutableSetOf<String>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    if (o.optBoolean("online", false)) {
-                        val cid = o.optString("childId", "")
-                        val did = o.optString("deviceId", "")
-                        if (did.isNotBlank()) onlineKeys.add("$cid|$did")
+            "CHILD_PROFILE_SYNC" -> {
+                if (_state.value.role != DeviceRole.PARENT) return
+                if (msg.optString("senderParentId") == _state.value.thisDeviceId) return
+                val cid = msg.optString("childId").trim()
+                val cname = msg.optString("childName").trim()
+                if (cid.isBlank() || cname.isBlank()) return
+                val parsedGrade = msg.optInt("gradeLevel", 5).coerceIn(1, 12)
+                val sec = runCatching { SecurityLevel.valueOf(msg.optString("securityLevel")) }.getOrDefault(SecurityLevel.BALANCED)
+                val avatarEmoji = msg.optString("avatarEmoji", "🧒").ifBlank { "🧒" }
+                val avatarUri = msg.optString("avatarImageUri", "")
+                _state.update { st ->
+                    val existing = st.children.find { it.childId == cid }
+                    val profile = (existing ?: ChildProfile(
+                        childId = cid,
+                        name = cname,
+                        ageGroup = MaarifCurriculumEngine.ageGroupFromGrade(parsedGrade),
+                        gradeLevel = parsedGrade,
+                        securityLevel = sec,
+                        dailyLimitMinutes = sec.defaultDailyLimit,
+                        webFilter = WebFilterConfig(
+                            blockAdult = sec.blockAdult,
+                            blockGambling = sec.blockGambling,
+                            blockViolence = sec.blockViolence,
+                            blockSocialDistractions = sec.blockSocial
+                        ),
+                        rewardedDomains = EducationalCatalog.allSites.map { it.domain }
+                    )).copy(
+                        name = cname,
+                        gradeLevel = parsedGrade,
+                        ageGroup = MaarifCurriculumEngine.ageGroupFromGrade(parsedGrade),
+                        securityLevel = sec,
+                        avatarEmoji = avatarEmoji,
+                        avatarImageUri = avatarUri.ifBlank { existing?.avatarImageUri.orEmpty() }
+                    )
+                    val updatedChildren = if (existing != null) {
+                        st.children.map { if (it.childId == cid) profile else it }
+                    } else {
+                        st.children + profile
+                    }
+                    if (st.childId.isBlank() || st.children.none { it.childId == st.childId }) {
+                        applyProfileToState(st.copy(children = updatedChildren), profile)
+                    } else {
+                        st.copy(children = updatedChildren)
                     }
                 }
+                persistConfig(immediate = true)
+            }
+            "DEVICE_LIST" -> {
+                val arr = msg.optJSONArray("devices") ?: return
+                // v3.3.0 + v1.1.4: Çevrimiçi durumu günceller ve henüz panelde olmayan yeni eşleşmiş çocuk/cihazları ekler.
+                val onlineKeys = mutableSetOf<String>()
+                val remoteDevices = mutableListOf<RemoteDevEntry>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val did = o.optString("deviceId", "").trim()
+                    if (did.isBlank()) continue
+                    val cid = o.optString("childId", "").trim()
+                    val isOnline = o.optBoolean("online", false)
+                    if (isOnline) onlineKeys.add("$cid|$did")
+                    remoteDevices.add(
+                        RemoteDevEntry(
+                            childId = cid,
+                            deviceId = did,
+                            childName = o.optString("childName", "").trim(),
+                            deviceName = o.optString("deviceName", "Çocuk Cihazı").trim().ifBlank { "Çocuk Cihazı" },
+                            gradeLevel = o.optInt("gradeLevel", 5).coerceIn(1, 12),
+                            online = isOnline,
+                            lastSeen = o.optLong("lastSeen", System.currentTimeMillis())
+                        )
+                    )
+                }
+                var addedOrDiscoveredChild = false
                 _state.update { s ->
-                    val updatedChildren = s.children.map { cp ->
+                    var nextChildren = s.children.map { cp ->
                         cp.copy(devices = cp.devices.map { d -> d.copy(online = (d.childId + "|" + d.deviceId) in onlineKeys) })
                     }
-                    val updatedDevices = s.childDevices.map { d -> d.copy(online = (d.childId + "|" + d.deviceId) in onlineKeys) }
-                    s.copy(children = updatedChildren, childDevices = updatedDevices)
+                    if (s.role == DeviceRole.PARENT) {
+                        for (rd in remoteDevices) {
+                            if (rd.childId.isBlank()) continue
+                            val existingById = nextChildren.find { it.childId == rd.childId }
+                            val existingByName = if (existingById == null && rd.childName.isNotBlank()) {
+                                nextChildren.find { it.name.equals(rd.childName, ignoreCase = true) }
+                            } else null
+                            val matchedChild = existingById ?: existingByName
+                            val effectiveChildId = matchedChild?.childId ?: rd.childId
+                            val hasDevice = matchedChild?.devices?.any { it.deviceId == rd.deviceId } == true
+                            if (!hasDevice) {
+                                addedOrDiscoveredChild = true
+                                val newDev = ChildDeviceInfo(
+                                    deviceId = rd.deviceId,
+                                    childId = effectiveChildId,
+                                    deviceName = rd.deviceName,
+                                    online = rd.online,
+                                    isLocked = false,
+                                    isProtectionActive = true,
+                                    lastSeen = rd.lastSeen,
+                                    lastSeenOnlineMs = rd.lastSeen
+                                )
+                                if (matchedChild != null) {
+                                    nextChildren = nextChildren.map { cp ->
+                                        if (cp.childId != matchedChild.childId) cp
+                                        else cp.copy(devices = upsertDevice(cp.devices, newDev))
+                                    }
+                                } else {
+                                    val resolvedName = rd.childName.ifBlank {
+                                        rd.deviceName.substringBefore(" - ").ifBlank { "Öğrenci" }
+                                    }
+                                    val sec = SecurityLevel.BALANCED
+                                    val newProfile = ChildProfile(
+                                        childId = effectiveChildId,
+                                        name = resolvedName,
+                                        ageGroup = MaarifCurriculumEngine.ageGroupFromGrade(rd.gradeLevel),
+                                        gradeLevel = rd.gradeLevel,
+                                        securityLevel = sec,
+                                        dailyLimitMinutes = sec.defaultDailyLimit,
+                                        webFilter = WebFilterConfig(
+                                            blockAdult = sec.blockAdult,
+                                            blockGambling = sec.blockGambling,
+                                            blockViolence = sec.blockViolence,
+                                            blockSocialDistractions = sec.blockSocial
+                                        ),
+                                        devices = listOf(newDev),
+                                        rewardedDomains = EducationalCatalog.allSites.map { it.domain }
+                                    )
+                                    nextChildren = nextChildren + newProfile
+                                }
+                            }
+                        }
+                    }
+                    val needsSelection = s.role == DeviceRole.PARENT &&
+                        nextChildren.isNotEmpty() &&
+                        (s.childId.isBlank() || nextChildren.none { it.childId == s.childId })
+                    val baseState = if (needsSelection) {
+                        val firstChild = nextChildren.first()
+                        applyProfileToState(s.copy(children = nextChildren), firstChild).copy(
+                            statusBanner = if (addedOrDiscoveredChild) "${firstChild.name} cihazı eşleştirildi" else s.statusBanner
+                        )
+                    } else {
+                        val updatedTopDevs = if (s.childId.isNotBlank()) {
+                            devicePoolForChild(s.copy(children = nextChildren), s.childId).map { d ->
+                                d.copy(online = (d.childId + "|" + d.deviceId) in onlineKeys)
+                            }
+                        } else {
+                            s.childDevices.map { d -> d.copy(online = (d.childId + "|" + d.deviceId) in onlineKeys) }
+                        }
+                        s.copy(children = nextChildren, childDevices = updatedTopDevs)
+                    }
+                    syncFocusedChildDevices(baseState)
+                }
+                if (addedOrDiscoveredChild) {
+                    persistConfig(immediate = true)
                 }
             }
             "COMMAND", "LOCK", "UNLOCK", "PIN_UNLOCK", "REMOTE_UNLOCK" -> handleCommandFromParent(msg)
@@ -4859,7 +5041,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
             // v3.3.0: Pasif çocuğun snapshot'ı YALNIZCA kendi profiline yazılır; top-level sayaç/kilit/cihaz
             // alanları yalnızca aktif çocuğun ODAK cihazı için güncellenir (global ezme yok).
             val syncedChildren = updatedChildren
-            val isActiveChild = state.childId.isBlank() || state.childId == updatedChild.childId
+            val isActiveChild = state.childId.isBlank() ||
+                state.children.none { it.childId == state.childId } ||
+                state.childId == updatedChild.childId
             val focusedDevice = resolveActiveDevice(
                 state.copy(children = syncedChildren, childId = updatedChild.childId),
                 devId
@@ -4886,7 +5070,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 syncFocusedChildDevices(state.copy(children = syncedChildren))
             }
         }
-        persistConfig()
+        persistConfig(immediate = true)
     }
 
     private fun handleRiskAlertFromChild(msg: JSONObject) {
@@ -5047,12 +5231,12 @@ class GuardianRepository private constructor(private val appContext: Context) {
         return (baseSec - elapsedSec).coerceAtLeast(0)
     }
 
-    private fun persistConfig() {
-        // v3.2.1: Persist hatası (örn. bozuk prefs) hiçbir çağrı zincirini düşürmemelidir.
-        runCatching { persistConfigInternal() }
+    private fun persistConfig(immediate: Boolean = false) {
+        // v3.2.1 + v1.1.4: Persist hatası hiçbir çağrı zincirini düşürmemeli; kritik kayıtlar immediate=true ile commit() edilir.
+        runCatching { persistConfigInternal(immediate) }
     }
 
-    private fun persistConfigInternal() {
+    private fun persistConfigInternal(immediate: Boolean = false) {
         val s = _state.value
         val obj = JSONObject().apply {
             put("role", s.role.name)
@@ -5144,7 +5328,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             put("children", childrenToJson(s.children))
             put("rewardedDomains", JSONArray(s.rewardedDomains))
         }
-        prefs.edit().putString("state_json", obj.toString()).apply()
+        val editor = prefs.edit().putString("state_json", obj.toString())
+        if (immediate) editor.commit() else editor.apply()
         runCatching {
             if (s.parentPin.isNotBlank()) {
                 identityPrefs.edit().putString("persistent_parent_pin", s.parentPin.trim()).apply()
@@ -5209,7 +5394,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 parentPin = obj.optString("parentPin", "").ifBlank {
                     runCatching { identityPrefs.getString("persistent_parent_pin", null) }.getOrNull().orEmpty()
                 }.ifBlank { defaults.parentPin },
-                serverUrl = obj.optString("serverUrl", defaults.serverUrl).ifBlank { "wss://gokcekag-evlatguvende.hf.space" },
+                serverUrl = QrHelper.normalizeWsUrl(obj.optString("serverUrl", defaults.serverUrl)),
                 lastResetDateKey = obj.optString("lastResetDateKey", ""),
                 maarifRewardMinutes = obj.optInt("maarifRewardMinutes", 15),
                 maarifCompletedDateKey = maarifDate,
@@ -5299,7 +5484,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 rewardedDomains = loadedRewarded.ifEmpty { defaults.rewardedDomains }
             )
             val synced = dailyContentFor(syncActiveIntoChildren(loaded))
-            if (parsedRole == DeviceRole.PARENT && synced.childId.isBlank() && synced.children.isNotEmpty()) {
+            if (parsedRole == DeviceRole.PARENT &&
+                synced.children.isNotEmpty() &&
+                (synced.childId.isBlank() || synced.children.none { it.childId == synced.childId })
+            ) {
                 applyProfileToState(synced, synced.children.first())
             } else {
                 synced

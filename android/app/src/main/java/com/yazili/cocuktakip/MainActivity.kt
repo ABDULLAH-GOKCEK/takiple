@@ -114,8 +114,8 @@ class MainActivity : ComponentActivity() {
                             DeviceRole.UNSET -> {
                                 SetupAndPairingScreen(
                                     state = state,
-                                    onCompleteSetup = { role, childName, ageGroup, securityLevel, code, pin, url, devName, parentTitle, parentContact, gradeLevel ->
-                                        repo.completeSetup(role, childName, ageGroup, securityLevel, code, pin, url, devName, parentTitle, parentContact, gradeLevel)
+                                    onCompleteSetup = { role, childName, ageGroup, securityLevel, code, pin, url, devName, parentTitle, parentContact, gradeLevel, preferredChildId ->
+                                        repo.completeSetup(role, childName, ageGroup, securityLevel, code, pin, url, devName, parentTitle, parentContact, gradeLevel, preferredChildId)
                                     }
                                 )
                             }

@@ -128,7 +128,12 @@ object LicenseGenerator {
         if (sig.lowercase() != expected.lowercase()) {
             return LicenseResult(valid = false, reason = "İmza doğrulanamadı (değiştirilmiş veya hatalı anahtar).")
         }
-        val days = PLAN_DURATION_DAYS[plan] ?: 30
+        val canonicalPlan = when (plan) {
+            "PROMONTHLY" -> "PRO_MONTHLY"
+            "PROYEARLY" -> "PRO_YEARLY"
+            else -> plan
+        }
+        val days = PLAN_DURATION_DAYS[canonicalPlan] ?: 30
         // Sunucuyle birebir aynı: dateKey'yi "YYYY-MM-DDT21:00:00Z" UTC olarak yorumla.
         val startUtc = try {
             val sdf = java.text.SimpleDateFormat(
@@ -151,10 +156,10 @@ object LicenseGenerator {
             return LicenseResult(
                 valid = false,
                 reason = "Lisans başlangıç tarihi gelecekte (henüz aktif değil).",
-                plan = plan,
+                plan = canonicalPlan,
                 dateKey = dateKey,
                 signature = expected,
-                planLabel = planLabelMap[plan] ?: plan,
+                planLabel = planLabelMap[canonicalPlan] ?: canonicalPlan,
                 durationDays = days,
                 expiresUtcMs = expiryUtc,
             )
@@ -163,20 +168,20 @@ object LicenseGenerator {
             return LicenseResult(
                 valid = false,
                 reason = "Lisans süresi dolmuş ($days gün).",
-                plan = plan,
+                plan = canonicalPlan,
                 dateKey = dateKey,
                 signature = expected,
-                planLabel = planLabelMap[plan] ?: plan,
+                planLabel = planLabelMap[canonicalPlan] ?: canonicalPlan,
                 durationDays = days,
                 expiresUtcMs = expiryUtc,
             )
         }
         return LicenseResult(
             valid = true,
-            plan = plan,
+            plan = canonicalPlan,
             dateKey = dateKey,
             signature = expected,
-            planLabel = planLabelMap[plan] ?: plan,
+            planLabel = planLabelMap[canonicalPlan] ?: canonicalPlan,
             durationDays = days,
             expiresUtcMs = expiryUtc,
         )

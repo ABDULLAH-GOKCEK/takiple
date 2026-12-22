@@ -42,6 +42,8 @@ class RelayClient(
     private var currentFamilyCode: String = ""
     private var currentDeviceId: String = ""
     private var currentChildId: String = ""
+    private var currentChildName: String = ""
+    private var currentGradeLevel: Int = 5
     private var currentDeviceName: String = ""
     private var currentParentTitle: String = "Veli"
     private var currentContactIdentity: String = ""
@@ -59,7 +61,9 @@ class RelayClient(
         childId: String,
         deviceName: String,
         parentTitle: String = "Veli",
-        contactIdentity: String = ""
+        contactIdentity: String = "",
+        childName: String = "",
+        gradeLevel: Int = 5
     ) {
         if (role == DeviceRole.UNSET || url.isBlank() || familyCode.isBlank()) return
         currentUrl = url.trim()
@@ -67,6 +71,8 @@ class RelayClient(
         currentFamilyCode = familyCode.trim()
         currentDeviceId = deviceId
         currentChildId = childId
+        currentChildName = childName
+        currentGradeLevel = gradeLevel
         currentDeviceName = deviceName
         currentParentTitle = parentTitle
         currentContactIdentity = contactIdentity
@@ -105,6 +111,8 @@ class RelayClient(
                     put("familyCode", currentFamilyCode)
                     put("deviceId", currentDeviceId)
                     put("childId", currentChildId)
+                    put("childName", currentChildName)
+                    put("gradeLevel", currentGradeLevel)
                     put("deviceName", currentDeviceName)
                     put("parentTitle", currentParentTitle)
                     put("contactIdentity", currentContactIdentity)

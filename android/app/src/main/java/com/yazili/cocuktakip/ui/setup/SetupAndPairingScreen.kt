@@ -51,7 +51,8 @@ fun SetupAndPairingScreen(
         deviceName: String,
         parentTitle: String,
         parentContact: String,
-        gradeLevel: Int
+        gradeLevel: Int,
+        preferredChildId: String
     ) -> Unit
 ) {
     var currentStep by remember { mutableIntStateOf(0) }
@@ -59,6 +60,8 @@ fun SetupAndPairingScreen(
     var selectedRole by remember { mutableStateOf(DeviceRole.PARENT) }
     var isSecondParentJoin by remember { mutableStateOf(false) }
     var childName by remember { mutableStateOf("") }
+    var scannedChildId by remember { mutableStateOf("") }
+    var scannedChildNameHint by remember { mutableStateOf("") }
     var deviceName by remember { mutableStateOf(Build.MODEL ?: "Tablet / Telefon") }
     // Madde 2: Unvan varsayılanı kaldırıldı — kullanıcı Anne/Baba/Vasi seçiminden birini
     // işaretlemeden "Veli Panelini Aç" butonu aktif olmaz (canSubmit parentTitle kontrolü).
@@ -69,7 +72,7 @@ fun SetupAndPairingScreen(
     var securityLevel by remember { mutableStateOf(SecurityLevel.BALANCED) }
     var familyCode by remember { mutableStateOf(state.familyCode) }
     var parentPin by remember { mutableStateOf("") }
-    var serverUrl by remember { mutableStateOf(state.serverUrl.ifBlank { "wss://gokcekag-evlatguvende.hf.space" }) }
+    var serverUrl by remember { mutableStateOf(QrHelper.normalizeWsUrl(state.serverUrl)) }
     var showServerField by remember { mutableStateOf(false) }
     var qrStatus by remember { mutableStateOf<String?>(null) }
 
@@ -79,11 +82,20 @@ fun SetupAndPairingScreen(
             val parsed = QrHelper.parseScannedText(contents)
             if (parsed != null) {
                 familyCode = parsed.familyCode
+                if (parsed.role == "PARENT") {
+                    selectedRole = DeviceRole.PARENT
+                    isSecondParentJoin = true
+                } else if (parsed.role == "CHILD" || !isSecondParentJoin) {
+                    selectedRole = DeviceRole.CHILD
+                    isSecondParentJoin = false
+                }
+                scannedChildId = parsed.childId
+                scannedChildNameHint = parsed.childName
                 if (parsed.childName.isNotBlank() && childName.isBlank() && selectedRole == DeviceRole.CHILD) {
                     childName = parsed.childName
                 }
                 if (parsed.serverWsUrl.isNotBlank()) {
-                    serverUrl = parsed.serverWsUrl
+                    serverUrl = QrHelper.normalizeWsUrl(parsed.serverWsUrl)
                 }
                 qrStatus = "Karekod okundu! Aile Kodu: ${parsed.familyCode}"
                 currentStep = 1
@@ -192,24 +204,22 @@ fun SetupAndPairingScreen(
                                 }
                             )
 
-                            if (selectedRole == DeviceRole.CHILD || isSecondParentJoin) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val opts = ScanOptions().apply {
-                                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                            setPrompt("Ana Veli cihazındaki BilgePusula karekodunu okutun")
-                                            setBeepEnabled(true)
-                                            setOrientationLocked(false)
-                                        }
-                                        qrScannerLauncher.launch(opts)
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = TealSecondary)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Veli Karekodunu Tara", fontWeight = FontWeight.Bold)
-                                }
+                            OutlinedButton(
+                                onClick = {
+                                    val opts = ScanOptions().apply {
+                                        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                        setPrompt("Ana Veli cihazındaki EvlatGüvende karekodunu okutun")
+                                        setBeepEnabled(true)
+                                        setOrientationLocked(false)
+                                    }
+                                    qrScannerLauncher.launch(opts)
+                                },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = TealSecondary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Veli Karekodunu Tara (Hızlı Bağlan)", fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -339,7 +349,7 @@ fun SetupAndPairingScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
                                             value = familyCode,
-                                            onValueChange = { familyCode = it.take(24) },
+                                            onValueChange = { familyCode = it.take(36) },
                                             label = { Text("Aile UUID / Kodu") },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
@@ -386,6 +396,11 @@ fun SetupAndPairingScreen(
                             }
                             Button(
                                 onClick = {
+                                    val effectivePreferredChildId = if (
+                                        selectedRole == DeviceRole.CHILD &&
+                                        scannedChildId.isNotBlank() &&
+                                        (scannedChildNameHint.isBlank() || scannedChildNameHint.equals(childName.trim(), ignoreCase = true))
+                                    ) scannedChildId else ""
                                     onCompleteSetup(
                                         selectedRole,
                                         childName,
@@ -399,7 +414,8 @@ fun SetupAndPairingScreen(
                                         } else deviceName,
                                         parentTitle,
                                         parentContact,
-                                        gradeLevel
+                                        gradeLevel,
+                                        effectivePreferredChildId
                                     )
                                 },
                                 enabled = canSubmit,

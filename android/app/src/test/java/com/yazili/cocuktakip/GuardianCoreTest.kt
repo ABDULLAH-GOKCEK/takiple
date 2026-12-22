@@ -171,6 +171,31 @@ class GuardianCoreTest {
         assertEquals("Elif", parsed.childName)
         assertEquals("ws://192.168.1.45:8765", parsed.serverWsUrl)
 
+        val hfUrl = QrHelper.buildInstallUrl(
+            "https://gokcekag-evlatguvende.hf.space",
+            "FAM-9911",
+            "child-abc",
+            "Ahmet",
+            role = "CHILD",
+            parentId = "parent-1"
+        )
+        val parsedHf = QrHelper.parseScannedText(hfUrl)
+        assertNotNull(parsedHf)
+        assertEquals("wss://gokcekag-evlatguvende.hf.space", parsedHf!!.serverWsUrl)
+        assertEquals("FAM-9911", parsedHf.familyCode)
+        assertEquals("child-abc", parsedHf.childId)
+        assertEquals("Ahmet", parsedHf.childName)
+        assertEquals("CHILD", parsedHf.role)
+        assertEquals("parent-1", parsedHf.parentId)
+
+        val jsonPayload = QrHelper.parseScannedText("""{"serverUrl":"wss://takiple.onrender.com","familyId":"771122","childId":"c-1","childName":"Zeynep","role":"CHILD"}""")
+        assertNotNull(jsonPayload)
+        assertEquals(QrHelper.DEFAULT_WS_URL, jsonPayload!!.serverWsUrl)
+        assertEquals("771122", jsonPayload.familyCode)
+        assertEquals("c-1", jsonPayload.childId)
+        assertEquals("Zeynep", jsonPayload.childName)
+        assertEquals("CHILD", jsonPayload.role)
+
         val bare = QrHelper.parseScannedText("918273")
         assertNotNull(bare)
         assertEquals("918273", bare!!.familyCode)
@@ -307,9 +332,9 @@ class GuardianCoreTest {
 
     @Test
     fun `ota url resolver and second parent qr builder format urls cleanly`() {
-        assertEquals("https://hf.space", OtaUpdateManager.wsToHttpBase("wss://gokcekag-evlatguvende.hf.space/"))
+        assertEquals("https://gokcekag-evlatguvende.hf.space", OtaUpdateManager.wsToHttpBase("wss://gokcekag-evlatguvende.hf.space/"))
         assertEquals(
-            "https://hf.space/download/kalkanrehber.apk",
+            "https://gokcekag-evlatguvende.hf.space/download/kalkanrehber.apk",
             OtaUpdateManager.resolveApkUrl("wss://gokcekag-evlatguvende.hf.space", "/download/kalkanrehber.apk")
         )
         val p2Url = QrHelper.buildInstallUrl("wss://gokcekag-evlatguvende.hf.space", "918273", "", "", role = "PARENT")
@@ -568,7 +593,7 @@ class GuardianCoreTest {
         val todayKey = LicenseGenerator.turkeyTodayKey()
         val key = LicenseGenerator.generateLicenseKey("PRO_YEARLY", todayKey)
         val res = LicenseGenerator.verifyLicenseKey(key)
-        assertTrue(res.valid, res.reason)
+        assertTrue(res.reason, res.valid)
         assertEquals("PRO_YEARLY", res.plan)
         assertEquals("Pro Yıllık", res.planLabel)
         assertEquals(365, res.durationDays)
@@ -576,7 +601,7 @@ class GuardianCoreTest {
     }
 
     @Test
-    fun `license sunucu-ve-android kilit adımı: PRO_MONTHLY 20260101 imzası eşleşir`() {
+    fun `license sunucu ve android kilit adimi PRO_MONTHLY 20260101 imzasi eslesir`() {
         val key = LicenseGenerator.generateLicenseKey("PRO_MONTHLY", "20260101")
         assertEquals("EG-PROMONTHLY-20260101-4D279C64DE9F", key)
 
@@ -585,7 +610,7 @@ class GuardianCoreTest {
         sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
         val startMs = sdf.parse("2026-01-01T21:00:00Z")!!.time
         val res = LicenseGenerator.verifyLicenseKey(key, nowMs = startMs + 5L * 24 * 60 * 60 * 1000L)
-        assertTrue(res.valid, res.reason)
+        assertTrue(res.reason, res.valid)
     }
 
     @Test
@@ -605,7 +630,7 @@ class GuardianCoreTest {
     }
 
     @Test
-    fun `license büyük/küçük harf imza eşliği sağlar`() {
+    fun `license buyuk kucuk harf imza esligi saglar`() {
         val upper = LicenseGenerator.generateLicenseKey("SCHOOL", "20270203")
         assertEquals("EG-SCHOOL-20270203-ACBDB8D392CC", upper)
         // Küçük harfliyle girilen aynı anahtar da geçerli olmalı.
