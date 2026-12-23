@@ -748,6 +748,34 @@ async function run() {
     const syncAfterApprove = await waitForType(qrChild, (m) => m.data && m.data.type === "FAMILY_LICENSE_SYNC");
     assert.strictEqual(syncAfterApprove.data.plan, "PRO_YEARLY");
 
+    // Shopier / PayTR form-urlencoded webhook testi + admin status sayfası
+    const formWebhookRes = await new Promise((resolve, reject) => {
+      const formBody = "status=paid&provider=SHOPIER&plan=PRO_MONTHLY&custom_note=Siparis+Aile+FAM-QR-114";
+      const req = http.request(
+        `http://127.0.0.1:${port}/api/payments/webhook`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Content-Length": Buffer.byteLength(formBody),
+          },
+        },
+        (res) => {
+          let b = "";
+          res.on("data", (d) => (b += d));
+          res.on("end", () => resolve({ status: res.statusCode, body: b }));
+        }
+      );
+      req.on("error", reject);
+      req.write(formBody);
+      req.end();
+    });
+    assert.strictEqual(formWebhookRes.status, 200);
+    assert.strictEqual(JSON.parse(formWebhookRes.body).plan, "PRO_MONTHLY");
+    const adminHtml = await httpGetText(`http://127.0.0.1:${port}/admin/license`);
+    assert.strictEqual(adminHtml.status, 200);
+    assert(adminHtml.body.includes("PAYMENT_IBAN"));
+
     qrParent.close();
     qrChild.close();
     childPhoneUpgraded.close();

@@ -84,6 +84,23 @@ const licenseStore = {
   },
 };
 
+function mergeStoredPaymentConfig(storedCfg) {
+  if (!storedCfg || typeof storedCfg !== "object") return;
+  const envPriority = {
+    iban: (process.env.PAYMENT_IBAN || "").trim(),
+    recipient: (process.env.PAYMENT_RECIPIENT || "").trim(),
+    shopierMonthlyUrl: (process.env.SHOPIER_URL_MONTHLY || "").trim(),
+    shopierYearlyUrl: (process.env.SHOPIER_URL_YEARLY || "").trim(),
+    shopierSchoolUrl: (process.env.SHOPIER_URL_SCHOOL || "").trim(),
+    iyzicoCheckoutUrl: (process.env.IYZICO_CHECKOUT_URL || "").trim(),
+    paytrCheckoutUrl: (process.env.PAYTR_CHECKOUT_URL || "").trim(),
+  };
+  for (const k of Object.keys(licenseStore.paymentConfig)) {
+    const storedVal = storedCfg[k] != null ? String(storedCfg[k]).trim() : "";
+    licenseStore.paymentConfig[k] = envPriority[k] || storedVal || licenseStore.paymentConfig[k] || "";
+  }
+}
+
 function loadLicenseStore() {
   try {
     if (fs.existsSync(LICENSE_STORE_FILE)) {
@@ -93,7 +110,7 @@ function loadLicenseStore() {
         if (parsed.orders) licenseStore.orders = parsed.orders;
         if (parsed.familyLicenses) licenseStore.familyLicenses = parsed.familyLicenses;
         if (parsed.paymentConfig) {
-          licenseStore.paymentConfig = { ...licenseStore.paymentConfig, ...parsed.paymentConfig };
+          mergeStoredPaymentConfig(parsed.paymentConfig);
         }
       }
     }
@@ -366,6 +383,40 @@ function readJsonBody(req, limitBytes = 16 * 1024) {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
       } catch (_e) {
         reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+// JSON + Shopier/PayTR form-urlencoded webhook gövdesi okuyucu.
+function readWebhookBody(req, limitBytes = 32 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limitBytes) {
+        reject(new Error("Body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (!raw) return resolve({});
+      const ct = String(req.headers["content-type"] || "").toLowerCase();
+      if (ct.includes("application/x-www-form-urlencoded") || (!raw.startsWith("{") && raw.includes("="))) {
+        const params = new URLSearchParams(raw);
+        const obj = {};
+        for (const [k, v] of params.entries()) obj[k] = v;
+        return resolve(obj);
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch (_e) {
+        reject(new Error("Invalid webhook body"));
       }
     });
     req.on("error", reject);
@@ -1455,6 +1506,13 @@ function renderAdminLicensePage() {
     .map(([k, v]) => `<option value="${k}">${escapeHtml(planLabelFor(k))} (${v} gün)</option>`)
     .join("");
   const cfg = licenseStore.paymentConfig;
+  const hasIbanCfg = Boolean(cfg.iban && cfg.iban.trim());
+  const activeCards = [
+    cfg.shopierMonthlyUrl || cfg.shopierYearlyUrl || cfg.shopierSchoolUrl ? "Shopier" : "",
+    cfg.iyzicoCheckoutUrl ? "iyzico" : "",
+    cfg.paytrCheckoutUrl ? "PayTR" : "",
+  ].filter(Boolean);
+  const usingDefaultAdminKey = ADMIN_KEY === "evlat-admin-2026";
   return `<!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -1485,6 +1543,16 @@ function renderAdminLicensePage() {
 </head>
 <body>
   <div class="wrap">
+    <div class="card">
+      <h1>📊 Aktif Ödeme Durumu &amp; Güvenlik</h1>
+      <div class="item">
+        <div>IBAN / FAST: <strong>${hasIbanCfg ? `✅ Aktif (${escapeHtml(cfg.recipient)} · ${escapeHtml(cfg.iban.slice(0, 8))}...)` : "⚠️ Tanımlanmadı"}</strong></div>
+        <div>Kredi Kartı Sağlayıcıları: <strong>${activeCards.length ? `✅ ${activeCards.join(", ")}` : "⚠️ Henüz dış link eklenmedi (Talep modu aktif)"}</strong></div>
+        <div>Yönetici PIN (<code>ADMIN_KEY</code>): <strong>${usingDefaultAdminKey ? "⚠️ Varsayılan anahtar kullanılıyor — HF Secrets içinden değiştirin!" : "✅ Özel ADMIN_KEY tanımlı"}</strong></div>
+        <div style="margin-top:6px;color:#475569">Kalıcı ayar için Hugging Face → <em>Settings → Variables and secrets</em> içine şu değişkenleri ekleyin: <code>PAYMENT_RECIPIENT</code>, <code>PAYMENT_IBAN</code>, <code>ADMIN_KEY</code>, <code>SHOPIER_URL_MONTHLY</code>, <code>SHOPIER_URL_YEARLY</code>, <code>IYZICO_CHECKOUT_URL</code>, <code>PAYTR_CHECKOUT_URL</code>.</div>
+      </div>
+    </div>
+
     <div class="card">
       <h1>🛡️ EvlatGüvende Yönetim Anahtarı</h1>
       <div class="sub">Tüm işlemler için sunucudaki <code>ADMIN_KEY</code> PIN kodunu girin.</div>
@@ -2122,7 +2190,7 @@ function createServer() {
     }
 
     if (parsedUrl.pathname === "/api/payments/webhook" && req.method === "POST") {
-      readJsonBody(req)
+      readWebhookBody(req)
         .then((body) => {
           const secret = String(req.headers["x-webhook-secret"] || body.secret || "");
           if (PAYMENT_WEBHOOK_SECRET && secret !== PAYMENT_WEBHOOK_SECRET) {
@@ -2130,13 +2198,23 @@ function createServer() {
             res.end(JSON.stringify({ ok: false, error: "Geçersiz ödeme webhook imzası." }));
             return;
           }
-          if (String(body.status || "success").toLowerCase() !== "success" && body.paid !== true) {
+          const stLower = String(body.status || "success").toLowerCase();
+          const paidOk = stLower === "success" || stLower === "paid" || stLower === "completed" || stLower === "1" || body.paid === true || body.paid === "true";
+          if (!paidOk) {
             res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
             res.end(JSON.stringify({ ok: false, error: "Ödeme henüz tamamlanmadı." }));
             return;
           }
-          const ord = body.orderId ? licenseStore.orders[String(body.orderId).toUpperCase()] : null;
-          const famKey = normalizeFamilyKey(body.familyCode || (ord && ord.familyCode) || "");
+          const rawOrderId = String(body.orderId || body.merchant_oid || body.platform_order_id || "").toUpperCase();
+          const ord = rawOrderId ? licenseStore.orders[rawOrderId] : null;
+          const noteStr = String(body.custom_note || body.note || "");
+          const famFromNoteMatch = noteStr.match(/FAM-[A-Z0-9-]+/i);
+          const famKey = normalizeFamilyKey(body.familyCode || (famFromNoteMatch ? famFromNoteMatch[0] : "") || (ord && ord.familyCode) || "");
+          if (!famKey) {
+            res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "Aile Kodu (familyCode) bulunamadı." }));
+            return;
+          }
           const plan = canonicalPlanName(body.plan || (ord && ord.plan) || "PRO_YEARLY");
           const entry = activateLicenseForFamily(famKey, plan, `WEBHOOK:${String(body.provider || "CARD").toUpperCase()}`);
           if (!entry) {
