@@ -145,9 +145,9 @@ fun LicenseGateScreen(
                     Text("Paket Seçimi (Aile Boyu Geçerli)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
-                            Triple("PRO_MONTHLY", "Aylık", "₺99"),
-                            Triple("PRO_YEARLY", "Yıllık", "₺699"),
-                            Triple("SCHOOL", "Okul", "₺1990")
+                            Triple("PRO_MONTHLY", "Aylık", "₺25"),
+                            Triple("PRO_YEARLY", "Yıllık", "₺150"),
+                            Triple("SCHOOL", "Okul", "₺500")
                         ).forEach { (id, title, price) ->
                             val sel = selectedPlan == id
                             FilterChip(
@@ -251,7 +251,7 @@ fun LicenseGateScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            if (cardUrl.isNotBlank()) "💳 Kart ile Öde (Shopier / TR Ödeme)" else "🌐 Web Ödeme Sayfasını Aç",
+                            if (cardUrl.isNotBlank()) "💳 Kredi / Banka Kartı ile Öde" else "💳 Kredi Kartı / Web Ödeme Sayfasını Aç",
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = NavyPrimary

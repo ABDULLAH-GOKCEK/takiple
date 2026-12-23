@@ -1,7 +1,12 @@
-# EvlatGüvende v1.1.7 — Plan Başlık Düzeni, Kilit/İzin Guard'ları, Boş QR Çocuk Adı, 30dk Eğitim Kilidi & Geri Sayım Bildirimi (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.1.8 — Türkçe Eğitim Kilidi, Bağımsız Okul/Uyku Rutini, Makul Fiyatlar (₺25/₺150) & Kredi Kartı / Statik Vitrin (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.1.7` (`versionCode = 31`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.1.8` (`versionCode = 32`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.1.8 Yenilikleri:**
+  - **Türkçe Eğitim Kilidi & Font Uyumu:** `ParentLocationAndAppsPanels.kt` ve `CommonComponents.kt` içinde bazı cihaz yazı tiplerinde `'n` olarak bozulan `→` karakteri tamamen kaldırıldı; Veli Ana Ekranındaki özet `"🎓 Eğitim Kilidi • 30 dk oyun sonrası 30 dk ders"` + `"Düzenle"` rozetiyle net ve taşmasız hale getirildi.
+  - **Uyku & Okul Rutini Bağımsız Düzenleme:** `CommonComponents.kt` `DailyAndWeeklyPlanOverviewCard` üzerinde hem `🌙 Uyku Rutini` hem `🏫 Okul Rutini` kutuları doğrudan tıklanabilir yapıldı; Uyku/Okul aktif anahtarları ve hafta içi/hafta sonu saatleri yerel taslak state (`expanded`, `dailyRoutine.updatedAt`) ile tutularak uyku değiştirilirken okul saatlerinin sıfırlanması engellendi.
+  - **Makul Fiyatlandırma & Görünür Kredi Kartı Ödemesi:** `server/server.js` (`PLAN_CATALOG`, `/`, `/checkout`, `/admin/license`) ve `LicenseGateScreen.kt` içinde fiyatlar **₺25 / ay**, **₺150 / yıl**, **₺500 / okul** olarak güncellendi. `/checkout` sayfasına her zaman görünür **Kredi / Banka Kartı (iyzico / PayTR / Shopier)** ödeme bloku, `/admin/license` paneline iyzico ve PayTR link alanları eklendi.
+  - **Ücretsiz Statik Web Tanıtım Sayfası:** GitHub Pages, Cloudflare Pages ve Netlify üzerinde sıfır maliyetli 7/24 statik vitrin için [`docs/index.html`](docs/index.html) eklendi.
 - **v1.1.7 Yenilikleri:**
   - **Günlük & Haftalık Plan Başlık ve Satır İçi Düzenleme:** `CommonComponents.kt` `DailyAndWeeklyPlanOverviewCard` başlığındaki sıkışma (`weight(1f)` + `softWrap = false`) giderildi; Veli Ana Ekranından doğrudan `Aç & Düzenle ▾` ile Uyku/Okul saatleri ve 7 günlük `Pzt–Paz` planı açılıp düzenlenebiliyor.
   - **Yanlış SOS ve Kurulum İzni Uyarılarının Engellenmesi:** Kilit açılırken veya ekran uyanırken yanlışlıkla SOS tetiklenmesini önlemek için `OverlayLockManager.kt` ve `MainActivity.kt` SOS butonlarına 2 sn başlangıç koruması + 2 dokunuşlu 5 sn onay (`"⚠️ Onaylamak İçin Tekrar Dokunun"`) eklendi. `GuardianUiState.initialSetupPermissionsCompleted` ve `grantSetupPermissionGraceWindow()` ile kurulum/izin sihirbazı sırasında veliye sahte tamper/izin uyarısı gitmesi engellendi.

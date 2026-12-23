@@ -1317,28 +1317,45 @@ fun Kids360ParentHomeOverview(
                 .clickable { onOpenChildDetail(selectedChild) }
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (taskCfg.enabled) "🎓 Eğitim Kilidi: ${taskCfg.entertainmentThresholdMinutes} dk dışı → ${taskCfg.requiredEduMinutes} dk eğitim" else "🎓 Otomatik Eğitim Kilidi: Kapalı",
+                        text = if (taskCfg.enabled) {
+                            "🎓 Eğitim Kilidi • ${taskCfg.entertainmentThresholdMinutes} dk oyun sonrası ${taskCfg.requiredEduMinutes} dk ders"
+                        } else {
+                            "🎓 Otomatik Eğitim Kilidi: Kapalı"
+                        },
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = NavyPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Bugün eğlence: ${selectedChild.entertainmentMinutesToday} dk • Eğitim/Görev düzenlemek için dokunun",
+                        text = "Bugün eğlence: ${selectedChild.entertainmentMinutesToday} dk • Eşik aşılınca eğitim görevi açılır",
                         fontSize = 10.sp,
                         color = MutedText,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text("Ayarla →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TealSecondary)
+                Surface(
+                    color = TealSecondary.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "Düzenle",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
         }

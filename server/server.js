@@ -61,9 +61,9 @@ const LICENSE_PLAN_DURATIONS_DAYS = {
 };
 
 const PLAN_CATALOG = [
-  { id: "PRO_MONTHLY", label: "Pro Aylık", durationDays: 30, priceTry: 99, summary: "Tüm aile cihazları (2 Veli + Tüm Çocuklar) · 30 Gün" },
-  { id: "PRO_YEARLY", label: "Pro Yıllık", durationDays: 365, priceTry: 699, summary: "En Avantajlı · %41 indirimli · Tüm aile cihazları · 365 Gün", popular: true },
-  { id: "SCHOOL", label: "Okul / Kurum", durationDays: 365, priceTry: 1990, summary: "Öğretmen & Okul toplu lisans paketi · 365 Gün" },
+  { id: "PRO_MONTHLY", label: "Pro Aylık", durationDays: 30, priceTry: 25, summary: "Tüm aile cihazları (2 Veli + Tüm Çocuklar) · 30 Gün" },
+  { id: "PRO_YEARLY", label: "Pro Yıllık", durationDays: 365, priceTry: 150, summary: "En Avantajlı · Aylık ₺12,50'ye gelir · Tüm aile cihazları · 365 Gün", popular: true },
+  { id: "SCHOOL", label: "Okul / Destekçi", durationDays: 365, priceTry: 500, summary: "Okul, öğretmen veya çoklu aile destek paketi · 365 Gün" },
 ];
 
 const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";
@@ -318,10 +318,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 31,
-    versionName: "1.1.7",
+    versionCode: 32,
+    versionName: "1.1.8",
     downloadUrl: "/download/kalkanrehber.apk",
-    releaseNotes: "EvlatGüvende v1.1.7: İlk açılışta düzenlenebilir Günlük/Haftalık Plan, çift onaylı SOS koruması, kurulum izin muafiyeti, boş yeni çocuk QR'ı ve 30 dk eğitim kilidi.",
+    releaseNotes: "EvlatGüvende v1.1.8: Türkçe Eğitim Kilidi metni düzeltildi, Uyku & Okul rutini bağımsız düzenlenebilir yapıldı, ₺25/₺150 makul fiyatlar ve Kredi Kartı ödeme sekmesi eklendi.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -1541,10 +1541,16 @@ function renderAdminLicensePage() {
       <input id="cfgRecipient" type="text" value="${escapeHtml(cfg.recipient || "")}" />
       <label>IBAN Numarası (TR...)</label>
       <input id="cfgIban" type="text" value="${escapeHtml(cfg.iban || "")}" placeholder="TR00 0000 ..." />
-      <label>Shopier Aylık Ödeme Linki (opsiyonel)</label>
+      <label>Shopier Aylık Ödeme Linki (₺25, opsiyonel)</label>
       <input id="cfgShopierM" type="text" value="${escapeHtml(cfg.shopierMonthlyUrl || "")}" placeholder="https://www.shopier.com/..." />
-      <label>Shopier Yıllık Ödeme Linki (opsiyonel)</label>
+      <label>Shopier Yıllık Ödeme Linki (₺150, opsiyonel)</label>
       <input id="cfgShopierY" type="text" value="${escapeHtml(cfg.shopierYearlyUrl || "")}" placeholder="https://www.shopier.com/..." />
+      <label>Shopier Okul/Destek Linki (₺500, opsiyonel)</label>
+      <input id="cfgShopierS" type="text" value="${escapeHtml(cfg.shopierSchoolUrl || "")}" placeholder="https://www.shopier.com/..." />
+      <label>iyzico 3D Secure Ödeme Linki (opsiyonel)</label>
+      <input id="cfgIyzico" type="text" value="${escapeHtml(cfg.iyzicoCheckoutUrl || "")}" placeholder="https://iyzi.link/..." />
+      <label>PayTR Güvenli Ödeme Linki (opsiyonel)</label>
+      <input id="cfgPaytr" type="text" value="${escapeHtml(cfg.paytrCheckoutUrl || "")}" placeholder="https://www.paytr.com/link/..." />
       <button class="btn secondary" id="saveCfgBtn">Ödeme Bilgilerini Kaydet</button>
       <div class="result" id="cfgResult"></div>
     </div>
@@ -1637,7 +1643,10 @@ function renderAdminLicensePage() {
         recipient: document.getElementById('cfgRecipient').value.trim(),
         iban: document.getElementById('cfgIban').value.trim(),
         shopierMonthlyUrl: document.getElementById('cfgShopierM').value.trim(),
-        shopierYearlyUrl: document.getElementById('cfgShopierY').value.trim()
+        shopierYearlyUrl: document.getElementById('cfgShopierY').value.trim(),
+        shopierSchoolUrl: document.getElementById('cfgShopierS').value.trim(),
+        iyzicoCheckoutUrl: document.getElementById('cfgIyzico').value.trim(),
+        paytrCheckoutUrl: document.getElementById('cfgPaytr').value.trim()
       }, function(j){ set(document.getElementById('cfgResult'), j.ok ? 'Ödeme ayarları kaydedildi.' : (j.error || 'Hata'), j.ok); });
     };
     document.getElementById('genBtn').onclick = function(){
@@ -1677,6 +1686,8 @@ function renderCheckoutPage(searchParams) {
   const hasIban = Boolean(cfg.iban && cfg.iban.trim());
   const shopierM = cfg.shopierMonthlyUrl || "";
   const shopierY = cfg.shopierYearlyUrl || "";
+  const shopierS = cfg.shopierSchoolUrl || "";
+  const hasCardLink = Boolean(shopierM || shopierY || shopierS || cfg.iyzicoCheckoutUrl || cfg.paytrCheckoutUrl);
   return `<!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -1691,10 +1702,11 @@ function renderCheckoutPage(searchParams) {
     .sub{font-size:13px;color:#64748b;margin-bottom:14px}
     label{display:block;font-size:12px;font-weight:700;color:#334155;margin:10px 0 4px}
     input,select{width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px}
-    .btn{display:block;width:100%;box-sizing:border-box;text-align:center;background:#0d9488;color:#fff;border:none;font-weight:800;padding:13px;border-radius:10px;font-size:14px;margin-top:14px;cursor:pointer;text-decoration:none}
-    .btn.navy{background:#0b1f3a}.btn.amber{background:#d97706}
+    .btn{display:block;width:100%;box-sizing:border-box;text-align:center;background:#0d9488;color:#fff;border:none;font-weight:800;padding:13px;border-radius:10px;font-size:14px;margin-top:12px;cursor:pointer;text-decoration:none}
+    .btn.navy{background:#0b1f3a}.btn.amber{background:#d97706}.btn.cardblue{background:#1d4ed8}
     .box{background:#ecfeff;border:2px dashed #0d9488;border-radius:12px;padding:12px;margin-top:12px;font-size:13px;line-height:1.5;display:none}
     .box.show{display:block}
+    .card-badge{display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;margin-bottom:8px}
     .ok{color:#15803d;font-weight:700}.bad{color:#dc2626;font-weight:700}
   </style>
 </head>
@@ -1702,27 +1714,37 @@ function renderCheckoutPage(searchParams) {
   <div class="wrap">
     <div class="card">
       <h1>🛡️ EvlatGüvende Aile Lisansı</h1>
-      <div class="sub">Tek lisans tüm aile cihazlarınızı (Anne + Baba + Tüm Çocuklar) otomatik açar.</div>
+      <div class="sub">Tek makul lisans tüm aile cihazlarınızı (Anne + Baba + Tüm Çocuklar) otomatik açar.</div>
       <label>Aile Kodu (Veli Paneli → Ayarlar bölümünde yazar)</label>
       <input id="familyCode" type="text" value="${familyCode}" placeholder="Örn. FAM-9B1D..." />
       <label>Paket Seçimi</label>
       <select id="plan">
-        <option value="PRO_MONTHLY" ${prePlan === "PRO_MONTHLY" ? "selected" : ""}>Pro Aylık — ₺99 / 30 Gün</option>
-        <option value="PRO_YEARLY" ${prePlan === "PRO_YEARLY" ? "selected" : ""}>Pro Yıllık — ₺699 / 365 Gün (Önerilen)</option>
-        <option value="SCHOOL" ${prePlan === "SCHOOL" ? "selected" : ""}>Okul / Kurum — ₺1990 / 365 Gün</option>
+        <option value="PRO_MONTHLY" ${prePlan === "PRO_MONTHLY" ? "selected" : ""}>Pro Aylık — ₺25 / 30 Gün</option>
+        <option value="PRO_YEARLY" ${prePlan === "PRO_YEARLY" ? "selected" : ""}>Pro Yıllık — ₺150 / 365 Gün (En Avantajlı)</option>
+        <option value="SCHOOL" ${prePlan === "SCHOOL" ? "selected" : ""}>Okul / Destekçi — ₺500 / 365 Gün</option>
       </select>
-      <label>Gönderen Ad Soyad (IBAN açıklaması için)</label>
+      <label>Kart Sahibi / Gönderen Ad Soyad</label>
       <input id="senderName" type="text" placeholder="Örn. Ahmet Yılmaz" />
-      <button class="btn" id="ibanBtn">IBAN / FAST ile Ödeme Referansı Al</button>
+
+      <div style="margin-top:16px;padding:14px;border-radius:14px;background:#f8fafc;border:1px solid #dbeafe">
+        <span class="card-badge">💳 Visa / Mastercard / Troy · 3D Secure Kart Ödemesi</span>
+        <div style="font-size:12.5px;color:#334155;line-height:1.45;margin-bottom:6px">
+          Türkiye sanal POS altyapıları (<strong>iyzico / PayTR / Shopier</strong>) üzerinden Kredi veya Banka Kartıyla ödeme:
+        </div>
+        ${shopierM ? `<a class="btn cardblue" target="_blank" rel="noopener" href="${escapeHtml(shopierM)}">💳 Kartla Öde — Pro Aylık (₺25 / Shopier)</a>` : ""}
+        ${shopierY ? `<a class="btn cardblue" target="_blank" rel="noopener" href="${escapeHtml(shopierY)}">💳 Kartla Öde — Pro Yıllık (₺150 / Shopier)</a>` : ""}
+        ${shopierS ? `<a class="btn cardblue" target="_blank" rel="noopener" href="${escapeHtml(shopierS)}">💳 Kartla Öde — Okul / Destek (₺500 / Shopier)</a>` : ""}
+        ${cfg.iyzicoCheckoutUrl ? `<a class="btn cardblue" target="_blank" rel="noopener" href="${escapeHtml(cfg.iyzicoCheckoutUrl)}">💳 iyzico ile Kartla Güvenli Öde</a>` : ""}
+        ${cfg.paytrCheckoutUrl ? `<a class="btn cardblue" target="_blank" rel="noopener" href="${escapeHtml(cfg.paytrCheckoutUrl)}">💳 PayTR ile Kartla Güvenli Öde</a>` : ""}
+        ${!hasCardLink ? `<button class="btn cardblue" id="cardBtn">💳 Kredi / Banka Kartı ile Öde (Kart Linki &amp; 3D POS Talebi)</button>` : ""}
+        <div class="box" id="cardBox"></div>
+      </div>
+
+      <button class="btn" id="ibanBtn">🏦 IBAN / FAST ile Ödeme Referansı Al</button>
       <div class="box" id="orderBox"></div>
       <div id="ibanMeta" style="font-size:12px;color:#475569;margin-top:10px">
         ${hasIban ? `Kayıtlı Alıcı: <strong>${escapeHtml(cfg.recipient)}</strong> · IBAN: <code>${escapeHtml(cfg.iban)}</code>` : "IBAN bilgisi sipariş oluşturulduğunda gösterilir / Admin panelinden güncellenir."}
       </div>
-      ${(shopierM || shopierY || cfg.iyzicoCheckoutUrl || cfg.paytrCheckoutUrl) ? `<hr style="margin:16px 0;border:none;border-top:1px solid #e2e8f0" /><div style="font-size:12px;font-weight:700;color:#334155">Kredi / Banka Kartı ile Hızlı Ödeme (Türkiye):</div>` : ""}
-      ${shopierM ? `<a class="btn navy" target="_blank" rel="noopener" href="${escapeHtml(shopierM)}">Shopier ile Kartla Öde (Pro Aylık)</a>` : ""}
-      ${shopierY ? `<a class="btn navy" target="_blank" rel="noopener" href="${escapeHtml(shopierY)}">Shopier ile Kartla Öde (Pro Yıllık)</a>` : ""}
-      ${cfg.iyzicoCheckoutUrl ? `<a class="btn navy" target="_blank" rel="noopener" href="${escapeHtml(cfg.iyzicoCheckoutUrl)}">iyzico ile Güvenli Öde</a>` : ""}
-      ${cfg.paytrCheckoutUrl ? `<a class="btn navy" target="_blank" rel="noopener" href="${escapeHtml(cfg.paytrCheckoutUrl)}">PayTR ile Güvenli Öde</a>` : ""}
     </div>
 
     <div class="card">
@@ -1736,25 +1758,35 @@ function renderCheckoutPage(searchParams) {
   </div>
   <script>
   (function(){
-    document.getElementById('ibanBtn').onclick = function(){
+    function submitOrder(provider, boxId){
       fetch('/api/orders/create', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
         body: JSON.stringify({
           familyCode: document.getElementById('familyCode').value.trim(),
           plan: document.getElementById('plan').value,
-          senderName: document.getElementById('senderName').value.trim()
+          senderName: document.getElementById('senderName').value.trim(),
+          provider: provider
         })
       }).then(function(r){return r.json();}).then(function(j){
-        var box = document.getElementById('orderBox'); box.classList.add('show');
+        var box = document.getElementById(boxId); box.classList.add('show');
         if(!j.ok){ box.innerHTML = '<span class="bad">' + (j.error||'Hata') + '</span>'; return; }
-        box.innerHTML = '<strong>Sipariş Referansı: ' + j.order.orderId + '</strong><br>' +
-          'Tutar: <strong>₺' + j.order.amountTry + '</strong> (' + j.order.planLabel + ')<br>' +
-          'Alıcı: <strong>' + j.recipient + '</strong><br>' +
-          'IBAN: <code>' + (j.iban || 'Yönetici tarafından iletilecek') + '</code><br>' +
-          '<small>FAST / Havale açıklamasında <strong>' + j.order.orderId + '</strong> kodunu yazın. Onaylandığı an aile cihazlarınız otomatik açılır.</small>';
+        if(provider === 'CARD'){
+          box.innerHTML = '<strong>Kart Ödeme Talebi Oluşturuldu: ' + j.order.orderId + '</strong><br>' +
+            'Tutar: <strong>₺' + j.order.amountTry + '</strong> (' + j.order.planLabel + ')<br>' +
+            '<small>Yönetici sanal POS (Shopier/iyzico/PayTR) linkini <code>/admin/license</code> üzerinden tanımladığında doğrudan kart butonları burada açılır; dilerseniz aşağıdaki IBAN referansını veya WhatsApp destek hattını da kullanabilirsiniz.</small>';
+        } else {
+          box.innerHTML = '<strong>Sipariş Referansı: ' + j.order.orderId + '</strong><br>' +
+            'Tutar: <strong>₺' + j.order.amountTry + '</strong> (' + j.order.planLabel + ')<br>' +
+            'Alıcı: <strong>' + j.recipient + '</strong><br>' +
+            'IBAN: <code>' + (j.iban || 'Yönetici tarafından iletilecek') + '</code><br>' +
+            '<small>FAST / Havale açıklamasında <strong>' + j.order.orderId + '</strong> kodunu yazın. Onaylandığı an aile cihazlarınız otomatik açılır.</small>';
+        }
       });
-    };
+    }
+    var cardBtn = document.getElementById('cardBtn');
+    if (cardBtn) cardBtn.onclick = function(){ submitOrder('CARD', 'cardBox'); };
+    document.getElementById('ibanBtn').onclick = function(){ submitOrder('IBAN', 'orderBox'); };
     document.getElementById('redeemBtn').onclick = function(){
       fetch('/api/license/redeem', {
         method:'POST',
@@ -1850,14 +1882,14 @@ function renderLandingPage() {
       <div class="card"><div class="step-num">3</div><h3>Çocuğu QR ile Bağlayın</h3><p>Çocuk telefon/tabletinde uygulamayı açıp <strong>Veli Karekodunu Tara</strong> deyin; cihaz saniyeler içinde Veli Panelinize eklenir.</p></div>
     </div>
 
-    <div class="section-title">7 Gün Sonrası Aile Paketleri (Tek Lisans = Tüm Aile Cihazları)</div>
+    <div class="section-title">7 Gün Sonrası Her Aileye Uygun Destek Paketleri (Tek Lisans = Tüm Aile)</div>
     <div class="pricing">
-      <div class="price-card"><div style="font-weight:700;color:var(--navy)">Pro Aylık</div><div class="price">₺99<small>/ay</small></div><p style="font-size:.82rem;color:var(--muted)">2 Veli + Tüm Çocuk Cihazları · IBAN veya Kartla Ödeme</p></div>
-      <div class="price-card popular"><div class="badge">EN AVANTAJLI</div><div style="font-weight:700;color:var(--navy)">Pro Yıllık</div><div class="price">₺699<small>/yıl</small></div><p style="font-size:.82rem;color:var(--muted)">%41 tasarruf · Tüm aile cihazları dahil 365 gün</p></div>
-      <div class="price-card"><div style="font-weight:700;color:var(--navy)">Okul &amp; VIP Hediye</div><div class="price">₺1990<small>/yıl</small></div><p style="font-size:.82rem;color:var(--muted)">Okul toplu lisans veya yakınlar &amp; çekiliş için tek kullanımlık hediye kodları</p></div>
+      <div class="price-card"><div style="font-weight:700;color:var(--navy)">Pro Aylık</div><div class="price">₺25<small>/ay</small></div><p style="font-size:.82rem;color:var(--muted)">2 Veli + Tüm Çocuk Cihazları · Kredi Kartı veya IBAN ile Ödeme</p></div>
+      <div class="price-card popular"><div class="badge">EN AVANTAJLI</div><div style="font-weight:700;color:var(--navy)">Pro Yıllık</div><div class="price">₺150<small>/yıl</small></div><p style="font-size:.82rem;color:var(--muted)">Aylık ₺12,50'ye gelir · Tüm aile cihazları dahil 365 gün</p></div>
+      <div class="price-card"><div style="font-weight:700;color:var(--navy)">Okul &amp; VIP Hediye</div><div class="price">₺500<small>/yıl</small></div><p style="font-size:.82rem;color:var(--muted)">Okul toplu lisans veya yakınlar &amp; çekiliş için tek kullanımlık hediye kodları</p></div>
     </div>
     <div style="text-align:center">
-      <a href="/checkout" class="btn-primary" style="background:var(--navy)">Ödeme Yap (IBAN / Kart) veya Hediye Kodu Kullan →</a>
+      <a href="/checkout" class="btn-primary" style="background:var(--navy)">💳 Kredi Kartı / IBAN ile Öde veya 🎁 Hediye Kodu Kullan →</a>
     </div>
   </main>
 

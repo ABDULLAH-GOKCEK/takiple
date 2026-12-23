@@ -708,13 +708,36 @@ async function run() {
     assert.strictEqual(redeem2.status, 400);
     assert.strictEqual(JSON.parse(redeem2.body).ok, false);
 
-    // v1.1.6: IBAN siparişi oluşturma ve Admin onayı ile aile cihazlarını otomatik açma
+    const payInfo = await httpGetText(`http://127.0.0.1:${port}/api/payment-info`);
+    assert.strictEqual(payInfo.status, 200);
+    const payInfoJson = JSON.parse(payInfo.body);
+    assert.strictEqual(payInfoJson.plans.find((p) => p.id === "PRO_MONTHLY").priceTry, 25);
+    assert.strictEqual(payInfoJson.plans.find((p) => p.id === "PRO_YEARLY").priceTry, 150);
+
+    const checkoutPage = await httpGetText(`http://127.0.0.1:${port}/checkout`);
+    assert.strictEqual(checkoutPage.status, 200);
+    assert(checkoutPage.body.includes("Kredi / Banka Kartı"));
+    assert(checkoutPage.body.includes("₺25"));
+    assert(checkoutPage.body.includes("₺150"));
+
+    // v1.1.8: Kart ödeme talebi ve IBAN siparişi oluşturma + Admin onayı ile aile cihazlarını otomatik açma
+    const cardOrdRes = await httpPostJson(`http://127.0.0.1:${port}/api/orders/create`, {
+      familyCode: "family-qr-114",
+      plan: "PRO_MONTHLY",
+      senderName: "Kart Deneme",
+      provider: "CARD",
+    });
+    assert.strictEqual(cardOrdRes.status, 200);
+    assert.strictEqual(JSON.parse(cardOrdRes.body).order.amountTry, 25);
+    assert.strictEqual(JSON.parse(cardOrdRes.body).order.provider, "CARD");
+
     const ordRes = await httpPostJson(`http://127.0.0.1:${port}/api/orders/create`, {
       familyCode: "family-qr-114",
       plan: "PRO_YEARLY",
       senderName: "Ahmet Yilmaz",
     });
     assert.strictEqual(ordRes.status, 200);
+    assert.strictEqual(JSON.parse(ordRes.body).order.amountTry, 150);
     const ordId = JSON.parse(ordRes.body).order.orderId;
     const approveRes = await httpPostJson(`http://127.0.0.1:${port}/api/admin/approve-order`, {
       adminKey,
