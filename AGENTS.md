@@ -12,5 +12,5 @@
 - **Güvenlik ve İzinler:** Mobil/Android izin politikalarına ve güvenlik kısıtlamalarına tam uyumlu kod üret; gereksiz arka plan izni talep etme.
 - **Devir Teslim Kuralı:** Antigravity kotası azaldığında veya Cline'a / ev bilgisayarına geçmeden önce son durumu mutlaka `PROGRESS.md` dosyasına özetle.
 - **Otomatik Dağıtım Kuralları:**
-  1. Sunucu veya vitrin dosyalarında (`server/server.js`, `server/version.json`, `app.py`, `requirements.txt`) değişiklik yapıldığında her zaman `git push hf HEAD:main --force` komutuyla Hugging Face Spaces sunucusunu da otomatik güncelle.
+  1. Sunucu veya vitrin dosyalarında (`server/server.js`, `server/version.json`, `app.py`, `requirements.txt`) değişiklik yapıldığında her zaman `git push hf HEAD:main --force` (Android `.ttf`/`.png` ikili dosyaları HF Xet sınırına takılmaması için kök dizinde `.\scripts\push_hf.ps1` üzerinden yalnızca Space dosyalarını göndererek) komutuyla Hugging Face Spaces sunucusunu da otomatik güncelle.
   2. Android tarafında değişiklik yapıldığında ve yeni sürüm hazırlandığında `versionCode` + `versionName` değerlerini güncelle, `git push origin HEAD:main` komutuyla GitHub Actions otomatik APK derlemesini tetikle.

@@ -3,7 +3,7 @@
 ## Proje Özeti ve Teknoloji Yığını:
 - **Nihai Sürüm:** `1.1.6` (`versionCode = 30`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
 - **Otomatik Dağıtım Kuralları (GitHub & Hugging Face Spaces):**
-  1. Sunucu veya vitrin dosyalarında (`server/server.js`, `server/version.json`, `app.py`, `requirements.txt`) değişiklik yapıldığında her zaman `git push hf HEAD:main --force` komutuyla Hugging Face Spaces sunucusunu da otomatik güncelle.
+  1. Sunucu veya vitrin dosyalarında (`server/server.js`, `server/version.json`, `app.py`, `requirements.txt`) değişiklik yapıldığında her zaman `git push hf HEAD:main --force` (HF Hub `.ttf`/`.png` ikili dosya reddini aşmak için `.\scripts\push_hf.ps1` ile yalnızca Space dosyalarını seçerek) komutuyla Hugging Face Spaces sunucusunu da otomatik güncelle.
   2. Android tarafında değişiklik yapıldığında ve yeni sürüm hazırlandığında `versionCode` + `versionName` değerlerini güncelle, `git push origin HEAD:main` komutuyla GitHub Actions otomatik APK derlemesini tetikle.
 - **Ajan/Skill/Loop Altyapısı (`.agents/skills/evlatguvende-dev/SKILL.md`):** Token koruma kuralı, çekirdek dosya haritası, 8 GB RAM Gradle parametreleri ve 4'lü otonom rol denetim döngüsü (Mimar → Türkçe/UX → Veli → Çocuk) tanımlandı.
 - **v1.1.6 Özellikleri & Düzeltmeleri:**
