@@ -214,7 +214,7 @@ val PHYSICAL_TASK_PRESETS: List<String> = listOf(
 
 data class EducationTaskConfig(
     val enabled: Boolean = true,
-    val entertainmentThresholdMinutes: Int = 60,
+    val entertainmentThresholdMinutes: Int = 30,
     val requiredEduMinutes: Int = 30,
     val selectedPlatformIds: List<String> = listOf("mebi", "eba"),
     val allowedEduPackages: List<String> = emptyList(),
@@ -711,6 +711,7 @@ data class GuardianUiState(
 
     // İzinler, Çoklu Veli, Güncelleme & Kurulum
     val permissions: PermissionSummary = PermissionSummary(),
+    val initialSetupPermissionsCompleted: Boolean = false,
     val connectedParents: List<ConnectedParentInfo> = emptyList(),
     val availableUpdate: OtaUpdateInfo? = null,
     // v3.2.0 (Madde 8+9): Seçim ekranı ve cihaza özel panel durumu

@@ -107,6 +107,8 @@ object OverlayLockManager {
                 reasonTextView?.text = displayReason
                 return@post
             }
+            val overlayShownElapsedMs = MonotonicClock.elapsedRealtimeMs()
+            var sosArmedUntilMs = 0L
 
             val root = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -204,8 +206,29 @@ object OverlayLockManager {
                 setBackgroundColor(Color.parseColor("#DC2626"))
                 setTextColor(Color.WHITE)
                 setOnClickListener {
-                    GuardianRepository.get(context).sendChildSos()
-                    Toast.makeText(context, "Veliye acil durum bildirimi gönderildi", Toast.LENGTH_SHORT).show()
+                    val nowEl = MonotonicClock.elapsedRealtimeMs()
+                    // Ekran kilidi / uyandırma anındaki kazara dokunuşları engelle (2 sn açılış koruması + 2. onay)
+                    if (nowEl - overlayShownElapsedMs < 2000L) {
+                        return@setOnClickListener
+                    }
+                    if (nowEl > sosArmedUntilMs) {
+                        sosArmedUntilMs = nowEl + 5000L
+                        text = "⚠️ Acil Çağrıyı Onaylamak İçin Tekrar Dokunun"
+                        setBackgroundColor(Color.parseColor("#B45309"))
+                        mainHandler.postDelayed({
+                            if (MonotonicClock.elapsedRealtimeMs() >= sosArmedUntilMs) {
+                                text = "🚨 Acil Durumda Veliye Seslen"
+                                setBackgroundColor(Color.parseColor("#DC2626"))
+                            }
+                        }, 5100L)
+                        Toast.makeText(context, "Gerçek acil durumsa onaylamak için tekrar dokunun", Toast.LENGTH_SHORT).show()
+                    } else {
+                        sosArmedUntilMs = 0L
+                        text = "🚨 Acil Durumda Veliye Seslen"
+                        setBackgroundColor(Color.parseColor("#DC2626"))
+                        GuardianRepository.get(context).sendChildSos()
+                        Toast.makeText(context, "Veliye acil durum bildirimi gönderildi", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
 

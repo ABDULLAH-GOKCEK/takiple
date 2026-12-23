@@ -1718,7 +1718,7 @@ private fun ParentWebAndEduTab(
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Web Filtre & Engeller") }, modifier = Modifier.weight(1f))
-            FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Eğitim Portalları") }, modifier = Modifier.weight(1f))
+            FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Eğitim Portalları & 30dk Kilit") }, modifier = Modifier.weight(1f))
         }
 
         if (subTab == 0) {
@@ -1759,6 +1759,9 @@ private fun ParentWebAndEduTab(
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    EducationTaskConfigCard(state = state, repo = repo)
+                }
                 items(recommendedSites, key = { it.id }) { site ->
                     val isRewarded = repo.isRewardedSite(site.domain)
                     Card(
@@ -2012,8 +2015,8 @@ private fun AddDeviceOrParentQrDialog(
 ) {
     val context = LocalContext.current
     val isSecondParent = targetRole == "PARENT"
-    var bindToSelectedChild by remember(targetRole, state.childId) {
-        mutableStateOf(state.childId.isNotBlank() && state.children.isNotEmpty())
+    var bindToSelectedChild by remember(targetRole) {
+        mutableStateOf(false)
     }
     val qrChildId = if (!isSecondParent && bindToSelectedChild) state.childId else ""
     val qrChildName = if (!isSecondParent && bindToSelectedChild) state.childName else ""

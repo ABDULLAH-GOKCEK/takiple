@@ -1,7 +1,7 @@
 {
-  "versionCode": 30,
-  "versionName": "1.1.6",
+  "versionCode": 31,
+  "versionName": "1.1.7",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.1.6: IBAN/FAST + Kart ödeme altyapısı, aile & çekiliş hediye kodları, aile boyu otomatik lisans senkronu ve Hugging Face tanıtım sayfası.",
+  "releaseNotes": "EvlatGüvende v1.1.7: İlk açılışta düzenlenebilir Günlük/Haftalık Plan, çift onaylı SOS koruması, kurulum izin muafiyeti, boş yeni çocuk QR'ı ve 30 dk eğitim kilidi.",
   "mandatory": false
 }

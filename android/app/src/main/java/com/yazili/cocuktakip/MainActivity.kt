@@ -247,6 +247,16 @@ private fun DeviceLockedScreen(
 ) {
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
+    var sosConfirmPending by remember { mutableStateOf(false) }
+    var sosNoticeText by remember { mutableStateOf("") }
+    val openedAtMs = remember { android.os.SystemClock.elapsedRealtime() }
+
+    LaunchedEffect(sosConfirmPending) {
+        if (sosConfirmPending) {
+            kotlinx.coroutines.delay(5000L)
+            sosConfirmPending = false
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = NavyPrimary) {
         Column(
@@ -301,11 +311,29 @@ private fun DeviceLockedScreen(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Button(
-                onClick = onSos,
+                onClick = {
+                    if (android.os.SystemClock.elapsedRealtime() - openedAtMs < 2000L) return@Button
+                    if (!sosConfirmPending) {
+                        sosConfirmPending = true
+                        sosNoticeText = "Gerçek acil durumsa onaylamak için tekrar dokunun"
+                    } else {
+                        sosConfirmPending = false
+                        sosNoticeText = "Acil durum sinyali veliye gönderildi"
+                        onSos()
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().height(46.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                colors = ButtonDefaults.buttonColors(containerColor = if (sosConfirmPending) AmberGold else Color(0xFFDC2626))
             ) {
-                Text("🚨 Acil Durumda Veliye Seslen", fontWeight = FontWeight.Bold)
+                Text(
+                    if (sosConfirmPending) "⚠️ Onaylamak İçin Tekrar Dokunun (SOS)" else "🚨 Acil Durumda Veliye Seslen",
+                    fontWeight = FontWeight.Bold,
+                    color = if (sosConfirmPending) Color.Black else Color.White
+                )
+            }
+            if (sosNoticeText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(sosNoticeText, fontSize = 11.sp, color = Color(0xFFFDE68A), textAlign = TextAlign.Center)
             }
         }
     }

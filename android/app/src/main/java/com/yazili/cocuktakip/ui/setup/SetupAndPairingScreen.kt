@@ -105,8 +105,10 @@ fun SetupAndPairingScreen(
                 }
                 scannedChildId = parsed.childId
                 scannedChildNameHint = parsed.childName
-                if (parsed.childName.isNotBlank() && childName.isBlank() && selectedRoleName == DeviceRole.CHILD.name) {
+                if (parsed.childId.isNotBlank() && parsed.childName.isNotBlank() && childName.isBlank() && selectedRoleName == DeviceRole.CHILD.name) {
                     childName = parsed.childName
+                } else if (parsed.childId.isBlank()) {
+                    childName = ""
                 }
                 if (parsed.serverWsUrl.isNotBlank()) {
                     serverUrl = QrHelper.normalizeWsUrl(parsed.serverWsUrl)

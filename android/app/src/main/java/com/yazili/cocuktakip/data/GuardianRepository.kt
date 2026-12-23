@@ -417,7 +417,22 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
     fun refreshPermissions() {
         val summary = PermissionHelper.collectSummary(appContext)
-        _state.update { it.copy(permissions = summary) }
+        _state.update { s ->
+            val coreDone = s.initialSetupPermissionsCompleted ||
+                (summary.deviceAdminEnabled && summary.accessibilityEnabled)
+            s.copy(
+                permissions = summary,
+                initialSetupPermissionsCompleted = coreDone,
+                pendingPermissionWizard = if (s.pendingPermissionWizard && PermissionHelper.allCoreChildPermissionsGranted(summary)) false else s.pendingPermissionWizard
+            )
+        }
+    }
+
+    /** İlk kurulum sihirbazından izin ekranına geçerken veliye yanlış ihlal bildirimi gitmesini engeller. */
+    fun grantSetupPermissionGraceWindow(durationMs: Long = 3 * 60_000L) {
+        _state.update {
+            it.copy(tamperBypassUntilMs = maxOf(it.tamperBypassUntilMs, System.currentTimeMillis() + durationMs))
+        }
     }
 
     /** v3.2.2: VPN yalnızca çocuk + aktif koruma + filtre açıkken çalışmalı. */
@@ -521,6 +536,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 blockSocialDistractions = securityLevel.blockSocial
             )
             val needMaarif = false
+            val corePermsReady = perms.deviceAdminEnabled && perms.accessibilityEnabled
 
             syncActiveIntoChildren(
                 current.copy(
@@ -539,6 +555,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     maarifGateRequired = needMaarif,
                     lastResetDateKey = today,
                     pendingPermissionWizard = needsWizard,
+                    initialSetupPermissionsCompleted = corePermsReady,
+                    tamperBypassUntilMs = if (needsWizard || !corePermsReady) {
+                        System.currentTimeMillis() + 5 * 60_000L
+                    } else current.tamperBypassUntilMs,
                     familyCode = normalizedCode,
                     parentPin = cleanPin,
                     serverUrl = cleanServer,
@@ -561,7 +581,16 @@ class GuardianRepository private constructor(private val appContext: Context) {
     }
 
     fun dismissPermissionWizard() {
-        _state.update { it.copy(pendingPermissionWizard = false) }
+        val summary = PermissionHelper.collectSummary(appContext)
+        _state.update { s ->
+            s.copy(
+                permissions = summary,
+                pendingPermissionWizard = false,
+                initialSetupPermissionsCompleted = s.initialSetupPermissionsCompleted ||
+                    (summary.deviceAdminEnabled && summary.accessibilityEnabled)
+            )
+        }
+        persistConfig()
     }
 
     fun selectChildDevice(deviceId: String) {
@@ -1113,6 +1142,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         }
         OverlayLockManager.hideCountdownPill(appContext)
         OverlayLockManager.showLock(appContext, reason)
+        NotificationHelper.showParentAlert(appContext, 9102, "⏰ Süre Doldu!", reason)
         GuardianVoiceService.speakAnnouncement(appContext, reason)
         persistConfig()
         syncVpnLifecycle()
@@ -1963,6 +1993,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
         val s = _state.value
         return s.role == DeviceRole.CHILD &&
             s.childActivated &&
+            !s.pendingPermissionWizard &&
+            s.initialSetupPermissionsCompleted &&
             s.tamperProtectionEnabled &&
             System.currentTimeMillis() > s.tamperBypassUntilMs
     }
@@ -3267,10 +3299,15 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 "com.microsoft.emmx", "com.opera.browser", "com.brave.browser"
             )
             val isBrowserUsage = activePackage != null && activePackage in entertainmentBrowsers && !activeInAppEduPortal
+            val isEducationSafe = activeCat == AppCategory.EDUCATION ||
+                activeCat == AppCategory.COMMUNICATION ||
+                activeInAppEduPortal ||
+                (activePackage != null && isEducationWhitelistedPackage(activePackage))
             val isEntertainment = activeCat == AppCategory.GAME ||
                 activeCat == AppCategory.VIDEO ||
                 activeCat == AppCategory.SOCIAL ||
-                isBrowserUsage
+                isBrowserUsage ||
+                (activePackage != null && !isEducationSafe && !isEssentialSystemPackage(activePackage))
             val nextEntMin = if (isEntertainment) state.entertainmentMinutesToday + 1 else state.entertainmentMinutesToday
             val shouldTriggerEduRedirect = state.isProtectionActive &&
                 !state.isManualUnlocked &&
@@ -5450,6 +5487,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             put("isProtectionActive", s.isProtectionActive)
             put("isManualUnlocked", s.isManualUnlocked)
             put("tamperProtectionEnabled", s.tamperProtectionEnabled)
+            put("initialSetupPermissionsCompleted", s.initialSetupPermissionsCompleted)
             put("familyCode", s.familyCode)
             put("parentPin", s.parentPin)
             put("serverUrl", s.serverUrl)
@@ -5585,6 +5623,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 isProtectionActive = parsedProt,
                 isManualUnlocked = parsedManualUnlocked,
                 tamperProtectionEnabled = obj.optBoolean("tamperProtectionEnabled", true),
+                initialSetupPermissionsCompleted = obj.optBoolean("initialSetupPermissionsCompleted", parsedRole != DeviceRole.CHILD || !obj.optBoolean("pendingPermissionWizard", false)),
                 familyCode = obj.optString("familyCode", defaults.familyCode),
                 parentPin = obj.optString("parentPin", "").ifBlank {
                     runCatching { identityPrefs.getString("persistent_parent_pin", null) }.getOrNull().orEmpty()
@@ -6650,7 +6689,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         }
         return EducationTaskConfig(
             enabled = o.optBoolean("enabled", true),
-            entertainmentThresholdMinutes = o.optInt("entertainmentThresholdMinutes", 60).coerceIn(10, 360),
+            entertainmentThresholdMinutes = o.optInt("entertainmentThresholdMinutes", 30).coerceIn(10, 360),
             requiredEduMinutes = o.optInt("requiredEduMinutes", 30).coerceIn(5, 120),
             selectedPlatformIds = if (platforms.isEmpty()) listOf("mebi", "eba") else platforms,
             allowedEduPackages = pkgs,

@@ -1295,14 +1295,52 @@ fun Kids360ParentHomeOverview(
                 onShowChildQr = onShowChildQr
             )
 
-            // 3. Günlük & Haftalık Plan İlk Açılış Kartı
-            DailyAndWeeklyPlanOverviewCard(
-                dailyRoutine = state.dailyRoutine,
-                weeklySchedules = state.weeklySchedules,
-                schoolTimetable = state.schoolTimetable,
-                title = "📅 ${selectedChild.name} • Günlük & Haftalık Plan",
-                onEditClick = onOpenPlanTab
-            )
+        // 3. Günlük & Haftalık Planım (İlk Açılışta Düzenlenebilir Kompakt Kart)
+        DailyAndWeeklyPlanOverviewCard(
+            dailyRoutine = state.dailyRoutine,
+            weeklySchedules = state.weeklySchedules,
+            schoolTimetable = state.schoolTimetable,
+            title = "📅 ${selectedChild.name} • Günlük & Haftalık Plan",
+            onEditClick = onOpenPlanTab,
+            onUpdateDailyRoutine = { repo.updateDailyRoutineConfig(it) },
+            onUpdateWeeklySchedule = { day, sched -> repo.updateWeeklySchedule(day, sched) }
+        )
+
+        // 4. 30 Dk Eğitim Dışı -> 30 Dk Eğitim Kilidi Hızlı Erişim Özeti
+        val taskCfg = state.educationTask
+        Surface(
+            color = if (state.eduRedirectGateActive) Color(0xFFFEF3C7) else Color(0xFFF0FDFA),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, if (state.eduRedirectGateActive) AmberGold else TealSecondary.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenChildDetail(selectedChild) }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (taskCfg.enabled) "🎓 Eğitim Kilidi: ${taskCfg.entertainmentThresholdMinutes} dk dışı → ${taskCfg.requiredEduMinutes} dk eğitim" else "🎓 Otomatik Eğitim Kilidi: Kapalı",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = NavyPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Bugün eğlence: ${selectedChild.entertainmentMinutesToday} dk • Eğitim/Görev düzenlemek için dokunun",
+                        fontSize = 10.sp,
+                        color = MutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text("Ayarla →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TealSecondary)
+            }
+        }
         }
     }
 }
@@ -1759,48 +1797,58 @@ private fun MinimalistSelectedChildCard(
                                 maxLines = 1
                             )
                         }
-                        DropdownMenu(expanded = showTimeMenu, onDismissRequest = { showTimeMenu = false }) {
-                            listOf(5, 15, 30, 60).forEach { mins ->
-                                DropdownMenuItem(
-                                    text = { Text("⏳ $mins dk sayaç başlat") },
-                                    onClick = {
-                                        showTimeMenu = false
-                                        repo.startRemoteCountdown(mins)
-                                    }
-                                )
+                    DropdownMenu(expanded = showTimeMenu, onDismissRequest = { showTimeMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("💬 Süre Sonu Yazılı/Sesli Mesaj: “${child.countdownEndMessage.ifBlank { "Ekran molası zamanı" }}”", maxLines = 2) },
+                            onClick = {
+                                showTimeMenu = false
+                                customMinInput = "15"
+                                customMinErr = false
+                                showCustomTimeDialog = true
                             }
-                            HorizontalDivider()
+                        )
+                        HorizontalDivider()
+                        listOf(5, 15, 30, 60).forEach { mins ->
                             DropdownMenuItem(
-                                text = { Text("➕ +5 dk hızlı ekle") },
+                                text = { Text("⏳ $mins dk sayaç başlat") },
                                 onClick = {
                                     showTimeMenu = false
-                                    repo.adjustChildScreenMinutes(5)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("➕ +15 dk ekle") },
-                                onClick = {
-                                    showTimeMenu = false
-                                    repo.adjustChildScreenMinutes(15)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("➖ -15 dk düşür") },
-                                onClick = {
-                                    showTimeMenu = false
-                                    repo.adjustChildScreenMinutes(-15)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("✏️ Özel süre gir...") },
-                                onClick = {
-                                    showTimeMenu = false
-                                    customMinInput = ""
-                                    customMinErr = false
-                                    showCustomTimeDialog = true
+                                    repo.startRemoteCountdown(mins)
                                 }
                             )
                         }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("➕ +5 dk hızlı ekle") },
+                            onClick = {
+                                showTimeMenu = false
+                                repo.adjustChildScreenMinutes(5)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("➕ +15 dk ekle") },
+                            onClick = {
+                                showTimeMenu = false
+                                repo.adjustChildScreenMinutes(15)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("➖ -15 dk düşür") },
+                            onClick = {
+                                showTimeMenu = false
+                                repo.adjustChildScreenMinutes(-15)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("✏️ Özel süre ve uyarı mesajı...") },
+                            onClick = {
+                                showTimeMenu = false
+                                customMinInput = ""
+                                customMinErr = false
+                                showCustomTimeDialog = true
+                            }
+                        )
+                    }
                     }
 
                     // 2. Kilitle / Aç ▾ (Tek dokunuşla kilitler/açar + okla alt menü)
@@ -1931,18 +1979,38 @@ private fun MinimalistSelectedChildCard(
     }
 
     if (showCustomTimeDialog) {
+        var selectedEndMsg by remember(child.countdownEndMessage, showCustomTimeDialog) {
+            mutableStateOf(child.countdownEndMessage.ifBlank { "Ekran molası zamanı" })
+        }
         AlertDialog(
             onDismissRequest = { showCustomTimeDialog = false },
-            title = { Text("Özel Sayaç Süresi", fontWeight = FontWeight.Bold) },
+            title = { Text("Sayaç & Süre Sonu Yazılı/Sesli Mesaj", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("1 ile 180 dakika arasında süre yazın:", fontSize = 12.sp, color = MutedText)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Süre bittiğinde ekran kilitlenir, bu mesaj çocuk ekranına yazılı düşer ve sesli okunur:", fontSize = 11.5.sp, color = MutedText)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        COUNTDOWN_END_TEMPLATES.forEach { tpl ->
+                            FilterChip(
+                                selected = selectedEndMsg == tpl,
+                                onClick = { selectedEndMsg = tpl },
+                                label = { Text(tpl, fontSize = 10.5.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = selectedEndMsg,
+                        onValueChange = { selectedEndMsg = it },
+                        label = { Text("Süre sonu yazılı/sesli mesajı") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     OutlinedTextField(
                         value = customMinInput,
                         onValueChange = { customMinInput = it.filter(Char::isDigit).take(3); customMinErr = false },
-                        label = { Text("Dakika") },
+                        label = { Text("Süre (1-180 dk, boş bırakılırsa yalnız mesaj kaydedilir)") },
                         singleLine = true,
-                        isError = customMinErr
+                        isError = customMinErr,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     if (customMinErr) {
                         Text("Lütfen 1-180 arası bir sayı girin.", color = AlertRed, fontSize = 11.sp)
@@ -1951,14 +2019,20 @@ private fun MinimalistSelectedChildCard(
             },
             confirmButton = {
                 Button(onClick = {
-                    val m = customMinInput.toIntOrNull()
-                    if (m != null && m in 1..180) {
-                        repo.startRemoteCountdown(m)
+                    val trimmedMin = customMinInput.trim()
+                    if (trimmedMin.isEmpty()) {
+                        repo.setCountdownEndMessage(selectedEndMsg)
                         showCustomTimeDialog = false
                     } else {
-                        customMinErr = true
+                        val m = trimmedMin.toIntOrNull()
+                        if (m != null && m in 1..180) {
+                            repo.startRemoteCountdown(m, endMessage = selectedEndMsg)
+                            showCustomTimeDialog = false
+                        } else {
+                            customMinErr = true
+                        }
                     }
-                }) { Text("Başlat") }
+                }) { Text(if (customMinInput.isBlank()) "Mesajı Kaydet" else "Sayacı Başlat") }
             },
             dismissButton = { TextButton(onClick = { showCustomTimeDialog = false }) { Text("İptal") } }
         )
@@ -2033,7 +2107,7 @@ fun EducationTaskConfigCard(
             if (enabled) {
                 Text("Eğlence Eşiği (Oyun / Video / Tarayıcı):", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(30, 45, 60, 90).forEach { mins ->
+                    listOf(15, 30, 45, 60).forEach { mins ->
                         FilterChip(
                             selected = thresholdMin == mins,
                             onClick = { thresholdMin = mins },

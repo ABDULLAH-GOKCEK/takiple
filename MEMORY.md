@@ -1,7 +1,13 @@
-# EvlatGüvende v1.1.6 — QR Aile Kodu Kilidi, İlk Açılış Planı, Ödeme/Çekiliş Sistemi & Vitrin Sayfası (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.1.7 — Plan Başlık Düzeni, Kilit/İzin Guard'ları, Boş QR Çocuk Adı, 30dk Eğitim Kilidi & Geri Sayım Bildirimi (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.1.6` (`versionCode = 30`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.1.7` (`versionCode = 31`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.1.7 Yenilikleri:**
+  - **Günlük & Haftalık Plan Başlık ve Satır İçi Düzenleme:** `CommonComponents.kt` `DailyAndWeeklyPlanOverviewCard` başlığındaki sıkışma (`weight(1f)` + `softWrap = false`) giderildi; Veli Ana Ekranından doğrudan `Aç & Düzenle ▾` ile Uyku/Okul saatleri ve 7 günlük `Pzt–Paz` planı açılıp düzenlenebiliyor.
+  - **Yanlış SOS ve Kurulum İzni Uyarılarının Engellenmesi:** Kilit açılırken veya ekran uyanırken yanlışlıkla SOS tetiklenmesini önlemek için `OverlayLockManager.kt` ve `MainActivity.kt` SOS butonlarına 2 sn başlangıç koruması + 2 dokunuşlu 5 sn onay (`"⚠️ Onaylamak İçin Tekrar Dokunun"`) eklendi. `GuardianUiState.initialSetupPermissionsCompleted` ve `grantSetupPermissionGraceWindow()` ile kurulum/izin sihirbazı sırasında veliye sahte tamper/izin uyarısı gitmesi engellendi.
+  - **Boş Çocuk Adı ile QR Eşleştirme:** `AddDeviceOrParentQrDialog` varsayılan olarak `"Yeni Çocuk"` (`bindToSelectedChild = false`) seçili açılır; `SetupAndPairingScreen.kt` yalnızca QR içinde `childId` varsa adı ön-doldurur, yeni çocuk eşleştirmede isim alanı boş (`""`) gelir.
+  - **30 Dk Eğlence Eşiği & 30 Dk Eğitim Kilidi + Süre Sonu Yazılı/Sesli Bildirim:** `EducationTaskConfig.entertainmentThresholdMinutes` tekrar `30` dakika yapıldı ve tüm eğlence/oyun/tarayıcı kullanımları sayaca dahil edildi; `ParentWebAndEduTab` ve Veli Ana Ekranında 30 dk eğitim kilidi ayarları öne çıkarıldı. `Süre & Sayaç ▾` menüsüne `💬 Süre Sonu Yazılı/Sesli Mesaj` eklendi ve `onCountdownExpired()` anında kilit ekranı + TTS + `NotificationHelper.showParentAlert` yerel bildirimi tetikleniyor.
+  - **Hugging Face Tanıtım & İndirme Sayfası:** `https://gokcekag-evlatguvende.hf.space/` yayında ve `v1.1.7` rozetine güncellendi.
 - **Otomatik Dağıtım Kuralları (GitHub & Hugging Face Spaces):**
   1. Hugging Face Spaces güncellemeleri her zaman `.\deploy-hf.ps1` komutuyla gönderilir (asla `git push hf HEAD:main` ile `android/` ikili dosyaları gönderilmez).
   2. Android tarafında değişiklik yapıldığında ve yeni sürüm hazırlandığında `versionCode` + `versionName` değerlerini güncelle, `git push origin HEAD:main` komutuyla GitHub Actions otomatik APK derlemesini tetikle.

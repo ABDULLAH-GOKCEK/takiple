@@ -252,42 +252,62 @@ private fun PermissionWizardDialog(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 reqs.add(Manifest.permission.POST_NOTIFICATIONS)
                             }
+                            repo.grantSetupPermissionGraceWindow()
                             runtimePermLauncher.launch(reqs.toTypedArray())
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("1. Konum, Mikrofon ve Bildirim İzni Ver") }
                 } else if (!perms.deviceAdminEnabled) {
                     Button(
-                        onClick = { adminLauncher.launch(PermissionHelper.createDeviceAdminIntent(context)) },
+                        onClick = {
+                            repo.grantSetupPermissionGraceWindow()
+                            adminLauncher.launch(PermissionHelper.createDeviceAdminIntent(context))
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("2. Cihaz Yöneticisi (Kaldırma Koruması) Aç") }
                 } else if (!perms.overlayGranted) {
                     Button(
-                        onClick = { PermissionHelper.openOverlaySettings(context) },
+                        onClick = {
+                            repo.grantSetupPermissionGraceWindow()
+                            PermissionHelper.openOverlaySettings(context)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("3. Ekran Üstü Kilit İznini Aç") }
                 } else if (!perms.usageStatsGranted) {
                     Button(
-                        onClick = { PermissionHelper.openUsageStatsSettings(context) },
+                        onClick = {
+                            repo.grantSetupPermissionGraceWindow()
+                            PermissionHelper.openUsageStatsSettings(context)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("4. Uygulama Kullanım İznini Aç") }
                 } else if (!perms.accessibilityEnabled) {
                     Button(
-                        onClick = { PermissionHelper.openAccessibilitySettings(context) },
+                        onClick = {
+                            repo.grantSetupPermissionGraceWindow()
+                            PermissionHelper.openAccessibilitySettings(context)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("5. Erişilebilirlik Koruma Servisini Aç") }
                     OutlinedButton(
-                        onClick = { PermissionHelper.openAppDetailsSettings(context) },
+                        onClick = {
+                            repo.grantSetupPermissionGraceWindow()
+                            PermissionHelper.openAppDetailsSettings(context)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Android 13+: Kısıtlı Ayarlara İzin Ver", fontSize = 11.sp) }
                 } else if (!perms.notificationListenerEnabled) {
                     Button(
-                        onClick = { PermissionHelper.openNotificationListenerSettings(context) },
+                        onClick = {
+                            repo.grantSetupPermissionGraceWindow()
+                            PermissionHelper.openNotificationListenerSettings(context)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("6. Bildirim Analiz İznini Aç") }
                 } else if (!perms.vpnPrepared) {
                     Button(
                         onClick = {
+                            repo.grantSetupPermissionGraceWindow()
                             val prep = VpnService.prepare(context)
                             if (prep != null) vpnLauncher.launch(prep) else {
                                 GuardianVpnService.start(context)

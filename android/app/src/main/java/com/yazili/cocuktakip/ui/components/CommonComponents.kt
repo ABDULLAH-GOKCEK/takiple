@@ -469,7 +469,9 @@ fun DailyAndWeeklyPlanOverviewCard(
     weeklySchedules: List<WeeklyDaySchedule>,
     schoolTimetable: List<SchoolClassEntry> = emptyList(),
     title: String = "📅 Günlük & Haftalık Plan",
-    onEditClick: (() -> Unit)? = null
+    onEditClick: (() -> Unit)? = null,
+    onUpdateDailyRoutine: ((DailyRoutineConfig) -> Unit)? = null,
+    onUpdateWeeklySchedule: ((Int, WeeklyDaySchedule) -> Unit)? = null
 ) {
     val todayCalDay = remember {
         val cal = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
@@ -477,6 +479,9 @@ fun DailyAndWeeklyPlanOverviewCard(
     }
     val isWeekend = todayCalDay >= 6
     val dayShortNames = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+    val dayFullNames = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+    var expanded by remember { mutableStateOf(false) }
+    val canInlineEdit = onUpdateDailyRoutine != null || onUpdateWeeklySchedule != null
 
     val bedStart = if (isWeekend) {
         "%02d:%02d".format(dailyRoutine.weekendBedStartHour, dailyRoutine.weekendBedStartMinute)
@@ -506,19 +511,46 @@ fun DailyAndWeeklyPlanOverviewCard(
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = canInlineEdit || onEditClick != null) {
+                        if (canInlineEdit) expanded = !expanded else onEditClick?.invoke()
+                    },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = NavyPrimary)
-                if (onEditClick != null) {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.5.sp,
+                    color = NavyPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (canInlineEdit) {
+                    Text(
+                        text = if (expanded) "Kapat ▲" else "Aç & Düzenle ▾",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(TealSecondary.copy(alpha = 0.1f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                } else if (onEditClick != null) {
                     Text(
                         text = "Düzenle →",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealSecondary,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onEditClick)
@@ -582,7 +614,12 @@ fun DailyAndWeeklyPlanOverviewCard(
                         color = pillBg,
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(if (isToday) 1.5.dp else 0.dp, pillBorder),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(enabled = onUpdateWeeklySchedule != null) {
+                                val existing = weeklySchedules.find { it.dayOfWeek == day } ?: WeeklyDaySchedule(dayOfWeek = day, enabled = false)
+                                onUpdateWeeklySchedule?.invoke(day, existing.copy(enabled = !existing.enabled))
+                            }
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 4.dp),
@@ -607,20 +644,109 @@ fun DailyAndWeeklyPlanOverviewCard(
                 }
             }
 
-            val footerText = buildString {
-                if (todayWeekly != null) {
-                    val modeTxt = if (todayWeekly.mode == ScheduleMode.STUDY_MODE) "Ders Modu" else "Uyku Kilidi"
-                    append("Bugün Planlı: %02d:%02d-%02d:%02d (%s)".format(
-                        todayWeekly.startHour, todayWeekly.startMinute, todayWeekly.endHour, todayWeekly.endMinute, modeTxt
-                    ))
-                } else {
-                    append("Bugün için özel haftalık kısıt yok")
+            if (expanded && canInlineEdit) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                onUpdateDailyRoutine?.let { updateRoutine ->
+                    var wdStart by remember(dailyRoutine) { mutableStateOf("%02d:%02d".format(dailyRoutine.weekdayBedStartHour, dailyRoutine.weekdayBedStartMinute)) }
+                    var wdEnd by remember(dailyRoutine) { mutableStateOf("%02d:%02d".format(dailyRoutine.weekdayBedEndHour, dailyRoutine.weekdayBedEndMinute)) }
+                    var schStart by remember(dailyRoutine) { mutableStateOf("%02d:%02d".format(dailyRoutine.weekdaySchoolStartHour, dailyRoutine.weekdaySchoolStartMinute)) }
+                    var schEnd by remember(dailyRoutine) { mutableStateOf("%02d:%02d".format(dailyRoutine.weekdaySchoolEndHour, dailyRoutine.weekdaySchoolEndMinute)) }
+
+                    fun parseHm(raw: String): Pair<Int, Int>? {
+                        val parts = raw.trim().split(":")
+                        if (parts.size != 2) return null
+                        val h = parts[0].toIntOrNull()?.coerceIn(0, 23) ?: return null
+                        val m = parts[1].toIntOrNull()?.coerceIn(0, 59) ?: return null
+                        return h to m
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("🌙 Uyku Rutini Aktif", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        Switch(
+                            checked = dailyRoutine.bedtimeEnabled,
+                            onCheckedChange = { updateRoutine(dailyRoutine.copy(bedtimeEnabled = it, updatedAt = System.currentTimeMillis())) }
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(value = wdStart, onValueChange = { wdStart = it }, label = { Text("Uyku Başlangıç", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = wdEnd, onValueChange = { wdEnd = it }, label = { Text("Uyanış", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("🏫 Okul Rutini Aktif", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        Switch(
+                            checked = dailyRoutine.schoolEnabled,
+                            onCheckedChange = { updateRoutine(dailyRoutine.copy(schoolEnabled = it, updatedAt = System.currentTimeMillis())) }
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(value = schStart, onValueChange = { schStart = it }, label = { Text("Okul Başlangıç", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = schEnd, onValueChange = { schEnd = it }, label = { Text("Okul Bitiş", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Button(
+                        onClick = {
+                            val b1 = parseHm(wdStart) ?: (dailyRoutine.weekdayBedStartHour to dailyRoutine.weekdayBedStartMinute)
+                            val b2 = parseHm(wdEnd) ?: (dailyRoutine.weekdayBedEndHour to dailyRoutine.weekdayBedEndMinute)
+                            val s1 = parseHm(schStart) ?: (dailyRoutine.weekdaySchoolStartHour to dailyRoutine.weekdaySchoolStartMinute)
+                            val s2 = parseHm(schEnd) ?: (dailyRoutine.weekdaySchoolEndHour to dailyRoutine.weekdaySchoolEndMinute)
+                            updateRoutine(
+                                dailyRoutine.copy(
+                                    weekdayBedStartHour = b1.first, weekdayBedStartMinute = b1.second,
+                                    weekdayBedEndHour = b2.first, weekdayBedEndMinute = b2.second,
+                                    weekdaySchoolStartHour = s1.first, weekdaySchoolStartMinute = s1.second,
+                                    weekdaySchoolEndHour = s2.first, weekdaySchoolEndMinute = s2.second,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
+                        modifier = Modifier.fillMaxWidth().height(38.dp)
+                    ) { Text("Günlük Saatleri Kaydet", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 }
-                if (todayLessons.isNotEmpty()) {
-                    append(" • ${todayLessons.size} ders: ${todayLessons.take(3).joinToString(", ") { it.subject }}")
+
+                onUpdateWeeklySchedule?.let { updateDay ->
+                    Text("Haftalık Plan Günleri (Aç/Kapat & Mod):", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                    (1..7).forEach { day ->
+                        val w = weeklySchedules.find { it.dayOfWeek == day } ?: WeeklyDaySchedule(dayOfWeek = day, enabled = false)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${dayFullNames[day - 1]} · %02d:%02d-%02d:%02d".format(w.startHour, w.startMinute, w.endHour, w.endMinute),
+                                fontSize = 11.sp,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(
+                                onClick = {
+                                    val nextMode = if (w.mode == ScheduleMode.BEDTIME_LOCK) ScheduleMode.STUDY_MODE else ScheduleMode.BEDTIME_LOCK
+                                    updateDay(day, w.copy(mode = nextMode))
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) { Text(if (w.mode == ScheduleMode.BEDTIME_LOCK) "Uyku" else "Ders", fontSize = 11.sp) }
+                            Switch(checked = w.enabled, onCheckedChange = { updateDay(day, w.copy(enabled = it)) })
+                        }
+                    }
                 }
+                onEditClick?.let { openDetail ->
+                    TextButton(onClick = openDetail, modifier = Modifier.fillMaxWidth()) {
+                        Text("Detaylı Gelişim & Ders Programına Git →", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                val footerText = buildString {
+                    if (todayWeekly != null) {
+                        val modeTxt = if (todayWeekly.mode == ScheduleMode.STUDY_MODE) "Ders Modu" else "Uyku Kilidi"
+                        append("Bugün Planlı: %02d:%02d-%02d:%02d (%s)".format(
+                            todayWeekly.startHour, todayWeekly.startMinute, todayWeekly.endHour, todayWeekly.endMinute, modeTxt
+                        ))
+                    } else {
+                        append("Planı açıp düzenlemek için yukarıdaki başlığa dokunun")
+                    }
+                    if (todayLessons.isNotEmpty()) {
+                        append(" • ${todayLessons.size} ders: ${todayLessons.take(3).joinToString(", ") { it.subject }}")
+                    }
+                }
+                Text(footerText, fontSize = 10.5.sp, color = MutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(footerText, fontSize = 10.5.sp, color = MutedText, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -318,10 +318,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 30,
-    versionName: "1.1.6",
+    versionCode: 31,
+    versionName: "1.1.7",
     downloadUrl: "/download/kalkanrehber.apk",
-    releaseNotes: "EvlatGüvende v1.1.6: IBAN/FAST + Kart Ödeme Altyapısı, Aile & Çekiliş Hediye Kodları ve Hugging Face Tanıtım/APK Sayfası.",
+    releaseNotes: "EvlatGüvende v1.1.7: İlk açılışta düzenlenebilir Günlük/Haftalık Plan, çift onaylı SOS koruması, kurulum izin muafiyeti, boş yeni çocuk QR'ı ve 30 dk eğitim kilidi.",
     mandatory: false,
   };
   let merged = { ...fallback };

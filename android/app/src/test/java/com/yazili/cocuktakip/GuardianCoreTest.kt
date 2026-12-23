@@ -572,12 +572,20 @@ class GuardianCoreTest {
     fun `v100 smart education platforms and 30m task config defaults are complete`() {
         val cfg = EducationTaskConfig()
         assertTrue(cfg.enabled)
+        assertEquals(30, cfg.entertainmentThresholdMinutes)
         assertEquals(30, cfg.requiredEduMinutes)
         assertEquals(listOf("mebi", "eba"), cfg.selectedPlatformIds)
         assertEquals(listOf("mebi", "eba", "derslig", "okulakademi"), STANDARD_EDU_PLATFORMS.map { it.id })
         assertEquals(5, PHYSICAL_TASK_PRESETS.size)
         assertTrue(EducationalCatalog.allSites.any { it.domain == "mebi.eba.gov.tr" })
         assertTrue(EducationalCatalog.allSites.any { it.domain == "derslig.com" })
+
+        val emptyChildQr = QrHelper.buildInstallUrl("wss://gokcekag-evlatguvende.hf.space", "FAM-117", "", "", role = "CHILD")
+        val parsedNewChild = QrHelper.parseScannedText(emptyChildQr)
+        assertNotNull(parsedNewChild)
+        assertEquals("FAM-117", parsedNewChild!!.familyCode)
+        assertEquals("", parsedNewChild.childId)
+        assertEquals("", parsedNewChild.childName)
     }
 
     @Test
