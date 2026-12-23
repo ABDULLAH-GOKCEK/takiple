@@ -29,6 +29,7 @@ import com.yazili.cocuktakip.service.MidnightResetScheduler
 import com.yazili.cocuktakip.service.OverlayLockManager
 import com.yazili.cocuktakip.service.SpeechBehaviorCoach
 import com.yazili.cocuktakip.util.GeofenceMath
+import com.yazili.cocuktakip.util.LicenseGenerator
 import com.yazili.cocuktakip.util.LicenseManager
 import com.yazili.cocuktakip.util.LicenseStatus
 import com.yazili.cocuktakip.util.NotificationHelper
@@ -39,10 +40,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Uygulamanın merkezi durum yöneticisi.
@@ -126,8 +133,188 @@ class GuardianRepository private constructor(private val appContext: Context) {
     fun isLicensed(nowMs: Long = System.currentTimeMillis()): Boolean =
         licenseManager.isLicensed(nowMs)
 
-    /** Kullanıcı tarafından girilen lisans anahtarını doğrular ve kaydeder. */
-    fun enterLicenseKey(key: String): Boolean = licenseManager.saveKey(key)
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+    private val netExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Kullanıcı tarafından girilen lisans anahtarını doğrular, kaydeder ve aile cihazlarına yayar. */
+    fun enterLicenseKey(key: String): Boolean {
+        val ok = licenseManager.saveKey(key)
+        if (ok) {
+            broadcastFamilyLicenseSync(key.trim().uppercase().replace(Regex("[\\s._]"), ""))
+        }
+        return ok
+    }
+
+    fun broadcastFamilyLicenseSync(licenseKey: String) {
+        if (licenseKey.isBlank()) return
+        relayClient.sendJson(JSONObject().apply {
+            put("type", "FAMILY_LICENSE_SYNC")
+            put("licenseKey", licenseKey)
+            put("updatedAt", System.currentTimeMillis())
+        })
+    }
+
+    /** Tüm bağlı veli ve çocuk cihazları için sunucudan güncel liste/profil talep eder. */
+    fun requestServerSync() {
+        val s = _state.value
+        if (s.role == DeviceRole.CHILD && s.childActivated) {
+            sendChildSnapshot(force = true)
+        } else if (s.role == DeviceRole.PARENT) {
+            relayClient.sendJson(JSONObject().apply { put("type", "REQUEST_SYNC") })
+            syncLocalChildrenProfilesToServer()
+        }
+        _state.update { it.copy(statusBanner = "Sunucu ile senkronizasyon istendi") }
+    }
+
+    private fun syncLocalChildrenProfilesToServer() {
+        val s = _state.value
+        if (s.role != DeviceRole.PARENT || s.children.isEmpty()) return
+        s.children.forEach { cp ->
+            relayClient.sendJson(JSONObject().apply {
+                put("type", "CHILD_PROFILE_SYNC")
+                put("childId", cp.childId)
+                put("childName", cp.name)
+                put("gradeLevel", cp.gradeLevel)
+                put("securityLevel", cp.securityLevel.name)
+                put("avatarEmoji", cp.avatarEmoji)
+                put("avatarImageUri", cp.avatarImageUri)
+            })
+        }
+    }
+
+    fun fetchPaymentInfoFromServer(
+        onResult: (iban: String, recipient: String, shopierM: String, shopierY: String, iyzicoUrl: String, paytrUrl: String) -> Unit
+    ) {
+        val baseUrl = OtaUpdateManager.wsToHttpBase(_state.value.serverUrl.ifBlank { QrHelper.DEFAULT_WS_URL })
+        netExecutor.execute {
+            try {
+                val req = Request.Builder().url("$baseUrl/api/payment-info").build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    val j = JSONObject(body)
+                    val cp = j.optJSONObject("cardProviders") ?: JSONObject()
+                    mainHandler.post {
+                        onResult(
+                            j.optString("iban", ""),
+                            j.optString("recipient", "EvlatGüvende"),
+                            cp.optString("shopierMonthlyUrl", ""),
+                            cp.optString("shopierYearlyUrl", ""),
+                            cp.optString("iyzicoCheckoutUrl", ""),
+                            cp.optString("paytrCheckoutUrl", "")
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                mainHandler.post { onResult("", "EvlatGüvende", "", "", "", "") }
+            }
+        }
+    }
+
+    fun createIbanOrderOnServer(
+        plan: String,
+        senderName: String,
+        onResult: (ok: Boolean, orderId: String, amountTry: Int, iban: String, recipient: String, error: String) -> Unit
+    ) {
+        val s = _state.value
+        val baseUrl = OtaUpdateManager.wsToHttpBase(s.serverUrl.ifBlank { QrHelper.DEFAULT_WS_URL })
+        netExecutor.execute {
+            try {
+                val payload = JSONObject().apply {
+                    put("familyCode", s.familyCode)
+                    put("plan", plan)
+                    put("senderName", senderName.trim())
+                }.toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/orders/create")
+                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val j = JSONObject(resp.body?.string().orEmpty())
+                    val ok = j.optBoolean("ok", false)
+                    val ord = j.optJSONObject("order") ?: JSONObject()
+                    mainHandler.post {
+                        onResult(
+                            ok,
+                            ord.optString("orderId", ""),
+                            ord.optInt("amountTry", 0),
+                            j.optString("iban", ""),
+                            j.optString("recipient", "EvlatGüvende"),
+                            j.optString("error", "")
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                mainHandler.post { onResult(false, "", 0, "", "", e.localizedMessage ?: "Sunucu bağlantı hatası") }
+            }
+        }
+    }
+
+    fun redeemCodeOnServer(
+        rawCode: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val clean = rawCode.trim()
+        if (clean.isBlank()) {
+            onResult(false, "Lütfen bir kod girin.")
+            return
+        }
+        val s = _state.value
+        val baseUrl = OtaUpdateManager.wsToHttpBase(s.serverUrl.ifBlank { QrHelper.DEFAULT_WS_URL })
+        netExecutor.execute {
+            try {
+                val payload = JSONObject().apply {
+                    put("familyCode", s.familyCode)
+                    put("code", clean)
+                }.toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/license/redeem")
+                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    val j = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
+                    if (resp.isSuccessful && j.optBoolean("ok", false)) {
+                        val key = j.optString("licenseKey", clean)
+                        val planLabel = j.optString("planLabel", "Pro")
+                        val saved = licenseManager.saveKey(key)
+                        mainHandler.post {
+                            if (saved) {
+                                broadcastFamilyLicenseSync(key)
+                                onResult(true, "Lisans aktifleştirildi: $planLabel")
+                            } else {
+                                onResult(false, "Sunucudan gelen anahtar doğrulanamadı.")
+                            }
+                        }
+                        return@execute
+                    }
+                    val serverErr = j.optString("error", "")
+                    val localRes = LicenseGenerator.verifyLicenseKey(clean)
+                    mainHandler.post {
+                        if (localRes.valid) {
+                            enterLicenseKey(clean)
+                            onResult(true, "Lisans etkinleştirildi: ${localRes.planLabel}")
+                        } else {
+                            onResult(false, serverErr.ifBlank { localRes.reason })
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                val localRes = LicenseGenerator.verifyLicenseKey(clean)
+                mainHandler.post {
+                    if (localRes.valid) {
+                        enterLicenseKey(clean)
+                        onResult(true, "Lisans çevrimdışı etkinleştirildi: ${localRes.planLabel}")
+                    } else {
+                        onResult(false, localRes.reason.ifBlank { "Sunucuya erişilemedi." })
+                    }
+                }
+            }
+        }
+    }
 
     /** Kaydedilmiş lisans anahtarını temizler (denemeye döner). */
     fun clearLicenseKey() {
@@ -3497,6 +3684,25 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     relayClient.sendJson(JSONObject().apply {
                         put("type", "REQUEST_SYNC")
                     })
+                    syncLocalChildrenProfilesToServer()
+                }
+                val activeLic = licenseManager.status()
+                if (activeLic is LicenseStatus.Licensed) {
+                    val existingKey = appContext.getSharedPreferences("kalkan_license_prefs", Context.MODE_PRIVATE)
+                        .getString("license_key", "").orEmpty()
+                    if (existingKey.isNotBlank()) {
+                        broadcastFamilyLicenseSync(existingKey)
+                    }
+                }
+            }
+            "FAMILY_LICENSE_SYNC" -> {
+                val licKey = msg.optString("licenseKey", "").trim()
+                if (licKey.isNotBlank()) {
+                    val saved = licenseManager.saveKey(licKey)
+                    if (saved) {
+                        val label = msg.optString("planLabel", "Pro")
+                        _state.update { it.copy(statusBanner = "✅ Aile lisansı aktifleştirildi: $label") }
+                    }
                 }
             }
             "REQUEST_SNAPSHOT" -> {
@@ -3529,7 +3735,11 @@ class GuardianRepository private constructor(private val appContext: Context) {
                         )
                     )
                 }
+                val prevParentsCount = _state.value.connectedParents.size
                 _state.update { it.copy(connectedParents = parents) }
+                if (_state.value.role == DeviceRole.PARENT && parents.size > prevParentsCount) {
+                    syncLocalChildrenProfilesToServer()
+                }
             }
             "PROFILE_AVATAR_SYNC" -> {
                 val targetRole = msg.optString("targetRole", "CHILD")
@@ -3756,13 +3966,13 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     }
                     if (s.role == DeviceRole.PARENT) {
                         for (rd in remoteDevices) {
-                            if (rd.childId.isBlank()) continue
-                            val existingById = nextChildren.find { it.childId == rd.childId }
+                            val resolvedRemoteCid = rd.childId.ifBlank { "c-dev-${rd.deviceId.take(8)}" }
+                            val existingById = nextChildren.find { it.childId == resolvedRemoteCid }
                             val existingByName = if (existingById == null && rd.childName.isNotBlank()) {
                                 nextChildren.find { it.name.equals(rd.childName, ignoreCase = true) }
                             } else null
                             val matchedChild = existingById ?: existingByName
-                            val effectiveChildId = matchedChild?.childId ?: rd.childId
+                            val effectiveChildId = matchedChild?.childId ?: resolvedRemoteCid
                             val hasDevice = matchedChild?.devices?.any { it.deviceId == rd.deviceId } == true
                             if (!hasDevice) {
                                 addedOrDiscoveredChild = true

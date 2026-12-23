@@ -36,6 +36,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.*
 import com.yazili.cocuktakip.ui.components.AutoSizeText
+import com.yazili.cocuktakip.ui.components.DailyAndWeeklyPlanOverviewCard
 import com.yazili.cocuktakip.ui.components.ProfileAvatarView
 import com.yazili.cocuktakip.ui.components.StatusPill
 import com.yazili.cocuktakip.ui.components.formatTime
@@ -1186,7 +1187,8 @@ fun Kids360ParentHomeOverview(
     onOpenChildDetail: (ChildProfile) -> Unit,
     onEditChildAvatar: (ChildProfile) -> Unit,
     onAddChild: () -> Unit,
-    onShowChildQr: () -> Unit
+    onShowChildQr: () -> Unit,
+    onOpenPlanTab: () -> Unit = {}
 ) {
     val selectedChild = remember(state.children, state.childId) {
         state.children.find { it.childId == state.childId } ?: state.children.firstOrNull()
@@ -1227,6 +1229,42 @@ fun Kids360ParentHomeOverview(
             }
         }
 
+        // Bağlı Veli Özeti (1. & 2. Veli görünürlüğü + hızlı senkron)
+        if (state.connectedParents.isNotEmpty()) {
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val parentNames = state.connectedParents.joinToString(" • ") {
+                        "${if (it.online) "🟢" else "⚪"} ${it.parentTitle}"
+                    }
+                    Text(
+                        text = "👨‍👩‍👧 Veliler (${state.connectedParents.size}): $parentNames",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = NavyPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "↻ Yenile",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealSecondary,
+                        modifier = Modifier.clickable { repo.requestServerSync() }
+                    )
+                }
+            }
+        }
+
         // Kısa tek satır durum mesajı (varsa)
         if (state.statusBanner.isNotBlank()) {
             Surface(
@@ -1255,6 +1293,15 @@ fun Kids360ParentHomeOverview(
                 onOpenDetail = { onOpenChildDetail(selectedChild) },
                 onEditAvatar = { onEditChildAvatar(selectedChild) },
                 onShowChildQr = onShowChildQr
+            )
+
+            // 3. Günlük & Haftalık Plan İlk Açılış Kartı
+            DailyAndWeeklyPlanOverviewCard(
+                dailyRoutine = state.dailyRoutine,
+                weeklySchedules = state.weeklySchedules,
+                schoolTimetable = state.schoolTimetable,
+                title = "📅 ${selectedChild.name} • Günlük & Haftalık Plan",
+                onEditClick = onOpenPlanTab
             )
         }
     }

@@ -32,6 +32,9 @@ object LicenseGenerator {
         "PRO_MONTHLY" to 30,
         "PRO_YEARLY" to 365,
         "SCHOOL" to 365,
+        "GIFT_1M" to 30,
+        "GIFT_1Y" to 365,
+        "VIP_FAMILY" to 3650,
     )
 
     private val planLabelMap: Map<String, String> = mapOf(
@@ -39,7 +42,18 @@ object LicenseGenerator {
         "PRO_MONTHLY" to "Pro Aylık",
         "PRO_YEARLY" to "Pro Yıllık",
         "SCHOOL" to "Okul Toplu Lisans",
+        "GIFT_1M" to "Hediye (1 Ay)",
+        "GIFT_1Y" to "Hediye (1 Yıl)",
+        "VIP_FAMILY" to "VIP Aile Hediyesi",
     )
+
+    /** İleride Google Play Store yayını için hazır modüler Faturalandırma köprüsü. */
+    object PlayBillingConfig {
+        const val PLAY_BILLING_ENABLED = false
+        const val SKU_PRO_MONTHLY = "evlatguvende_pro_monthly"
+        const val SKU_PRO_YEARLY = "evlatguvende_pro_yearly"
+        const val SKU_SCHOOL = "evlatguvende_school"
+    }
 
     private fun hmacSha256(secret: String, data: String): ByteArray {
         return try {
@@ -131,6 +145,9 @@ object LicenseGenerator {
         val canonicalPlan = when (plan) {
             "PROMONTHLY" -> "PRO_MONTHLY"
             "PROYEARLY" -> "PRO_YEARLY"
+            "GIFT1M" -> "GIFT_1M"
+            "GIFT1Y" -> "GIFT_1Y"
+            "VIPFAMILY" -> "VIP_FAMILY"
             else -> plan
         }
         val days = PLAN_DURATION_DAYS[canonicalPlan] ?: 30

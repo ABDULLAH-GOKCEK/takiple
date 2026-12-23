@@ -47,9 +47,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.yazili.cocuktakip.model.DailyRoutineConfig
+import com.yazili.cocuktakip.model.ScheduleMode
+import com.yazili.cocuktakip.model.SchoolClassEntry
+import com.yazili.cocuktakip.model.WeeklyDaySchedule
+import com.yazili.cocuktakip.ui.theme.AmberGold
+import com.yazili.cocuktakip.ui.theme.BorderSubtle
+import com.yazili.cocuktakip.ui.theme.MutedText
 import com.yazili.cocuktakip.ui.theme.NavyPrimary
 import com.yazili.cocuktakip.ui.theme.SafeGreen
 import com.yazili.cocuktakip.ui.theme.TealSecondary
+import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -449,4 +457,170 @@ fun PinVerificationDialog(
             }
         }
     )
+}
+
+/**
+ * Veli ve Çocuk ilk açılış ekranlarında bugünkü günlük rutini + 7 günlük haftalık planı
+ * kompakt biçimde özetleyen ortak kart.
+ */
+@Composable
+fun DailyAndWeeklyPlanOverviewCard(
+    dailyRoutine: DailyRoutineConfig,
+    weeklySchedules: List<WeeklyDaySchedule>,
+    schoolTimetable: List<SchoolClassEntry> = emptyList(),
+    title: String = "📅 Günlük & Haftalık Plan",
+    onEditClick: (() -> Unit)? = null
+) {
+    val todayCalDay = remember {
+        val cal = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        if (cal == Calendar.SUNDAY) 7 else (cal - 1).coerceIn(1, 7)
+    }
+    val isWeekend = todayCalDay >= 6
+    val dayShortNames = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+
+    val bedStart = if (isWeekend) {
+        "%02d:%02d".format(dailyRoutine.weekendBedStartHour, dailyRoutine.weekendBedStartMinute)
+    } else {
+        "%02d:%02d".format(dailyRoutine.weekdayBedStartHour, dailyRoutine.weekdayBedStartMinute)
+    }
+    val bedEnd = if (isWeekend) {
+        "%02d:%02d".format(dailyRoutine.weekendBedEndHour, dailyRoutine.weekendBedEndMinute)
+    } else {
+        "%02d:%02d".format(dailyRoutine.weekdayBedEndHour, dailyRoutine.weekdayBedEndMinute)
+    }
+    val schoolText = if (!isWeekend && dailyRoutine.schoolEnabled) {
+        "%02d:%02d-%02d:%02d".format(
+            dailyRoutine.weekdaySchoolStartHour,
+            dailyRoutine.weekdaySchoolStartMinute,
+            dailyRoutine.weekdaySchoolEndHour,
+            dailyRoutine.weekdaySchoolEndMinute
+        )
+    } else if (isWeekend) "Hafta sonu tatil" else "Kapalı"
+
+    val todayWeekly = weeklySchedules.find { it.dayOfWeek == todayCalDay && it.enabled }
+    val todayLessons = schoolTimetable.filter { it.dayOfWeek == todayCalDay }.sortedBy { it.timeRange }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, BorderSubtle),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = NavyPrimary)
+                if (onEditClick != null) {
+                    Text(
+                        text = "Düzenle →",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onEditClick)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                } else {
+                    StatusPill(dayShortNames.getOrElse(todayCalDay - 1) { "Bugün" }, NavyPrimary)
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    color = Color(0xFFF0F9FF),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text("🌙 Uyku Rutini", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        Text(
+                            if (dailyRoutine.bedtimeEnabled) "$bedStart - $bedEnd" else "Pasif",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (dailyRoutine.bedtimeEnabled) TealSecondary else MutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    color = Color(0xFFF0FDFA),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text("🏫 Okul Rutini", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        Text(
+                            schoolText,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (!isWeekend && dailyRoutine.schoolEnabled) TealSecondary else MutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // 7 Günlük Haftalık Plan Şeridi
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (1..7).forEach { day ->
+                    val sched = weeklySchedules.find { it.dayOfWeek == day && it.enabled }
+                    val isToday = day == todayCalDay
+                    val pillBg = when {
+                        sched != null && sched.mode == ScheduleMode.STUDY_MODE -> AmberGold.copy(alpha = 0.22f)
+                        sched != null -> TealSecondary.copy(alpha = 0.18f)
+                        isToday -> NavyPrimary.copy(alpha = 0.12f)
+                        else -> Color(0xFFF1F5F9)
+                    }
+                    val pillBorder = if (isToday) NavyPrimary else Color.Transparent
+                    Surface(
+                        color = pillBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(if (isToday) 1.5.dp else 0.dp, pillBorder),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                dayShortNames[day - 1],
+                                fontSize = 10.sp,
+                                fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (isToday) NavyPrimary else MutedText,
+                                maxLines = 1
+                            )
+                            Text(
+                                if (sched != null) "${sched.startHour}" else "•",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sched != null) TealSecondary else MutedText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            val footerText = buildString {
+                if (todayWeekly != null) {
+                    val modeTxt = if (todayWeekly.mode == ScheduleMode.STUDY_MODE) "Ders Modu" else "Uyku Kilidi"
+                    append("Bugün Planlı: %02d:%02d-%02d:%02d (%s)".format(
+                        todayWeekly.startHour, todayWeekly.startMinute, todayWeekly.endHour, todayWeekly.endMinute, modeTxt
+                    ))
+                } else {
+                    append("Bugün için özel haftalık kısıt yok")
+                }
+                if (todayLessons.isNotEmpty()) {
+                    append(" • ${todayLessons.size} ders: ${todayLessons.take(3).joinToString(", ") { it.subject }}")
+                }
+            }
+            Text(footerText, fontSize = 10.5.sp, color = MutedText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }

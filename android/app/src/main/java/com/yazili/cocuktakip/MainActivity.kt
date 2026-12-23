@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var repo: GuardianRepository
     private val pendingUpdateFromIntent = mutableStateOf<OtaUpdateInfo?>(null)
+    private val pendingRedeemCodeFromIntent = mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,7 +64,16 @@ class MainActivity : ComponentActivity() {
                 val state by repo.state.collectAsState()
                 var activeBrowserSite by remember { mutableStateOf<EduPortalSite?>(null) }
                 val otaFromNotif by pendingUpdateFromIntent
+                val redeemFromIntent by pendingRedeemCodeFromIntent
                 val updateToShow = otaFromNotif ?: state.availableUpdate
+
+                LaunchedEffect(redeemFromIntent) {
+                    if (redeemFromIntent.isNotBlank()) {
+                        repo.redeemCodeOnServer(redeemFromIntent) { ok, _ ->
+                            if (ok) pendingRedeemCodeFromIntent.value = ""
+                        }
+                    }
+                }
 
                 val browserSite = activeBrowserSite
                 DisposableEffect(browserSite) {
@@ -97,16 +107,14 @@ class MainActivity : ComponentActivity() {
                         LicenseGateScreen(
                             state = state,
                             repo = repo,
-                            onUnlocked = { /* enterLicenseKey zaten akışı günceller; yeniden çizim otomatik */ },
-                            onOpenAdminPanel = {
-                                val rawUrl = state.serverUrl.ifBlank { "wss://gokcekag-evlatguvende.hf.space" }
-                                val httpUrl = if (rawUrl.startsWith("ws")) {
-                                    rawUrl.replaceFirst("ws", "http")
-                                } else rawUrl
-                                val adminUri = Uri.parse("$httpUrl/admin/license")
-                                val intent = Intent(Intent.ACTION_VIEW, adminUri)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                startActivity(intent)
+                            onUnlocked = { pendingRedeemCodeFromIntent.value = "" },
+                            initialPrefillCode = redeemFromIntent,
+                            onOpenCheckoutWeb = {
+                                val httpUrl = com.yazili.cocuktakip.util.OtaUpdateManager.wsToHttpBase(
+                                    state.serverUrl.ifBlank { com.yazili.cocuktakip.util.QrHelper.DEFAULT_WS_URL }
+                                )
+                                val checkoutUri = Uri.parse("$httpUrl/checkout?familyCode=${Uri.encode(state.familyCode)}")
+                                startActivity(Intent(Intent.ACTION_VIEW, checkoutUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         )
                     } else {
@@ -175,6 +183,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractOtaIntent(intent: Intent?) {
+        val data = intent?.data
+        if (data != null && (data.host.equals("redeem", true) || data.path?.contains("redeem", true) == true)) {
+            val code = data.getQueryParameter("code")?.trim().orEmpty()
+            if (code.isNotBlank()) pendingRedeemCodeFromIntent.value = code
+        }
         val url = intent?.getStringExtra("ota_apk_url")
         val verName = intent?.getStringExtra("ota_version_name")
         if (!url.isNullOrBlank() && !verName.isNullOrBlank()) {

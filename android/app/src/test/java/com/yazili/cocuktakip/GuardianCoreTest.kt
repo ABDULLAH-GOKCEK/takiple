@@ -645,6 +645,14 @@ class GuardianCoreTest {
         assertEquals(30, LicenseGenerator.PLAN_DURATION_DAYS["PRO_MONTHLY"])
         assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["PRO_YEARLY"])
         assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["SCHOOL"])
+        assertEquals(30, LicenseGenerator.PLAN_DURATION_DAYS["GIFT_1M"])
+        assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["GIFT_1Y"])
+        assertEquals(3650, LicenseGenerator.PLAN_DURATION_DAYS["VIP_FAMILY"])
+        val vipKey = LicenseGenerator.generateLicenseKey("VIP_FAMILY", LicenseGenerator.turkeyTodayKey())
+        val vipRes = LicenseGenerator.verifyLicenseKey(vipKey)
+        assertTrue(vipRes.reason, vipRes.valid)
+        assertEquals("VIP_FAMILY", vipRes.plan)
+        assertEquals(3650, vipRes.durationDays)
     }
 
     @Test

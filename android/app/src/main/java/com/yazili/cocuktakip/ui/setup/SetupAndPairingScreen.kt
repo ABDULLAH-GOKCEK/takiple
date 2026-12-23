@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,49 +56,62 @@ fun SetupAndPairingScreen(
         preferredChildId: String
     ) -> Unit
 ) {
-    var currentStep by remember { mutableIntStateOf(0) }
+    var currentStep by rememberSaveable { mutableIntStateOf(0) }
 
-    var selectedRole by remember { mutableStateOf(DeviceRole.PARENT) }
-    var isSecondParentJoin by remember { mutableStateOf(false) }
-    var childName by remember { mutableStateOf("") }
-    var scannedChildId by remember { mutableStateOf("") }
-    var scannedChildNameHint by remember { mutableStateOf("") }
-    var deviceName by remember { mutableStateOf(Build.MODEL ?: "Tablet / Telefon") }
+    var selectedRoleName by rememberSaveable { mutableStateOf(DeviceRole.PARENT.name) }
+    val selectedRole = runCatching { DeviceRole.valueOf(selectedRoleName) }.getOrDefault(DeviceRole.PARENT)
+    var isSecondParentJoin by rememberSaveable { mutableStateOf(false) }
+    var childName by rememberSaveable { mutableStateOf("") }
+    var scannedChildId by rememberSaveable { mutableStateOf("") }
+    var scannedChildNameHint by rememberSaveable { mutableStateOf("") }
+    var deviceName by rememberSaveable { mutableStateOf(Build.MODEL ?: "Tablet / Telefon") }
     // Madde 2: Unvan varsayılanı kaldırıldı — kullanıcı Anne/Baba/Vasi seçiminden birini
     // işaretlemeden "Veli Panelini Aç" butonu aktif olmaz (canSubmit parentTitle kontrolü).
-    var parentTitle by remember { mutableStateOf("") }
-    var parentContact by remember { mutableStateOf("") }
-    var gradeLevel by remember { mutableStateOf(5) }
-    var ageGroup by remember { mutableStateOf(AgeGroup.MIDDLE_11_14) }
-    var securityLevel by remember { mutableStateOf(SecurityLevel.BALANCED) }
-    var familyCode by remember { mutableStateOf(state.familyCode) }
-    var parentPin by remember { mutableStateOf("") }
-    var serverUrl by remember { mutableStateOf(QrHelper.normalizeWsUrl(state.serverUrl)) }
-    var showServerField by remember { mutableStateOf(false) }
-    var qrStatus by remember { mutableStateOf<String?>(null) }
+    var parentTitle by rememberSaveable { mutableStateOf("") }
+    var parentContact by rememberSaveable { mutableStateOf("") }
+    var gradeLevel by rememberSaveable { mutableIntStateOf(5) }
+    var ageGroupName by rememberSaveable { mutableStateOf(AgeGroup.MIDDLE_11_14.name) }
+    val ageGroup = runCatching { AgeGroup.valueOf(ageGroupName) }.getOrDefault(AgeGroup.MIDDLE_11_14)
+    var securityLevelName by rememberSaveable { mutableStateOf(SecurityLevel.BALANCED.name) }
+    val securityLevel = runCatching { SecurityLevel.valueOf(securityLevelName) }.getOrDefault(SecurityLevel.BALANCED)
+    var qrLockedFamilyCode by rememberSaveable { mutableStateOf("") }
+    var familyCode by rememberSaveable { mutableStateOf(state.familyCode) }
+    var parentPin by rememberSaveable { mutableStateOf("") }
+    var serverUrl by rememberSaveable { mutableStateOf(QrHelper.normalizeWsUrl(state.serverUrl)) }
+    var showServerField by rememberSaveable { mutableStateOf(false) }
+    var qrStatus by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.familyCode, qrLockedFamilyCode) {
+        if (qrLockedFamilyCode.isNotBlank()) {
+            familyCode = qrLockedFamilyCode
+        } else if (familyCode.isBlank() && state.familyCode.isNotBlank()) {
+            familyCode = state.familyCode
+        }
+    }
 
     val qrScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val contents = result.contents
         if (!contents.isNullOrBlank()) {
             val parsed = QrHelper.parseScannedText(contents)
             if (parsed != null) {
+                qrLockedFamilyCode = parsed.familyCode
                 familyCode = parsed.familyCode
                 if (parsed.role == "PARENT") {
-                    selectedRole = DeviceRole.PARENT
+                    selectedRoleName = DeviceRole.PARENT.name
                     isSecondParentJoin = true
                 } else if (parsed.role == "CHILD" || !isSecondParentJoin) {
-                    selectedRole = DeviceRole.CHILD
+                    selectedRoleName = DeviceRole.CHILD.name
                     isSecondParentJoin = false
                 }
                 scannedChildId = parsed.childId
                 scannedChildNameHint = parsed.childName
-                if (parsed.childName.isNotBlank() && childName.isBlank() && selectedRole == DeviceRole.CHILD) {
+                if (parsed.childName.isNotBlank() && childName.isBlank() && selectedRoleName == DeviceRole.CHILD.name) {
                     childName = parsed.childName
                 }
                 if (parsed.serverWsUrl.isNotBlank()) {
                     serverUrl = QrHelper.normalizeWsUrl(parsed.serverWsUrl)
                 }
-                qrStatus = "Karekod okundu! Aile Kodu: ${parsed.familyCode}"
+                qrStatus = "🔒 Veli karekodu okundu! Aile Kodu kilitlendi: ${parsed.familyCode}"
                 currentStep = 1
             } else {
                 qrStatus = "Karekod geçersiz formatta."
@@ -105,7 +119,8 @@ fun SetupAndPairingScreen(
         }
     }
 
-    val canSubmit = familyCode.trim().length >= 4 &&
+    val effectiveFamilyCode = qrLockedFamilyCode.ifBlank { familyCode }.trim()
+    val canSubmit = effectiveFamilyCode.length >= 4 &&
         parentPin.trim().length >= 4 &&
         (selectedRole == DeviceRole.CHILD || parentTitle.isNotBlank()) &&
         (selectedRole == DeviceRole.CHILD || (parentContact.trim().contains("@") || parentContact.filter { it.isDigit() }.length >= 10)) &&
@@ -177,7 +192,7 @@ fun SetupAndPairingScreen(
                                 icon = Icons.Default.SupervisorAccount,
                                 selected = selectedRole == DeviceRole.PARENT && !isSecondParentJoin,
                                 onClick = {
-                                    selectedRole = DeviceRole.PARENT
+                                    selectedRoleName = DeviceRole.PARENT.name
                                     isSecondParentJoin = false
                                 }
                             )
@@ -188,7 +203,7 @@ fun SetupAndPairingScreen(
                                 icon = Icons.Default.GroupAdd,
                                 selected = selectedRole == DeviceRole.PARENT && isSecondParentJoin,
                                 onClick = {
-                                    selectedRole = DeviceRole.PARENT
+                                    selectedRoleName = DeviceRole.PARENT.name
                                     isSecondParentJoin = true
                                 }
                             )
@@ -199,7 +214,7 @@ fun SetupAndPairingScreen(
                                 icon = Icons.Default.ChildCare,
                                 selected = selectedRole == DeviceRole.CHILD,
                                 onClick = {
-                                    selectedRole = DeviceRole.CHILD
+                                    selectedRoleName = DeviceRole.CHILD.name
                                     isSecondParentJoin = false
                                 }
                             )
@@ -314,7 +329,7 @@ fun SetupAndPairingScreen(
                                                     selected = gradeLevel == g,
                                                     onClick = {
                                                         gradeLevel = g
-                                                        ageGroup = AgeGroup.PRIMARY_7_10
+                                                        ageGroupName = AgeGroup.PRIMARY_7_10.name
                                                     },
                                                     label = { Text("$g", fontSize = 11.sp) },
                                                     modifier = Modifier.weight(1f)
@@ -327,7 +342,7 @@ fun SetupAndPairingScreen(
                                                     selected = gradeLevel == g,
                                                     onClick = {
                                                         gradeLevel = g
-                                                        ageGroup = if (g <= 8) AgeGroup.MIDDLE_11_14 else AgeGroup.TEEN_15_17
+                                                        ageGroupName = if (g <= 8) AgeGroup.MIDDLE_11_14.name else AgeGroup.TEEN_15_17.name
                                                     },
                                                     label = { Text("$g", fontSize = 11.sp) },
                                                     modifier = Modifier.weight(1f)
@@ -338,7 +353,7 @@ fun SetupAndPairingScreen(
                                             SecurityLevel.entries.forEach { lvl ->
                                                 FilterChip(
                                                     selected = securityLevel == lvl,
-                                                    onClick = { securityLevel = lvl },
+                                                    onClick = { securityLevelName = lvl.name },
                                                     label = { Text(lvl.label, fontSize = 11.sp) },
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -348,9 +363,26 @@ fun SetupAndPairingScreen(
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
-                                            value = familyCode,
-                                            onValueChange = { familyCode = it.take(36) },
-                                            label = { Text("Aile UUID / Kodu") },
+                                            value = effectiveFamilyCode,
+                                            onValueChange = {
+                                                if (qrLockedFamilyCode.isBlank()) {
+                                                    familyCode = it.take(36)
+                                                }
+                                            },
+                                            readOnly = qrLockedFamilyCode.isNotBlank(),
+                                            label = {
+                                                Text(
+                                                    if (qrLockedFamilyCode.isNotBlank()) "Karekod Aile Kodu (Kilitli)" else "Aile UUID / Kodu",
+                                                    fontSize = 11.sp
+                                                )
+                                            },
+                                            trailingIcon = if (qrLockedFamilyCode.isNotBlank()) {
+                                                {
+                                                    TextButton(onClick = { qrLockedFamilyCode = "" }) {
+                                                        Text("Düzenle", fontSize = 10.sp)
+                                                    }
+                                                }
+                                            } else null,
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -406,7 +438,7 @@ fun SetupAndPairingScreen(
                                         childName,
                                         ageGroup,
                                         securityLevel,
-                                        familyCode,
+                                        effectiveFamilyCode,
                                         parentPin,
                                         serverUrl,
                                         if (selectedRole == DeviceRole.PARENT) {

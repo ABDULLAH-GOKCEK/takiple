@@ -464,6 +464,15 @@ private fun ChildHomeTab(
             onAyahCompleted = { repo.rewardDailyAyahCompleted() }
         )
 
+        // 2.5 Günlük & Haftalık Planım (İlk Açılışta Görünür)
+        com.yazili.cocuktakip.ui.components.DailyAndWeeklyPlanOverviewCard(
+            dailyRoutine = state.dailyRoutine,
+            weeklySchedules = state.weeklySchedules,
+            schoolTimetable = state.schoolTimetable,
+            title = "📅 Günlük & Haftalık Planım",
+            onEditClick = onGoToDevelopment
+        )
+
         // 3. Yumuşak Hızlı Aksiyonlar (Tek bakışta ferah 2'li satır + Kompakt SOS)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(

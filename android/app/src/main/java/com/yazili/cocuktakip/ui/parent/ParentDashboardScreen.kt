@@ -211,6 +211,7 @@ fun ParentDashboardScreen(
                         onCloseChildDetail = { detailChildId = null },
                         onAddChild = { showCreateChildDialog = true },
                         onOpenAppsTab = { activePage = 2 },
+                        onOpenPlanTab = { activePage = 1 },
                         onShowChildQr = { showQrDialogRole = "CHILD" },
                         onShowParentQr = { showQrDialogRole = "PARENT" },
                         onEditChildAvatar = { childForAvatarEdit = it }
@@ -1190,6 +1191,7 @@ private fun ParentHomePage(
     onCloseChildDetail: () -> Unit,
     onAddChild: () -> Unit,
     onOpenAppsTab: () -> Unit,
+    onOpenPlanTab: () -> Unit,
     onShowChildQr: () -> Unit,
     onShowParentQr: () -> Unit,
     onEditChildAvatar: (ChildProfile) -> Unit
@@ -1203,7 +1205,7 @@ private fun ParentHomePage(
     var showGradePickerDialog by remember { mutableStateOf(false) }
     var showQuickChildSettings by remember { mutableStateOf(false) }
 
-    // İlk Açılış (Kids360 Ana Ekranı): Yalnızca ferah Çocuk Profil Kartları
+    // İlk Açılış (Kids360 Ana Ekranı): Yalnızca ferah Çocuk Profil Kartları + Günlük/Haftalık Plan
     if (state.children.isNotEmpty() && detailChildId == null) {
         Kids360ParentHomeOverview(
             state = state,
@@ -1211,7 +1213,8 @@ private fun ParentHomePage(
             onOpenChildDetail = onOpenChildDetail,
             onEditChildAvatar = onEditChildAvatar,
             onAddChild = onAddChild,
-            onShowChildQr = onShowChildQr
+            onShowChildQr = onShowChildQr,
+            onOpenPlanTab = onOpenPlanTab
         )
         return
     }
@@ -1327,6 +1330,29 @@ private fun ParentHomePage(
                             Text("AİLE KODU", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TealSecondary)
                             Text(state.familyCode, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = NavyPrimary)
                         }
+                    }
+
+                    if (state.connectedParents.isNotEmpty()) {
+                        Surface(
+                            color = Color(0xFFF8FAFC),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Bağlı Aile Velileri (${state.connectedParents.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyPrimary)
+                                state.connectedParents.forEach { p ->
+                                    Text("${if (p.online) "🟢" else "⚪"} ${p.parentTitle} • ${p.deviceName}", fontSize = 11.sp, color = MutedText)
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { repo.requestServerSync() },
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                    ) {
+                        Text("🔄 Sunucudan Senkronize Et", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1931,6 +1957,13 @@ private fun ParentAlertsAndSettingsPage(
                                 Text("Aile Kodu: ${state.familyCode} • Veli PIN: ${state.parentPin}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Text("Çevrimdışı Kurtarma Kodu: ${computeEmergencyRecoveryCode(state.familyCode)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AmberGold)
                                 Text("Aktif Veli Cihazları: ${state.connectedParents.size.coerceAtLeast(1)}", fontSize = 12.sp, color = TealSecondary)
+                                state.connectedParents.forEach { p ->
+                                    Text(
+                                        "  ${if (p.online) "🟢" else "⚪"} ${p.parentTitle} • ${p.deviceName}",
+                                        fontSize = 11.sp,
+                                        color = NavyPrimary
+                                    )
+                                }
                                 Text("Sunucu: ${state.serverUrl}", fontSize = 11.sp, color = MutedText)
                                 LicenseStatusBanner(
                                     repo = repo,
