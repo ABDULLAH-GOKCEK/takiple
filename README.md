@@ -1,3 +1,14 @@
+---
+title: Evlatguvende
+emoji: 🛡️
+colorFrom: blue
+colorTo: green
+sdk: gradio
+app_file: app.py
+app_port: 7860
+pinned: false
+---
+
 # EvlatGüvende (v1.0.0 — Final Production Release) — Akıllı Ebeveyn Koruma ve Eğitim Rehberi
 
 **EvlatGüvende** (`versionCode: 19`, `versionName: "1.0.0"`), Android cihazlar için geliştirilmiş çift modlu (tek APK içerisinde **Veli Modu** ve **Çocuk Modu**) bir aile güvenliği, ekran dengesi, akıllı eğitim yönlendirmesi ve iletişim uygulamasıdır. *(Paket adı `com.yazili.cocuktakip` ve OTA yolu `/download/kalkanrehber.apk` korunmuştur.)*

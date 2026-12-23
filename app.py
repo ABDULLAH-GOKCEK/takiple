@@ -1,97 +1,160 @@
-# -*- coding: utf-8 -*-
-"""
-EvlatGüvende — Hugging Face Spaces Python başlatıcı köprüsü.
-
-Bu dosya HF Spaces (sdk: gradio, app_port: 7860) ortamında Node.js tabanlı
-EvlatGüvende Relay Sunucusunu (server/server.js) PORT=7860 ile çalıştırır.
-
-Çalışma mantığı:
-  1. Konteynerde `node` executables'ı arar; yoksa net hata yazdırır.
-  2. `PORT=7860` ortam değişkeniyle `node server/server.js` başlatır.
-  3. Node süreci herhangi bir nedenle kapanırsa otomatik yeniden başlatır.
-"""
-
+import spaces
+import asyncio
 import os
-import sys
-import time
 import shutil
+import socket
 import subprocess
+import threading
+import time
 from pathlib import Path
 
-# Kök dizin (bu dosyanın bulunduğu yer)
+import gradio as gr
+import httpx
+import uvicorn
+import websockets
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+
 ROOT = Path(__file__).resolve().parent
-SERVER_ENTRY = ROOT / "server" / "server.js"
-PORT = os.environ.get("PORT", "7860")
-RESTART_DELAY_SEC = 3
+NODE_HOST = "127.0.0.1"
+NODE_PORT = 8765
+PUBLIC_PORT = int(os.environ.get("PORT", "7860"))
+GRADIO_PORT = 7861
 
 
-def node_available() -> bool:
-    """Konteynerde node executable'ı var mı?"""
-    return shutil.which("node") is not None
+@spaces.GPU
+def zero_gpu_probe(status_note: str = "EvlatGuvende") -> str:
+    """ZeroGPU baslangic denetimi icin modul seviyesinde @spaces.GPU isleyicisi."""
+    return f"Aktif: {status_note}"
 
 
-def ensure_node() -> bool:
-    """
-    Node'ı kontrol eder. Yoksa derleme ortamında kurulum denemesi yapar
-    (HF Spaces'de genellikle zaten yoktur -> False döner, ana akış hata basar).
-    """
-    if node_available():
-        return True
-    print("[HF-BRIDGE] HATA: 'node' executable'ı konteynerde bulunamadı.", file=sys.stderr)
-    print(
-        "[HF-BRIDGE] Hugging Face Spaces sdk: gradio imajında Node.js varsayılan olarak "
-        "kurulu değildir. Lütfen Space SDK'sını 'docker' yapın veya Dockerfile içine "
-        "Node.js kurulumu ekleyin.",
-        file=sys.stderr,
-    )
-    return False
+with gr.Blocks(title="EvlatGüvende Sunucu") as demo:
+    gr.Markdown("# EvlatGüvende WebSocket & OTA Sunucusu")
+    inp = gr.Textbox(value="EvlatGuvende", label="Durum")
+    out = gr.Textbox(label="Sonuç")
+    btn = gr.Button("Kontrol Et")
+    btn.click(fn=zero_gpu_probe, inputs=inp, outputs=out)
 
 
-def run_node_server() -> int:
-    """
-    PORT=7860 ile `node server/server.js` sürecini başlatır ve çıkış kodunu döndürür.
-    Çevre değişkenlerinden PORT miras alınır (varsayılan 7860).
-    """
+def resolve_server_entry() -> Path:
+    candidates = [
+        ROOT / "server" / "server.js",
+        ROOT / "server_deploy" / "server.js",
+        ROOT / "server.js",
+    ]
+    for p in candidates:
+        if p.exists():
+            return p
+    return candidates[0]
+
+
+def start_node_server() -> None:
     env = os.environ.copy()
-    env["PORT"] = PORT
-    # HF Spaces'te 0.0.0.0 bind yapmak dışarıdan erişimi sağlar.
-    env["HOST"] = env.get("HOST", "0.0.0.0")
-
-    print(f"[HF-BRIDGE] Node sunucu başlatılıyor: node server/server.js (PORT={PORT})")
-    proc = subprocess.Popen(
-        ["node", str(SERVER_ENTRY)],
-        cwd=str(ROOT),
-        env=env,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-    )
-    return proc.wait()
-
-
-def main() -> int:
-    if not SERVER_ENTRY.exists():
-        print(f"[HF-BRIDGE] HATA: Sunucu girişi bulunamadı: {SERVER_ENTRY}", file=sys.stderr)
-        return 2
-
-    if not ensure_node():
-        return 1
-
-    print(f"[HF-BRIDGE] Başlatıldı. Node süreci kapanırsa {RESTART_DELAY_SEC} sn içinde yeniden başlatılacak.")
+    env["PORT"] = str(NODE_PORT)
+    env["HOST"] = NODE_HOST
     while True:
-        exit_code = run_node_server()
-        print(
-            f"[HF-BRIDGE] Node süreci çıktı (kod={exit_code}). "
-            f"{RESTART_DELAY_SEC} sn içinde yeniden başlatılacak...",
-            file=sys.stderr,
-        )
-        time.sleep(RESTART_DELAY_SEC)
+        server_path = resolve_server_entry()
+        if not shutil.which("node"):
+            print("[HF-BRIDGE] HATA: 'node' executable bulunamadi.", flush=True)
+            time.sleep(5)
+            continue
+        if not server_path.exists():
+            print(f"[HF-BRIDGE] HATA: Sunucu dosyasi bulunamadi: {server_path}", flush=True)
+            time.sleep(5)
+            continue
+        print(f"[HF-BRIDGE] Starting Node server from {server_path} on {NODE_HOST}:{NODE_PORT}", flush=True)
+        proc = subprocess.run(["node", str(server_path)], cwd=str(server_path.parent), env=env)
+        print(f"[HF-BRIDGE] Node exited with code {proc.returncode}, restarting in 2s...", flush=True)
+        time.sleep(2)
 
-    return 0  # Buraya asla ulaşılmaz
+
+def wait_for_node(timeout_s: float = 10.0) -> None:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            with socket.create_connection((NODE_HOST, NODE_PORT), timeout=0.5):
+                return
+        except OSError:
+            time.sleep(0.2)
+
+
+proxy_app = FastAPI()
+http_client = httpx.AsyncClient(base_url=f"http://{NODE_HOST}:{NODE_PORT}", timeout=60.0)
+
+
+@proxy_app.websocket("/{ws_path:path}")
+@proxy_app.websocket("/")
+async def websocket_proxy(websocket: WebSocket, ws_path: str = "") -> None:
+    await websocket.accept()
+    query = websocket.url.query
+    target_path = f"/{ws_path}" if ws_path else "/"
+    target_url = f"ws://{NODE_HOST}:{NODE_PORT}{target_path}" + (f"?{query}" if query else "")
+    try:
+        async with websockets.connect(target_url, max_size=None, ping_interval=None) as backend_ws:
+            async def client_to_backend() -> None:
+                while True:
+                    msg = await websocket.receive()
+                    mtype = msg.get("type")
+                    if mtype == "websocket.disconnect":
+                        break
+                    if msg.get("text") is not None:
+                        await backend_ws.send(msg["text"])
+                    elif msg.get("bytes") is not None:
+                        await backend_ws.send(msg["bytes"])
+
+            async def backend_to_client() -> None:
+                async for data in backend_ws:
+                    if isinstance(data, (bytes, bytearray)):
+                        await websocket.send_bytes(bytes(data))
+                    else:
+                        await websocket.send_text(str(data))
+
+            t1 = asyncio.create_task(client_to_backend())
+            t2 = asyncio.create_task(backend_to_client())
+            _, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        print(f"[HF-BRIDGE] WS proxy error: {exc}", flush=True)
+    finally:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
+
+@proxy_app.api_route("/", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+@proxy_app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+async def http_proxy(request: Request, full_path: str = "") -> Response:
+    target = f"/{full_path}"
+    if request.url.query:
+        target = f"{target}?{request.url.query}"
+    headers = {
+        k: v
+        for k, v in request.headers.items()
+        if k.lower() not in {"host", "content-length", "connection"}
+    }
+    body = await request.body()
+    try:
+        upstream = await http_client.request(
+            method=request.method,
+            url=target,
+            headers=headers,
+            content=body,
+        )
+        resp_headers = {
+            k: v
+            for k, v in upstream.headers.items()
+            if k.lower() not in {"content-encoding", "transfer-encoding", "content-length", "connection"}
+        }
+        return Response(content=upstream.content, status_code=upstream.status_code, headers=resp_headers)
+    except Exception as exc:
+        return Response(content=f"Upstream unavailable: {exc}", status_code=503)
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        print("[HF-BRIDGE] Kullanıcı tarafından durduruldu.")
-        sys.exit(0)
+    threading.Thread(target=start_node_server, daemon=True).start()
+    wait_for_node(10.0)
+    demo.launch(server_name="127.0.0.1", server_port=GRADIO_PORT, prevent_thread_lock=True, quiet=True)
+    uvicorn.run(proxy_app, host="0.0.0.0", port=PUBLIC_PORT, ws="websockets")

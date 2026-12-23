@@ -1,3 +1,4 @@
-# Hugging Face Spaces (sdk: gradio) ortamı zaten gradio içerir.
-# Bu Space yalnızca Node.js relay sunucusunu (server/server.js) PORT=7860'de
-# Python subprocess köprüsü (app.py) ile çalıştırır; ek Python paketi gerekmez.
+fastapi
+uvicorn[standard]
+httpx
+websockets

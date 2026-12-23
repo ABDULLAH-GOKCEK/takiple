@@ -1,0 +1,748 @@
+/**
+ * KalkanRehber Relay Server v4 automated end-to-end verification test.
+ */
+
+const assert = require("assert");
+const http = require("http");
+const net = require("net");
+const os = require("os");
+const path = require("path");
+const fs = require("fs");
+const crypto = require("crypto");
+const tempStoreFile = path.join(os.tmpdir(), `evlat_test_store_${Date.now()}.json`);
+process.env.LICENSE_STORE_FILE = tempStoreFile;
+const { createServer } = require("./server");
+
+function encodeClientFrame(opcode, payloadBuf) {
+  const payload = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(payloadBuf, "utf8");
+  const mask = crypto.randomBytes(4);
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | len;
+  } else {
+    header = Buffer.alloc(4);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(len, 2);
+  }
+  const masked = Buffer.alloc(len);
+  for (let i = 0; i < len; i++) {
+    masked[i] = payload[i] ^ mask[i % 4];
+  }
+  return Buffer.concat([header, mask, masked]);
+}
+
+function connectTestWs(port) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ port, host: "127.0.0.1" }, () => {
+      const key = crypto.randomBytes(16).toString("base64");
+      socket.write(
+        [
+          "GET / HTTP/1.1",
+          `Host: 127.0.0.1:${port}`,
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Key: ${key}`,
+          "Sec-WebSocket-Version: 13",
+          "",
+          "",
+        ].join("\r\n")
+      );
+    });
+
+    let upgraded = false;
+    let buf = Buffer.alloc(0);
+    const messages = [];
+    const waiters = [];
+
+    function pushMsg(msg) {
+      if (waiters.length > 0) {
+        waiters.shift()(msg);
+      } else {
+        messages.push(msg);
+      }
+    }
+
+    socket.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!upgraded) {
+        const idx = buf.indexOf("\r\n\r\n");
+        if (idx === -1) return;
+        const head = buf.subarray(0, idx).toString("utf8");
+        assert(head.includes("101 Switching Protocols"));
+        upgraded = true;
+        buf = buf.subarray(idx + 4);
+        resolve({
+          sendJson(obj) {
+            socket.write(encodeClientFrame(0x1, JSON.stringify(obj)));
+          },
+          sendBinary(b) {
+            socket.write(encodeClientFrame(0x2, b));
+          },
+          nextMessage(timeoutMs = 2000) {
+            if (messages.length > 0) return Promise.resolve(messages.shift());
+            return new Promise((res, rej) => {
+              const waiter = (m) => {
+                clearTimeout(t);
+                res(m);
+              };
+              const t = setTimeout(() => {
+                // Zaman aşımında kuyruktaki bayat waiter'ı kaldır (sonraki meşru mesajı kaptırmasın)
+                const idx = waiters.indexOf(waiter);
+                if (idx >= 0) waiters.splice(idx, 1);
+                rej(new Error("Timeout waiting for WS message"));
+              }, timeoutMs);
+              waiters.push(waiter);
+            });
+          },
+          close() {
+            socket.destroy();
+          },
+        });
+      }
+
+      while (buf.length >= 2) {
+        const op = buf[0] & 0x0f;
+        let len = buf[1] & 0x7f;
+        let cur = 2;
+        if (len === 126) {
+          if (buf.length < 4) break;
+          len = buf.readUInt16BE(2);
+          cur = 4;
+        }
+        if (buf.length < cur + len) break;
+        const payload = buf.subarray(cur, cur + len);
+        buf = buf.subarray(cur + len);
+        if (op === 0x1) {
+          pushMsg({ kind: "text", data: JSON.parse(payload.toString("utf8")) });
+        } else if (op === 0x2) {
+          pushMsg({ kind: "binary", data: Buffer.from(payload) });
+        }
+      }
+    });
+
+    socket.on("error", reject);
+  });
+}
+
+function httpGetText(url) {
+  return new Promise((resolve, reject) => {
+    http.get(url, (res) => {
+      let body = "";
+      res.on("data", (d) => (body += d));
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    }).on("error", reject);
+  });
+}
+
+function httpPostJson(url, payload) {
+  return new Promise((resolve, reject) => {
+    const data = Buffer.from(JSON.stringify(payload), "utf8");
+    const u = new URL(url);
+    const req = http.request(
+      {
+        hostname: u.hostname,
+        port: u.port,
+        path: u.pathname + u.search,
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Content-Length": data.length },
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => resolve({ status: res.statusCode, body }));
+      }
+    );
+    req.on("error", reject);
+    req.write(data);
+    req.end();
+  });
+}
+
+async function waitForType(client, predicate, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error("Expected message not received (timeout)");
+    const m = await client.nextMessage(remaining);
+    if (predicate(m)) return m;
+  }
+}
+
+async function run() {
+  const server = createServer();
+  await new Promise((res) => server.listen(0, "127.0.0.1", res));
+  const port = server.address().port;
+
+  try {
+    const familyUuid = "FAM-9B1DEB4D-3B7D-4BAD-9BDD";
+
+    const health = await httpGetText(`http://127.0.0.1:${port}/health`);
+    const healthJson = JSON.parse(health.body);
+    assert.strictEqual(healthJson.status, "ok");
+    assert(healthJson.versionCode >= 29);
+    assert.strictEqual(healthJson.apkAvailable, true);
+
+    const verResp = await httpGetText(`http://127.0.0.1:${port}/version`);
+    assert.strictEqual(verResp.status, 200);
+    const verJson = JSON.parse(verResp.body);
+    assert(verJson.versionCode >= 29);
+    assert.strictEqual(verJson.apkAvailable, true);
+    assert(String(verJson.downloadUrl).startsWith("https://github.com/"));
+
+    const installPage = await httpGetText(`http://127.0.0.1:${port}/install?code=${familyUuid}&childName=Elif`);
+    assert.strictEqual(installPage.status, 200);
+    assert(installPage.body.includes(familyUuid));
+
+    // Aynı çocuk için 2 ayrı cihaz (dev-phone, dev-tablet)
+    const childPhone = await connectTestWs(port);
+    childPhone.sendJson({
+      type: "REGISTER",
+      role: "CHILD",
+      familyCode: familyUuid,
+      childId: "c-elif",
+      deviceId: "dev-phone",
+      deviceName: "Elif Telefon",
+    });
+    await waitForType(childPhone, (m) => m.data && m.data.type === "REGISTERED");
+
+    const childTablet = await connectTestWs(port);
+    childTablet.sendJson({
+      type: "REGISTER",
+      role: "CHILD",
+      familyCode: familyUuid,
+      childId: "c-elif",
+      deviceId: "dev-tablet",
+      deviceName: "Elif Tablet",
+    });
+    await waitForType(childTablet, (m) => m.data && m.data.type === "REGISTERED");
+
+    // 2 eş zamanlı veli (Anne + Baba)
+    const parent1 = await connectTestWs(port);
+    parent1.sendJson({
+      type: "REGISTER",
+      role: "PARENT",
+      familyCode: familyUuid,
+      deviceId: "parent-a",
+      deviceName: "Anne Tel",
+      parentTitle: "Anne",
+      contactIdentity: "anne@ornek.com",
+    });
+    const pr1 = await waitForType(parent1, (m) => m.data && m.data.type === "REGISTERED");
+    assert.strictEqual(pr1.data.peerOnline, true);
+
+    const parent2 = await connectTestWs(port);
+    parent2.sendJson({
+      type: "REGISTER",
+      role: "PARENT",
+      familyCode: familyUuid,
+      deviceId: "parent-b",
+      deviceName: "Baba Tel",
+      parentTitle: "Baba",
+      contactIdentity: "+905551112233",
+    });
+    const pr2 = await waitForType(parent2, (m) => m.data && m.data.type === "REGISTERED");
+    assert.strictEqual(pr2.data.parentCount, 2);
+
+    // 2. cihaza (dev-tablet) özel deviceId ile bağımsız komut
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "START_COUNTDOWN",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      minutes: 10,
+    });
+    const tabletCountdown = await waitForType(childTablet, (m) => m.data && m.data.command === "START_COUNTDOWN");
+    assert.strictEqual(tabletCountdown.data.minutes, 10);
+
+    // Ebeveynler arası sohbet & konum senkronu
+    parent1.sendJson({
+      type: "PARENT_CHAT",
+      text: "Elif ödevini bitirdi, 15 dk ekledim.",
+    });
+    const p2Chat = await waitForType(parent2, (m) => m.data && m.data.type === "PARENT_CHAT");
+    assert.strictEqual(p2Chat.data.senderTitle, "Anne");
+
+    parent2.sendJson({
+      type: "PARENT_LOCATION",
+      lat: 41.02,
+      lon: 29.01,
+      addressLabel: "Kadıköy",
+    });
+    const p1Loc = await waitForType(parent1, (m) => m.data && m.data.type === "PARENT_LOCATION");
+    assert.strictEqual(p1Loc.data.addressLabel, "Kadıköy");
+
+    // Korumayı uzaktan pasif/aktif yapma komutu dev-phone'a özel
+    parent2.sendJson({
+      type: "COMMAND",
+      command: "SET_PROTECTION_ACTIVE",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-phone",
+      active: false,
+    });
+    const p1Off = await waitForType(childPhone, (m) => m.data && m.data.command === "SET_PROTECTION_ACTIVE");
+    assert.strictEqual(p1Off.data.active, false);
+
+    // Sesli binary yönlendirme (sadece dev-tablet)
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "VOICE_CALL_START",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+    });
+    await waitForType(childTablet, (m) => m.data && m.data.command === "VOICE_CALL_START");
+    const pcm = Buffer.from([10, 20, 30, 40]);
+    parent1.sendBinary(pcm);
+    const tabVoice = await waitForType(childTablet, (m) => m.kind === "binary");
+    assert(tabVoice.data.equals(pcm));
+
+    // Kalıcı cihaz ID'ye geçişte (APK güncellemesi sonrası) eski offline cihaz kaydının üzerine yazılır (mükerrer oluşmaz)
+    childPhone.close();
+    await new Promise((r) => setTimeout(r, 80));
+    const childPhoneUpgraded = await connectTestWs(port);
+    childPhoneUpgraded.sendJson({
+      type: "REGISTER",
+      role: "CHILD",
+      familyCode: familyUuid,
+      childId: "c-elif",
+      deviceId: "dev-android-fixed-01",
+      deviceName: "Elif Telefon",
+    });
+    await waitForType(childPhoneUpgraded, (m) => m.data && m.data.type === "REGISTERED");
+    const devListMsg = await waitForType(
+      parent1,
+      (m) => m.data && m.data.type === "DEVICE_LIST" && m.data.devices.some((d) => d.deviceId === "dev-android-fixed-01")
+    );
+    const phoneEntries = devListMsg.data.devices.filter((d) => d.deviceName === "Elif Telefon");
+    assert.strictEqual(phoneEntries.length, 1);
+    assert.strictEqual(phoneEntries[0].deviceId, "dev-android-fixed-01");
+
+    // Veli müdahalesiyle kalıcı serbest mod (SET_MANUAL_UNLOCK) senkronu
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "SET_MANUAL_UNLOCK",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-android-fixed-01",
+      unlocked: true,
+    });
+    const manualOnChild = await waitForType(childPhoneUpgraded, (m) => m.data && m.data.command === "SET_MANUAL_UNLOCK");
+    assert.strictEqual(manualOnChild.data.unlocked, true);
+
+    // v3.2.0 Madde 10: Tek kumanda senkronu — parent1 komutu parent2'ye seq ile yansır
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "ADJUST_MINUTES",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      deltaMinutes: 15,
+    });
+    const p2Sync = await waitForType(parent2, (m) => m.data && m.data.command === "ADJUST_MINUTES");
+    assert.strictEqual(p2Sync.data.senderParentId, "parent-a");
+    assert(typeof p2Sync.data.seq === "number" && p2Sync.data.seq > 0);
+
+    // v3.2.0 Madde 15: PING/PONG heartbeat
+    parent2.sendJson({ type: "PING" });
+    const pong = await waitForType(parent2, (m) => m.data && m.data.type === "PONG");
+    assert(typeof pong.data.ts === "number");
+
+    // v3.2.0 Madde 14: Veliler arası ses (PARENT_VOICE) yönlendirmesi
+    parent1.sendJson({ type: "PARENT_VOICE", action: "START" });
+    const pv = await waitForType(parent2, (m) => m.data && m.data.type === "PARENT_VOICE" && m.data.action === "START");
+    assert.strictEqual(pv.data.senderParentId, "parent-a");
+
+    // v3.3.0: Bileşik izolasyon — 2. çocuk (c-ahmet) + kendi cihazı (dev-ahmet-tablet)
+    const childAhmetTablet = await connectTestWs(port);
+    childAhmetTablet.sendJson({
+      type: "REGISTER",
+      role: "CHILD",
+      familyCode: familyUuid,
+      childId: "c-ahmet",
+      deviceId: "dev-ahmet-tablet",
+      deviceName: "Ahmet Tablet",
+    });
+    await waitForType(childAhmetTablet, (m) => m.data && m.data.type === "REGISTERED");
+
+    // Yanlış childId + doğru deviceId -> komut HİÇBİR çocuğa iletilmemeli (sızıntı yok)
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "LOCK_DEVICE",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-ahmet-tablet",
+      reason: "izolasyon testi",
+    });
+    let leaked = null;
+    try { leaked = await waitForType(childAhmetTablet, (m) => m.data && m.data.type === "COMMAND", 700); } catch (e) { leaked = null; }
+    assert.strictEqual(leaked, null, "Bilesik eslesme hatasi: yanlis cocugun cihazina komut gitti");
+
+    // Doğru bileşik hedef -> yalnızca Ahmet tablete gider, Elif tablete gitmez
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "LOCK_DEVICE",
+      targetChildId: "c-ahmet",
+      targetDeviceId: "dev-ahmet-tablet",
+      reason: "ahmet kilit",
+    });
+    await waitForType(childAhmetTablet, (m) => m.data && m.data.command === "LOCK_DEVICE");
+    // Elif tablet kuyruğunda önceden kanıtlanmamış meşru mesajlar (örn. ADJUST_MINUTES) olabilir;
+    // sızıntı yalnızca Ahmet'e kilit komutunun Elif'e ulaşmasıdır.
+    let elifLeak = null;
+    try {
+      elifLeak = await waitForType(childTablet, (m) => m.data && m.data.command === "LOCK_DEVICE", 700);
+    } catch (e) { elifLeak = null; }
+    assert.strictEqual(elifLeak, null, "Komut yanlis cocugun cihazina sizdi");
+    childAhmetTablet.close();
+
+    // v3.6.0: Cocuk bazli ortak ekran suresi havuzu (telefon + tablet birlikte toplam kullanimi paylasir)
+    const todayTr = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+    childPhoneUpgraded.sendJson({
+      type: "CHILD_SNAPSHOT",
+      childId: "c-elif",
+      deviceId: "dev-android-fixed-01",
+      dateKey: todayTr,
+      dailyLimitMinutes: 120,
+      localUsedSecondsToday: 900,
+      localEarnedBonusMinutes: 5,
+    });
+    await waitForType(childTablet, (m) => m.data && m.data.type === "CHILD_POOL_SYNC" && m.data.totalUsedSeconds === 900);
+
+    childTablet.sendJson({
+      type: "CHILD_SNAPSHOT",
+      childId: "c-elif",
+      deviceId: "dev-tablet",
+      dateKey: todayTr,
+      dailyLimitMinutes: 120,
+      localUsedSecondsToday: 600,
+      localEarnedBonusMinutes: 5,
+    });
+    const poolPhone = await waitForType(
+      childPhoneUpgraded,
+      (m) => m.data && m.data.type === "CHILD_POOL_SYNC" && m.data.totalUsedSeconds === 1500
+    );
+    assert.strictEqual(poolPhone.data.totalBonusMinutes, 25); // 15 ADJUST_MINUTES + 5 + 5
+
+    // v3.8.0: Ortak profil gorseli (Base64) + Cift yonlu ebeveyn islem bildirimi + LWW
+    const sampleAvatarData = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQAB";
+    parent1.sendJson({
+      type: "PROFILE_AVATAR_UPDATE",
+      targetRole: "CHILD",
+      targetChildId: "c-elif",
+      emoji: "🦊",
+      imageUri: sampleAvatarData,
+      updatedAt: Date.now() + 1000,
+    });
+    const avSyncP2 = await waitForType(parent2, (m) => m.data && m.data.type === "PROFILE_AVATAR_SYNC" && m.data.targetChildId === "c-elif");
+    assert.strictEqual(avSyncP2.data.imageUri, sampleAvatarData);
+    const avSyncChild = await waitForType(childTablet, (m) => m.data && m.data.type === "PROFILE_AVATAR_SYNC" && m.data.targetChildId === "c-elif");
+    assert.strictEqual(avSyncChild.data.emoji, "🦊");
+
+    // Otomatik Uyku ve Okul Rutini: vC24 günlük rutin politikası çocuk ve diğer veliye iletilmeli
+    const routineTs = Date.now() + 4000;
+    parent1.sendJson({
+      type: "POLICY_UPDATE",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      actorTitle: "Anne",
+      updatedAt: routineTs,
+      dailyRoutine: {
+        bedtimeEnabled: true,
+        weekdayBedStartHour: 22,
+        weekdayBedStartMinute: 0,
+        weekdayBedEndHour: 7,
+        weekdayBedEndMinute: 0,
+        weekendBedStartHour: 23,
+        weekendBedStartMinute: 30,
+        weekendBedEndHour: 8,
+        weekendBedEndMinute: 30,
+        schoolEnabled: true,
+        weekdaySchoolStartHour: 8,
+        weekdaySchoolStartMinute: 30,
+        weekdaySchoolEndHour: 15,
+        weekdaySchoolEndMinute: 30,
+        updatedAt: routineTs,
+      },
+    });
+    const routineChild = await waitForType(childTablet, (m) =>
+      m.data && m.data.type === "POLICY_UPDATE" &&
+      m.data.dailyRoutine && m.data.dailyRoutine.bedtimeEnabled === true &&
+      m.data.dailyRoutine.schoolEnabled === true
+    );
+    assert.strictEqual(routineChild.data.dailyRoutine.weekdayBedStartHour, 22);
+    assert.strictEqual(routineChild.data.dailyRoutine.weekdaySchoolStartHour, 8);
+    const routineParent = await waitForType(parent2, (m) =>
+      m.data && m.data.type === "POLICY_UPDATE" &&
+      m.data.dailyRoutine && m.data.dailyRoutine.updatedAt === routineTs
+    );
+    assert.strictEqual(routineParent.data.actionSummary.includes("Anne"), true);
+
+    // Ebeveyn islemi diger ebeveyne okunabilir actionSummary ve updatedAt ile gider
+    const freshTs = Date.now() + 5000;
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "ADJUST_MINUTES",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      childName: "Elif",
+      actorTitle: "Baba",
+      deltaMinutes: 5,
+      updatedAt: freshTs,
+    });
+    const noticeP2 = await waitForType(parent2, (m) => m.data && m.data.command === "ADJUST_MINUTES" && m.data.deltaMinutes === 5);
+    assert(noticeP2.data.actionSummary.includes("Baba"));
+    assert(noticeP2.data.actionSummary.includes("+5 dk"));
+    assert(noticeP2.data.updatedAt >= freshTs);
+
+    // Eski zaman damgali (stale) LWW komutu reddedilmeli
+    parent2.sendJson({
+      type: "COMMAND",
+      command: "ADJUST_MINUTES",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      deltaMinutes: -99,
+      updatedAt: freshTs - 2000,
+    });
+    let staleBroadcast = null;
+    try {
+      staleBroadcast = await waitForType(parent1, (m) => m.data && m.data.command === "ADJUST_MINUTES" && m.data.deltaMinutes === -99, 600);
+    } catch (e) {
+      staleBroadcast = null;
+    }
+    assert.strictEqual(staleBroadcast, null, "LWW eski zaman damgali islem reddedilmeliydi");
+
+    // v3.8.2: Geriye donuk uyumlu eski UNLOCK / PIN_UNLOCK / LOCK komut tipleri desteklenmeli
+    parent1.sendJson({
+      type: "PIN_UNLOCK",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+    });
+    const legacyUnlock = await waitForType(childTablet, (m) => m.data && m.data.command === "UNLOCK_DEVICE");
+    assert.strictEqual(legacyUnlock.data.type, "COMMAND");
+
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "UNLOCK",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+    });
+    const legacyCmdUnlock = await waitForType(parent2, (m) => m.data && m.data.command === "UNLOCK_DEVICE" && m.data.senderParentId === "parent-a");
+    assert.strictEqual(legacyCmdUnlock.data.command, "UNLOCK_DEVICE");
+
+    // v1.0.0: Akilli egitim yonlendirmesi, START_EDU_REDIRECT + 30 dk tamamlanma snapshot'i & Veli gorev onayi + coklu veli bildirimi
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "START_EDU_REDIRECT",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      childName: "Elif",
+      actorTitle: "Anne",
+      updatedAt: Date.now() + 8500,
+    });
+    const eduStartChild = await waitForType(childTablet, (m) => m.data && m.data.command === "START_EDU_REDIRECT");
+    assert.strictEqual(eduStartChild.data.targetDeviceId, "dev-tablet");
+    const eduStartP2 = await waitForType(parent2, (m) => m.data && m.data.command === "START_EDU_REDIRECT");
+    assert(eduStartP2.data.actionSummary.includes("eğitim yönlendirmesini"));
+
+    childTablet.sendJson({
+      type: "PHYSICAL_TASK_REQUEST",
+      childId: "c-elif",
+      childName: "Elif",
+      taskTitle: "Kitap okuma (en az 20 sayfa)",
+    });
+    const physReqP1 = await waitForType(parent1, (m) => m.data && m.data.type === "PHYSICAL_TASK_REQUEST" && m.data.childId === "c-elif");
+    assert.strictEqual(physReqP1.data.taskTitle, "Kitap okuma (en az 20 sayfa)");
+
+    const eduApproveTs = Date.now() + 9000;
+    parent1.sendJson({
+      type: "COMMAND",
+      command: "APPROVE_EDU_TASK",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      childName: "Elif",
+      actorTitle: "Anne",
+      updatedAt: eduApproveTs,
+    });
+    const eduApprovedChild = await waitForType(childTablet, (m) => m.data && m.data.command === "APPROVE_EDU_TASK");
+    assert.strictEqual(eduApprovedChild.data.targetDeviceId, "dev-tablet");
+    const eduApprovedP2 = await waitForType(parent2, (m) => m.data && m.data.command === "APPROVE_EDU_TASK");
+    assert(eduApprovedP2.data.actionSummary.includes("Anne"));
+    assert(eduApprovedP2.data.actionSummary.includes("onaylayıp"));
+
+    // 30 dakikalik (1800 sn) dijital egitim gorevi tamamlama snapshot'i her iki veliye de ulasmali
+    childTablet.sendJson({
+      type: "CHILD_SNAPSHOT",
+      childId: "c-elif",
+      deviceId: "dev-tablet",
+      dateKey: todayTr,
+      eduRedirectGateActive: false,
+      eduRedirectProgressSeconds: 1800,
+      eduRedirectCompletedDateKey: todayTr,
+    });
+    const snap30P2 = await waitForType(parent2, (m) => m.data && m.data.type === "CHILD_SNAPSHOT" && m.data.eduRedirectProgressSeconds === 1800);
+    assert.strictEqual(snap30P2.data.eduRedirectGateActive, false);
+
+    // v3.6.0: Veli uyari onay teyidi (ALERT_ACKNOWLEDGED) diger veliye iletilir
+    parent1.sendJson({
+      type: "ALERT_ACKNOWLEDGED",
+      alertId: "al-1",
+      alertTitle: "Riskli Konum",
+    });
+    const ackOnP2 = await waitForType(parent2, (m) => m.data && m.data.type === "ALERT_ACKNOWLEDGED");
+    assert.strictEqual(ackOnP2.data.acknowledgedByTitle, "Anne");
+
+    // v1.1.4: QR ile eslestirilen cocuk cihazinin REGISTER / DEVICE_LIST / REQUEST_SNAPSHOT ve yeniden baglanan veliye senkronizasyonu
+    const qrChild = await connectTestWs(port);
+    qrChild.sendJson({
+      type: "REGISTER",
+      familyId: "family-qr-114",
+      deviceId: "child-qr-dev-1",
+      childId: "child-qr-profile-1",
+      childName: "Zeynep",
+      gradeLevel: 6,
+      role: "CHILD",
+      deviceName: "Zeynep Tablet",
+    });
+    await waitForType(qrChild, (m) => m.data && m.data.type === "REGISTERED");
+    await waitForType(qrChild, (m) => m.data && m.data.type === "REQUEST_SNAPSHOT");
+
+    const qrParent = await connectTestWs(port);
+    qrParent.sendJson({
+      type: "REGISTER",
+      familyCode: "family-qr-114",
+      deviceId: "parent-qr-dev-1",
+      role: "PARENT",
+      parentTitle: "Anne",
+      deviceName: "Anne Telefon",
+    });
+    await waitForType(qrParent, (m) => m.data && m.data.type === "REGISTERED");
+    const listOnQrParent = await waitForType(qrParent, (m) => m.data && m.data.type === "DEVICE_LIST");
+    const qrChildEntry = listOnQrParent.data.devices.find((c) => c.deviceId === "child-qr-dev-1");
+    assert(qrChildEntry, "QR child device must appear in DEVICE_LIST");
+    assert.strictEqual(qrChildEntry.childId, "child-qr-profile-1");
+    assert.strictEqual(qrChildEntry.childName, "Zeynep");
+    assert.strictEqual(qrChildEntry.gradeLevel, 6);
+
+    qrChild.sendJson({
+      type: "CHILD_SNAPSHOT",
+      data: {
+        childId: "child-qr-profile-1",
+        childName: "Zeynep",
+        gradeLevel: 6,
+        deviceId: "child-qr-dev-1",
+        deviceName: "Zeynep Tablet",
+        remainingSeconds: 1800,
+        dailyQuotaSeconds: 3600,
+      },
+    });
+    const snapOnQrParent = await waitForType(
+      qrParent,
+      (m) => m.data && m.data.type === "CHILD_SNAPSHOT" && m.data.data && m.data.data.childId === "child-qr-profile-1"
+    );
+    assert.strictEqual(snapOnQrParent.data.data.childName, "Zeynep");
+
+    // v1.1.6: 1. Veli manuel çocuk eklediğinde sonradan bağlanan 2. Veli odayı açınca CHILD_PROFILE_SYNC alır
+    qrParent.sendJson({
+      type: "CHILD_PROFILE_SYNC",
+      childId: "manual-child-2",
+      childName: "Ömer",
+      gradeLevel: 4,
+      securityLevel: "BALANCED",
+    });
+    const qrParent2 = await connectTestWs(port);
+    qrParent2.sendJson({
+      type: "REGISTER",
+      familyCode: "family-qr-114",
+      deviceId: "parent-qr-dev-2",
+      role: "PARENT",
+      parentTitle: "Baba",
+      deviceName: "Baba Telefon",
+    });
+    await waitForType(qrParent2, (m) => m.data && m.data.type === "REGISTERED");
+    const syncedManualChild = await waitForType(
+      qrParent2,
+      (m) => m.data && m.data.type === "CHILD_PROFILE_SYNC" && m.data.childId === "manual-child-2"
+    );
+    assert.strictEqual(syncedManualChild.data.childName, "Ömer");
+    qrParent2.close();
+
+    // v1.1.5: BROADCAST_UPDATE tüm bağlı cihazlara APP_UPDATE_AVAILABLE (apkAvailable: true) iletilir
+    qrParent.sendJson({ type: "BROADCAST_UPDATE" });
+    const updateOnChild = await waitForType(qrChild, (m) => m.data && m.data.type === "APP_UPDATE_AVAILABLE");
+    assert.strictEqual(updateOnChild.data.apkAvailable, true);
+    assert(String(updateOnChild.data.downloadUrl).startsWith("https://github.com/"));
+
+    // v1.1.6: Tanıtım + APK indirme sayfası (GET /)
+    const landing = await httpGetText(`http://127.0.0.1:${port}/`);
+    assert.strictEqual(landing.status, 200);
+    assert(landing.body.includes("/download/kalkanrehber.apk"));
+    assert(landing.body.includes("EvlatGüvende"));
+
+    // v1.1.6: Çekiliş tek kullanımlık kupon (1. ailede çalışır + FAMILY_LICENSE_SYNC gönderir, 2. ailede reddedilir)
+    const adminKey = process.env.ADMIN_KEY || "evlat-admin-2026";
+    const giftRes = await httpPostJson(`http://127.0.0.1:${port}/api/admin/generate-gift-batch`, {
+      adminKey,
+      plan: "GIFT_1Y",
+      count: 1,
+      maxUses: 1,
+      note: "Çekiliş Kazananı",
+    });
+    assert.strictEqual(giftRes.status, 200);
+    const giftJson = JSON.parse(giftRes.body);
+    assert.strictEqual(giftJson.ok, true);
+    const giftCode = giftJson.coupons[0].code;
+
+    const redeem1 = await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: "family-qr-114",
+      code: giftCode,
+    });
+    assert.strictEqual(redeem1.status, 200);
+    assert.strictEqual(JSON.parse(redeem1.body).ok, true);
+    const syncOnChildGift = await waitForType(qrChild, (m) => m.data && m.data.type === "FAMILY_LICENSE_SYNC");
+    assert.strictEqual(syncOnChildGift.data.plan, "GIFT_1Y");
+
+    const redeem2 = await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: "FAMILY-OTHER-999",
+      code: giftCode,
+    });
+    assert.strictEqual(redeem2.status, 400);
+    assert.strictEqual(JSON.parse(redeem2.body).ok, false);
+
+    // v1.1.6: IBAN siparişi oluşturma ve Admin onayı ile aile cihazlarını otomatik açma
+    const ordRes = await httpPostJson(`http://127.0.0.1:${port}/api/orders/create`, {
+      familyCode: "family-qr-114",
+      plan: "PRO_YEARLY",
+      senderName: "Ahmet Yilmaz",
+    });
+    assert.strictEqual(ordRes.status, 200);
+    const ordId = JSON.parse(ordRes.body).order.orderId;
+    const approveRes = await httpPostJson(`http://127.0.0.1:${port}/api/admin/approve-order`, {
+      adminKey,
+      orderId: ordId,
+    });
+    assert.strictEqual(approveRes.status, 200);
+    assert.strictEqual(JSON.parse(approveRes.body).order.status, "APPROVED");
+    const syncAfterApprove = await waitForType(qrChild, (m) => m.data && m.data.type === "FAMILY_LICENSE_SYNC");
+    assert.strictEqual(syncAfterApprove.data.plan, "PRO_YEARLY");
+
+    qrParent.close();
+    qrChild.close();
+    childPhoneUpgraded.close();
+    childTablet.close();
+    parent1.close();
+    parent2.close();
+    console.log("ALL MULTI-DEVICE SERVER TESTS PASSED");
+  } finally {
+    try { fs.unlinkSync(tempStoreFile); } catch {}
+    http.globalAgent.destroy();
+    if (typeof server.closeAllConnections === "function") {
+      server.closeAllConnections();
+    }
+    server.close();
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

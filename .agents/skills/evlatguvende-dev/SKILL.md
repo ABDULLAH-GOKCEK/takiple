@@ -22,6 +22,9 @@ Bu beceri, proje içi geliştirme süreçlerinde `MEMORY.md`, `AGENTS.md`, `GEMI
 - **QR & Aile Kodu Bütünlüğü:** Karekoddan okunan `familyCode` (`rememberSaveable` + QR kilidi ile) kesinlikle cihazın rastgele koduyla ezilmez; sunucuya ve diğer cihazlara birebir işlenir.
 - **Çift Yönlü Senkron & LWW:** Veli ve çocuk işlemleri `updatedAt` UTC zaman damgasıyla Last-Write-Wins kuralına göre senkronlanır; sunucu odası (`room.childProfiles`, `licenseStore.familyLicenses`) yeni bağlanan veli/çocuğa tam state gönderir.
 - **Lisans & Dağıtım:** `applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` yolu korunur; R8 küçültmesi (`isMinifyEnabled = true`, `isShrinkResources = true`) açık kalır.
+- **Otomatik GitHub & HF Spaces Dağıtımı:**
+  1. Sunucu veya vitrin dosyalarında (`server/server.js`, `server/version.json`, `app.py`, `requirements.txt`) değişiklik yapıldığında `git push hf HEAD:main --force` ile Hugging Face Spaces sunucusunu da otomatik güncelle.
+  2. Android tarafında yeni sürüm hazırlandığında `versionCode` + `versionName` güncelleyip `git push origin HEAD:main` ile GitHub Actions APK derlemesini tetikle.
 
 ## 3. Otonom 4'lü Rol Denetim Döngüsü (Loop)
 Her kod değişikliği sonrası derleme ve yayından önce sırayla doğrulanır:
