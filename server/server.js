@@ -420,9 +420,18 @@ function processShopierWebhookPayload(body) {
 
   const email = String(body.email || body.buyer_email || body.customer_email || "").trim().toLowerCase();
   const phone = String(body.phone || body.buyer_phone || body.gsm || body.phone_number || "").trim();
+  const buyerName = [
+    String(body.buyername || body.buyer_name || body.first_name || "").trim(),
+    String(body.buyersurname || body.buyer_surname || body.last_name || "").trim(),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .trim() || String(body.customer_name || body.fullname || "").trim();
+  const rawCurrency = String(body.currency ?? "TRY").trim().toUpperCase();
+  const currency = ({ "0": "TRY", "1": "USD", "2": "EUR", TL: "TRY" }[rawCurrency] || rawCurrency || "TRY");
   const priceTry = parsePriceTry(body.total_order_value ?? body.price ?? body.total_amount ?? body.amount ?? 0);
   const note = String(
-    body.note || body.buyer_note || body.customernote || body.custom_note || body.description || ""
+    body.note || body.order_note || body.buyer_note || body.customernote || body.custom_note || body.description || ""
   )
     .trim()
     .slice(0, 240);
@@ -454,7 +463,9 @@ function processShopierWebhookPayload(body) {
     order_id: orderId,
     email,
     phone,
+    buyerName,
     price: priceTry,
+    currency,
     plan,
     planLabel: planLabelFor(plan),
     code,
@@ -473,23 +484,39 @@ function processShopierWebhookPayload(body) {
   return { ok: true, alreadyProcessed: false, order: record };
 }
 
+function timingSafeHexEquals(hexA, hexB) {
+  const a = Buffer.from(String(hexA || "").trim().toLowerCase(), "utf8");
+  const b = Buffer.from(String(hexB || "").trim().toLowerCase(), "utf8");
+  return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function verifyAndDecodeShopierOsb(rawRes, rawHash) {
-  const b64 = String(rawRes || "").trim().replace(/\s+/g, "+");
+  const rawStr = String(rawRes || "").trim();
+  const b64 = rawStr.replace(/\s+/g, "+");
   const receivedHash = String(rawHash || "").trim().toLowerCase();
   const osbUser = String(process.env.SHOPIER_OSB_USER || "").trim();
   const osbKey = String(process.env.SHOPIER_OSB_KEY || process.env.SHOPIER_WEBHOOK_SECRET || "").trim();
 
   if (osbKey) {
-    const expectedHex = crypto
-      .createHmac("sha256", osbKey)
-      .update(`${b64}${osbUser}`, "utf8")
-      .digest("hex")
-      .toLowerCase();
-    const expectedBuf = Buffer.from(expectedHex, "utf8");
-    const receivedBuf = Buffer.from(receivedHash, "utf8");
-    if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+    const candidates = Array.from(
+      new Set([
+        `${b64}${osbUser}`,
+        `${osbUser}${b64}`,
+        `${rawStr}${osbUser}`,
+        `${osbUser}${rawStr}`,
+      ])
+    );
+    const sigValid = candidates.some((msg) => {
+      const expectedHex = crypto.createHmac("sha256", osbKey).update(msg, "utf8").digest("hex");
+      return timingSafeHexEquals(expectedHex, receivedHash);
+    });
+    if (!sigValid) {
       return { ok: false, statusCode: 401, error: "Geçersiz Shopier OSB HMAC-SHA256 imzası." };
     }
+  }
+
+  if (!b64) {
+    return { ok: true, isTestPing: true, payload: {} };
   }
 
   let decodedJson;
@@ -503,7 +530,12 @@ function verifyAndDecodeShopierOsb(rawRes, rawHash) {
     return { ok: false, statusCode: 400, error: "Shopier OSB res alanı Base64/JSON çözümlenemedi." };
   }
 
-  return { ok: true, payload: decodedJson };
+  const isTestOnly =
+    Boolean(decodedJson.test) &&
+    !decodedJson.orderid &&
+    !decodedJson.order_id &&
+    !decodedJson.price;
+  return { ok: true, isTestPing: isTestOnly, payload: decodedJson };
 }
 
 function redeemLicenseOrCoupon(rawCode, familyCode, nowMs = Date.now()) {
@@ -2595,12 +2627,27 @@ function createServer() {
                 res.end(osb.error || "invalid signature");
                 return;
               }
-              const result = processShopierWebhookPayload(osb.payload);
-              if (!result.ok) {
-                res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
-                res.end(result.error || "invalid order");
-                return;
+              if (!osb.isTestPing) {
+                const result = processShopierWebhookPayload(osb.payload);
+                if (!result.ok) {
+                  res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+                  res.end(result.error || "invalid order");
+                  return;
+                }
               }
+              res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+              res.end("success");
+              return;
+            }
+            const isShopierTestPing =
+              !body ||
+              Object.keys(body).length === 0 ||
+              ((body.test !== undefined || body.event === "test" || body.type === "test") &&
+                !body.order_id &&
+                !body.orderid &&
+                !body.price &&
+                !body.total_order_value);
+            if (isShopierTestPing) {
               res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
               res.end("success");
               return;

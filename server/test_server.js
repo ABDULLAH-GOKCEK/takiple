@@ -915,6 +915,38 @@ async function run() {
       const claimOsbJson = JSON.parse(claimOsb.body);
       assert.strictEqual(claimOsbJson.plan, "PRO_YEARLY");
       assert(claimOsbJson.code.startsWith("EG-GIFT-"));
+
+      // Alternatif imza sirasi (osbUser + res) + JSON OSB govdesi + buyername/buyersurname/currency/order_note + test ping
+      const altJson = JSON.stringify({
+        orderid: "OSB-ALT-3344",
+        email: "altosb@ornek.com",
+        buyername: "Ayse",
+        buyersurname: "Demir",
+        price: "25",
+        currency: "0",
+        order_note: "",
+      });
+      const altResB64 = Buffer.from(altJson, "utf8").toString("base64");
+      const altHash = crypto
+        .createHmac("sha256", process.env.SHOPIER_OSB_KEY)
+        .update(`${process.env.SHOPIER_OSB_USER}${altResB64}`, "utf8")
+        .digest("hex");
+      const okAltOsb = await httpPostJson(`http://127.0.0.1:${port}/webhook/shopier`, {
+        res: altResB64,
+        hash: altHash,
+      });
+      assert.strictEqual(okAltOsb.status, 200);
+      assert.strictEqual(okAltOsb.body, "success");
+
+      const claimAlt = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, {
+        query: "altosb@ornek.com",
+      });
+      assert.strictEqual(claimAlt.status, 200);
+      assert.strictEqual(JSON.parse(claimAlt.body).plan, "PRO_MONTHLY");
+
+      const testPing = await httpPostJson(`http://127.0.0.1:${port}/api/shopier/webhook`, { test: true });
+      assert.strictEqual(testPing.status, 200);
+      assert.strictEqual(testPing.body, "success");
     } finally {
       delete process.env.SHOPIER_OSB_USER;
       delete process.env.SHOPIER_OSB_KEY;
