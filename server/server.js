@@ -544,10 +544,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 34,
-    versionName: "1.2.0",
+    versionCode: 35,
+    versionName: "1.2.1",
     downloadUrl: "/download/kalkanrehber.apk",
-    releaseNotes: "EvlatGüvende v1.2.0: Tam otomatik Shopier Webhook + Evrensel EG-GIFT aktivasyon kodu, Siparişimden Kodumu Getir (/api/claim-order), Admin Shopier sipariş tablosu ve evrensel WhatsApp destek linki.",
+    releaseNotes: "EvlatGüvende v1.2.1: Sonsuz OTA güncelleme döngüsü giderildi (bildirim/Intent sürüm doğrulaması, indirilen APK versionCode kontrolü ve kapatılan sürüm hatırlama).",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -2227,8 +2227,8 @@ function renderCheckoutPage(searchParams) {
 // Landing page (GET /) - Modern Turkish promotional & APK download page
 function renderLandingPage() {
   const versionInfo = readVersionInfo();
-  const verName = escapeHtml(versionInfo.versionName || "1.1.9");
-  const verCode = escapeHtml(String(versionInfo.versionCode || 33));
+  const verName = escapeHtml(versionInfo.versionName || "1.2.1");
+  const verCode = escapeHtml(String(versionInfo.versionCode || 35));
   const releaseNotes = escapeHtml(versionInfo.releaseNotes || "");
   const whatsappUrl = buildWhatsappSupportUrl("Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.");
   return `<!DOCTYPE html>

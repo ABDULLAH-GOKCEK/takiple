@@ -190,13 +190,31 @@ class MainActivity : ComponentActivity() {
         }
         val url = intent?.getStringExtra("ota_apk_url")
         val verName = intent?.getStringExtra("ota_version_name")
+        val verCode = intent?.getLongExtra("ota_version_code", 0L) ?: 0L
+        val notes = intent?.getStringExtra("ota_release_notes") ?: "Yeni sürüm hazır."
+        intent?.removeExtra("ota_apk_url")
+        intent?.removeExtra("ota_version_name")
+        intent?.removeExtra("ota_version_code")
+        intent?.removeExtra("ota_release_notes")
+
         if (!url.isNullOrBlank() && !verName.isNullOrBlank()) {
-            pendingUpdateFromIntent.value = OtaUpdateInfo(
-                versionCode = 999L,
-                versionName = verName,
-                downloadUrl = url,
-                releaseNotes = intent.getStringExtra("ota_release_notes") ?: "Yeni sürüm hazır."
-            )
+            val installedCode = OtaUpdateManager.currentVersionCode(this)
+            val installedName = OtaUpdateManager.currentVersionName(this)
+            val isNewer = if (verCode > 0L) {
+                verCode > installedCode && (installedName.isBlank() || OtaUpdateManager.compareVersionNames(verName, installedName) >= 0)
+            } else {
+                installedName.isNotBlank() && OtaUpdateManager.compareVersionNames(verName, installedName) > 0
+            }
+            if (isNewer) {
+                pendingUpdateFromIntent.value = OtaUpdateInfo(
+                    versionCode = if (verCode > 0L) verCode else installedCode + 1L,
+                    versionName = verName,
+                    downloadUrl = url,
+                    releaseNotes = notes
+                )
+            } else {
+                com.yazili.cocuktakip.util.NotificationHelper.cancelUpdateNotification(this)
+            }
         }
     }
 
@@ -584,6 +602,7 @@ private fun OtaUpdateDialog(
                     OtaUpdateManager.downloadAndInstall(
                         context = context,
                         apkUrl = info.downloadUrl,
+                        expectedVersionCode = info.versionCode,
                         onProgress = { pct -> progress = pct },
                         onError = { err ->
                             downloading = false

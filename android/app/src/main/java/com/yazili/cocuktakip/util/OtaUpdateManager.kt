@@ -59,6 +59,30 @@ object OtaUpdateManager {
         }
     }
 
+    fun currentVersionName(context: Context): String {
+        return try {
+            context.packageManager.getPackageInfo(context.packageName, 0)?.versionName?.trim().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun compareVersionNames(remote: String, current: String): Int {
+        val rParts = remote.trim().removePrefix("v").removePrefix("V")
+            .split(".", "-", "_")
+            .map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val cParts = current.trim().removePrefix("v").removePrefix("V")
+            .split(".", "-", "_")
+            .map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val len = maxOf(rParts.size, cParts.size)
+        for (i in 0 until len) {
+            val r = rParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (r != c) return r.compareTo(c)
+        }
+        return 0
+    }
+
     const val FALLBACK_APK_URL = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk"
 
     fun shouldOfferUpdate(
@@ -66,20 +90,32 @@ object OtaUpdateManager {
         currentCode: Long,
         remoteName: String,
         apkAvailable: Boolean,
-        downloadUrl: String
+        downloadUrl: String,
+        currentName: String = ""
     ): Boolean {
         val cleanUrl = downloadUrl.trim()
         val hasHttpUrl = cleanUrl.startsWith("http://", ignoreCase = true) || cleanUrl.startsWith("https://", ignoreCase = true)
-        return remoteCode > currentCode && remoteName.isNotBlank() && (apkAvailable || hasHttpUrl)
+        if (remoteCode <= currentCode || remoteName.isBlank() || !(apkAvailable || hasHttpUrl)) {
+            return false
+        }
+        if (currentName.isNotBlank() && compareVersionNames(remoteName, currentName) < 0) {
+            return false
+        }
+        return true
     }
 
-    fun extractUpdateInfo(root: JSONObject, currentCode: Long, serverUrl: String): OtaUpdateInfo? {
+    fun extractUpdateInfo(
+        root: JSONObject,
+        currentCode: Long,
+        serverUrl: String,
+        currentName: String = ""
+    ): OtaUpdateInfo? {
         val obj = root.optJSONObject("latestVersion") ?: root
         val remoteCode = obj.optLong("versionCode", 0L)
         val remoteName = obj.optString("versionName", "").trim()
         val rawDl = obj.optString("downloadUrl", "").trim().ifBlank { FALLBACK_APK_URL }
         val apkAvail = root.optBoolean("apkAvailable", obj.optBoolean("apkAvailable", true))
-        if (!shouldOfferUpdate(remoteCode, currentCode, remoteName, apkAvail, rawDl)) return null
+        if (!shouldOfferUpdate(remoteCode, currentCode, remoteName, apkAvail, rawDl, currentName)) return null
         return OtaUpdateInfo(
             versionCode = remoteCode,
             versionName = remoteName,
@@ -95,16 +131,25 @@ object OtaUpdateManager {
     ) {
         val baseUrl = wsToHttpBase(serverUrl)
         val currentCode = currentVersionCode(context)
+        val currentName = currentVersionName(context)
+        val stamp = System.currentTimeMillis()
         executor.execute {
             try {
-                val endpoints = listOf("$baseUrl/version", "$baseUrl/api/version", "$baseUrl/health")
+                val endpoints = listOf(
+                    "$baseUrl/version?t=$stamp",
+                    "$baseUrl/api/version?t=$stamp",
+                    "$baseUrl/health?t=$stamp"
+                )
                 var found: OtaUpdateInfo? = null
                 for (endpoint in endpoints) {
-                    val req = Request.Builder().url(endpoint).build()
+                    val req = Request.Builder()
+                        .url(endpoint)
+                        .header("Cache-Control", "no-cache, no-store")
+                        .build()
                     val ok = client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use false
                         val body = resp.body?.string() ?: return@use false
-                        found = extractUpdateInfo(JSONObject(body), currentCode, serverUrl)
+                        found = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
                         true
                     }
                     if (ok) break
@@ -119,18 +164,30 @@ object OtaUpdateManager {
     fun downloadAndInstall(
         context: Context,
         apkUrl: String,
+        expectedVersionCode: Long = 0L,
         onProgress: (Int) -> Unit,
         onError: (String) -> Unit,
         onCompleted: () -> Unit
     ) {
+        val installedCode = currentVersionCode(context)
         executor.execute {
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val outFile = File(updatesDir, "KalkanRehber-update.apk")
             try {
-                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val outFile = File(updatesDir, "KalkanRehber-update.apk")
-                val req = Request.Builder().url(apkUrl).build()
+                val sep = if (apkUrl.contains("?")) "&" else "?"
+                val bustedUrl = if (apkUrl.contains("github.com", ignoreCase = true)) apkUrl else "$apkUrl${sep}t=${System.currentTimeMillis()}"
+                val req = Request.Builder()
+                    .url(bustedUrl)
+                    .header("Cache-Control", "no-cache")
+                    .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
                         mainHandler.post { onError("APK indirilemedi (HTTP ${resp.code})") }
+                        return@execute
+                    }
+                    val cType = resp.header("Content-Type").orEmpty().lowercase()
+                    if (cType.contains("text/html")) {
+                        mainHandler.post { onError("Sunucudan geçersiz APK yanıtı alındı; biraz sonra tekrar deneyin.") }
                         return@execute
                     }
                     val body = resp.body ?: run {
@@ -160,11 +217,37 @@ object OtaUpdateManager {
                     }
                 }
 
+                // İndirilen APK içindeki gerçek versionCode değerini kontrol et (sonsuz yeniden kurulum döngüsü koruması)
+                val pkgInfo = if (outFile.exists() && outFile.length() > 100_000L) {
+                    context.packageManager.getPackageArchiveInfo(outFile.absolutePath, 0)
+                } else {
+                    null
+                }
+                if (pkgInfo == null || pkgInfo.packageName != context.packageName) {
+                    runCatching { outFile.delete() }
+                    mainHandler.post { onError("İndirilen dosya geçerli bir EvlatGüvende APK paketi değil.") }
+                    return@execute
+                }
+                val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pkgInfo.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+                }
+                if (archiveCode <= installedCode || (expectedVersionCode > 0L && archiveCode < expectedVersionCode)) {
+                    val archiveName = pkgInfo.versionName ?: archiveCode.toString()
+                    runCatching { outFile.delete() }
+                    mainHandler.post {
+                        onError("Yeni sürüm APK derlemesi henüz hazırlanıyor (sunucudaki: v$archiveName #$archiveCode, cihazdaki: #$installedCode). Birkaç dakika sonra tekrar deneyin.")
+                    }
+                    return@execute
+                }
+
                 mainHandler.post {
                     GuardianRepository.get(context).allowTemporaryOtaBypass()
                     launchApkInstaller(context, outFile, onError, onCompleted)
                 }
             } catch (e: Exception) {
+                runCatching { outFile.delete() }
                 mainHandler.post { onError("İndirme hatası: ${e.localizedMessage ?: "Bağlantı hatası"}") }
             }
         }

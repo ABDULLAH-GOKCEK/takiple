@@ -355,6 +355,20 @@ class GuardianCoreTest {
                 downloadUrl = OtaUpdateManager.FALLBACK_APK_URL
             )
         )
+        assertFalse(
+            "Uzak versionName mevcut sürümden eskiyse döngüye girmemeli",
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 35L,
+                currentCode = 34L,
+                remoteName = "1.1.9",
+                apkAvailable = true,
+                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
+                currentName = "1.2.0"
+            )
+        )
+        assertEquals(0, OtaUpdateManager.compareVersionNames("v1.2.0", "1.2.0"))
+        assertTrue(OtaUpdateManager.compareVersionNames("1.2.1", "1.2.0") > 0)
+        assertTrue(OtaUpdateManager.compareVersionNames("1.1.9", "1.2.0") < 0)
         val p2Url = QrHelper.buildInstallUrl("wss://gokcekag-evlatguvende.hf.space", "918273", "", "", role = "PARENT")
         assertTrue(p2Url.contains("role=PARENT"))
         assertTrue(p2Url.contains("code=918273"))

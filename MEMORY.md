@@ -1,7 +1,13 @@
-# EvlatGüvende v1.2.0 — Shopier Otomatik Webhook + EG-GIFT Kod Sistemi, Siparişten Kod Getir & WhatsApp Destek Düzeltmesi (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.2.1 — Sonsuz OTA Güncelleme Döngüsü Çözümü (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.2.0` (`versionCode = 34`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.1` (`versionCode = 35`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.1 Yenilikleri (Sonsuz OTA Güncelleme Döngüsü Çözümü):**
+  - **Ana Kök Nedenler & Çözümler (`MainActivity.kt`, `OtaUpdateManager.kt`, `NotificationHelper.kt`, `GuardianRepository.kt`):**
+    1. `MainActivity.extractOtaIntent()` bildirimden gelen ekstra içinde her zaman `versionCode = 999L` sabit değerini atıyordu; bu nedenle kullanıcı güncelleme yaptıktan sonra eski bildirime dokunduğunda bile uygulama her açılışta kendini eski sanıp güncelleme diyaloğu açıyordu. Gerçek `ota_version_code` ve `compareVersionNames()` karşılaştırması eklendi, `intent?.removeExtra(...)` ile tüketilen bildirim temizlendi ve kurulum sonrası eski bildirim iptal edilir (`cancelUpdateNotification`).
+    2. `OtaUpdateManager.downloadAndInstall()` artık indirilen APK dosyasını kurulum öncesi `packageManager.getPackageArchiveInfo()` ile inceleyerek gerçek paket adı (`com.yazili.cocuktakip`) ve gömülü `archiveCode > installedCode` (ve `>= expectedVersionCode`) doğrular; GitHub Actions henüz yeni APK'yı yayınlamadan eski sürüm APK inerse kurulum döngüsünü durdurur ve anlamlı uyarı verir.
+    3. `OtaUpdateManager.checkForUpdate()` `/version?t=<timestamp>` + `Cache-Control: no-cache, no-store` ile önbellekli eski `version.json` yanıtlarını engeller ve `compareVersionNames()` ile sürüm adının geri düşmesini önler.
+    4. `GuardianRepository` kapatılan sürüm kodunu (`ota_dismissed_code`) kalıcı hatırlayıp otomatik tekrarı engeller ve `ota_last_notified_code` ile aynı sürüm için yinelenen bildirim gönderimini keser.
 - **v1.2.0 Yenilikleri:**
   - **Otomatik Shopier Webhook & `server/data/shopier_orders.json`:** `POST /api/shopier/webhook` ve `POST /webhook/shopier` uçları `20–40 TL -> PRO_MONTHLY`, `100–250 TL -> PRO_YEARLY`, `300+ TL -> SCHOOL` eşleştirmesi yapar; notta geçerli Aile/Cihaz kodu varsa doğrudan `EG-...` HMAC anahtarı üretir, yoksa `EG-GIFT-<8HEX>` evrensel tek kullanımlık kod üretip `server/data/shopier_orders.json` dosyasına kaydeder.
   - **Siparişimden Kodumu Getir (`/api/claim-order`, `/checkout`, `LicenseGateScreen.kt`, `LicenseManager.kt`):** Müşteri E-posta veya Shopier Sipariş No ile `POST /api/claim-order` üzerinden `EG-GIFT-...` kodunu getirip tek tıkla **"Bu Cihaza Uygula"** ile lisansını kalıcı hale getirebilir (`saveVerifiedActivation` hem offline `EG-...` hem sunucu onaylı `EG-GIFT-...` kodlarını saklar).

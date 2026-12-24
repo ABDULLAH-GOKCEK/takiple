@@ -418,7 +418,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         val s = _state.value
         if (s.role != DeviceRole.UNSET) {
             runCatching { connectRelay() }
-            runCatching { checkForAppUpdate(notifyIfAvailable = true) }
+            runCatching { checkForAppUpdate(notifyIfAvailable = true, forceManual = false) }
             if (s.role == DeviceRole.CHILD && s.childActivated) {
                 runCatching { MidnightResetScheduler.schedule(appContext) }
                 runCatching { armDailyMaarifGateIfNeeded() }
@@ -426,6 +426,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
             }
             // v3.2.2: Veli/UNSET'te stale VPN'i kapat, çocukta gerekirse başlat.
             runCatching { syncVpnLifecycle() }
+        }
+        val installedCode = OtaUpdateManager.currentVersionCode(appContext)
+        if (installedCode >= prefs.getLong("ota_last_notified_code", 0L) && prefs.getLong("ota_last_notified_code", 0L) > 0L) {
+            runCatching { NotificationHelper.cancelUpdateNotification(appContext) }
         }
     }
 
@@ -435,26 +439,44 @@ class GuardianRepository private constructor(private val appContext: Context) {
         }
     }
 
-    fun checkForAppUpdate(notifyIfAvailable: Boolean = true) {
+    private fun handleDiscoveredUpdate(info: OtaUpdateInfo?, notifyIfAvailable: Boolean, forceManual: Boolean = false) {
+        if (info == null) {
+            if (!forceManual) {
+                NotificationHelper.cancelUpdateNotification(appContext)
+            }
+            return
+        }
+        val dismissedCode = prefs.getLong("ota_dismissed_code", 0L)
+        if (!forceManual && dismissedCode >= info.versionCode) {
+            return
+        }
+        if (forceManual) {
+            prefs.edit().remove("ota_dismissed_code").apply()
+        }
+        _state.update {
+            it.copy(
+                availableUpdate = info,
+                statusBanner = "Yeni sürüm hazır: v${info.versionName}"
+            )
+        }
+        val lastNotified = prefs.getLong("ota_last_notified_code", 0L)
+        if (notifyIfAvailable && (forceManual || lastNotified != info.versionCode)) {
+            prefs.edit().putLong("ota_last_notified_code", info.versionCode).apply()
+            NotificationHelper.showUpdateNotification(
+                appContext,
+                info.versionName,
+                info.downloadUrl,
+                info.releaseNotes,
+                info.versionCode
+            )
+        }
+    }
+
+    fun checkForAppUpdate(notifyIfAvailable: Boolean = true, forceManual: Boolean = false) {
         val url = _state.value.serverUrl
         if (url.isBlank()) return
         OtaUpdateManager.checkForUpdate(appContext, url) { info ->
-            if (info != null) {
-                _state.update {
-                    it.copy(
-                        availableUpdate = info,
-                        statusBanner = "Yeni sürüm hazır: v${info.versionName}"
-                    )
-                }
-                if (notifyIfAvailable) {
-                    NotificationHelper.showUpdateNotification(
-                        appContext,
-                        info.versionName,
-                        info.downloadUrl,
-                        info.releaseNotes
-                    )
-                }
-            }
+            handleDiscoveredUpdate(info, notifyIfAvailable, forceManual)
         }
     }
 
@@ -462,7 +484,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         relayClient.sendJson(JSONObject().apply {
             put("type", "BROADCAST_UPDATE")
         })
-        checkForAppUpdate(notifyIfAvailable = true)
+        checkForAppUpdate(notifyIfAvailable = true, forceManual = true)
         _state.update { it.copy(statusBanner = "Tüm bağlı cihazlara güncelleme bildirimi gönderildi") }
     }
 
@@ -653,6 +675,11 @@ class GuardianRepository private constructor(private val appContext: Context) {
     }
 
     fun dismissAvailableUpdate() {
+        val currentCode = _state.value.availableUpdate?.versionCode ?: 0L
+        if (currentCode > 0L) {
+            prefs.edit().putLong("ota_dismissed_code", currentCode).apply()
+        }
+        NotificationHelper.cancelUpdateNotification(appContext)
         _state.update { it.copy(availableUpdate = null) }
     }
 
@@ -3784,11 +3811,13 @@ class GuardianRepository private constructor(private val appContext: Context) {
             "REGISTERED" -> {
                 val lv = msg.optJSONObject("latestVersion")
                 if (lv != null) {
-                    val info = OtaUpdateManager.extractUpdateInfo(lv, OtaUpdateManager.currentVersionCode(appContext), _state.value.serverUrl)
-                    if (info != null) {
-                        _state.update { it.copy(availableUpdate = info, statusBanner = "Yeni sürüm hazır: v${info.versionName}") }
-                        NotificationHelper.showUpdateNotification(appContext, info.versionName, info.downloadUrl, info.releaseNotes)
-                    }
+                    val info = OtaUpdateManager.extractUpdateInfo(
+                        lv,
+                        OtaUpdateManager.currentVersionCode(appContext),
+                        _state.value.serverUrl,
+                        OtaUpdateManager.currentVersionName(appContext)
+                    )
+                    handleDiscoveredUpdate(info, notifyIfAvailable = true, forceManual = false)
                 }
                 val curState = _state.value
                 if (curState.role == DeviceRole.CHILD && curState.childActivated) {
@@ -3825,11 +3854,13 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 }
             }
             "APP_UPDATE_AVAILABLE" -> {
-                val info = OtaUpdateManager.extractUpdateInfo(msg, OtaUpdateManager.currentVersionCode(appContext), _state.value.serverUrl)
-                if (info != null) {
-                    _state.update { it.copy(availableUpdate = info, statusBanner = "Yeni sürüm bildirimi: v${info.versionName}") }
-                    NotificationHelper.showUpdateNotification(appContext, info.versionName, info.downloadUrl, info.releaseNotes)
-                }
+                val info = OtaUpdateManager.extractUpdateInfo(
+                    msg,
+                    OtaUpdateManager.currentVersionCode(appContext),
+                    _state.value.serverUrl,
+                    OtaUpdateManager.currentVersionName(appContext)
+                )
+                handleDiscoveredUpdate(info, notifyIfAvailable = true, forceManual = true)
             }
             "PARENT_LIST" -> {
                 val arr = msg.optJSONArray("parents") ?: return

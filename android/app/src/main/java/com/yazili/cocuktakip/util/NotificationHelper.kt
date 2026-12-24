@@ -186,11 +186,17 @@ object NotificationHelper {
         nm.notify(id, notification)
     }
 
+    fun cancelUpdateNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(9001)
+    }
+
     fun showUpdateNotification(
         context: Context,
         versionName: String,
         apkUrl: String,
-        releaseNotes: String
+        releaseNotes: String,
+        versionCode: Long = 0L
     ) {
         ensureChannels(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -205,6 +211,7 @@ object NotificationHelper {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("ota_apk_url", apkUrl)
             putExtra("ota_version_name", versionName)
+            putExtra("ota_version_code", versionCode)
             putExtra("ota_release_notes", releaseNotes)
         }
         val pending = PendingIntent.getActivity(

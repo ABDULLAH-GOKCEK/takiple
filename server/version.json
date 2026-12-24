@@ -1,7 +1,7 @@
 {
-  "versionCode": 34,
-  "versionName": "1.2.0",
+  "versionCode": 35,
+  "versionName": "1.2.1",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.2.0: Tam otomatik Shopier Webhook + Evrensel EG-GIFT aktivasyon kodu, Siparişimden Kodumu Getir (/api/claim-order), Admin Shopier sipariş tablosu ve evrensel WhatsApp destek linki.",
+  "releaseNotes": "EvlatGüvende v1.2.1: Sonsuz OTA güncelleme döngüsü giderildi (bildirim/Intent sürüm doğrulaması, indirilen APK versionCode kontrolü ve kapatılan sürüm hatırlama).",
   "mandatory": false
 }
