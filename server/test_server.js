@@ -902,6 +902,39 @@ async function run() {
       assert.strictEqual(getProbe.status, 200);
       assert.strictEqual(getProbe.body, "success");
 
+      // res=e30=&hash=test ({} Bos Base64 test istegi) -> 200 text/plain "success" donmeli ve sahte siparis yazmamali
+      const beforeProbeOrders = JSON.parse(
+        (await httpPostJson(`http://127.0.0.1:${port}/api/admin/shopier-orders`, { adminKey })).body
+      ).orders.length;
+      const e30Probe = await new Promise((resolve, reject) => {
+        const bodyStr = "res=e30=&hash=test";
+        const req = http.request(
+          `http://127.0.0.1:${port}/api/shopier/webhook`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Content-Length": Buffer.byteLength(bodyStr),
+            },
+          },
+          (res) => {
+            let b = "";
+            res.on("data", (d) => (b += d));
+            res.on("end", () => resolve({ status: res.statusCode, body: b, contentType: res.headers["content-type"] }));
+          }
+        );
+        req.on("error", reject);
+        req.write(bodyStr);
+        req.end();
+      });
+      assert.strictEqual(e30Probe.status, 200);
+      assert.strictEqual(e30Probe.body, "success");
+      assert.strictEqual(e30Probe.contentType, "text/plain");
+      const afterProbeOrders = JSON.parse(
+        (await httpPostJson(`http://127.0.0.1:${port}/api/admin/shopier-orders`, { adminKey })).body
+      ).orders.length;
+      assert.strictEqual(afterProbeOrders, beforeProbeOrders);
+
       // Form-urlencoded (res olmadan) ve Shopier User-Agent testleri -> plain text "success" donmeli
       const formDirect = await new Promise((resolve, reject) => {
         const bodyStr = "order_id=OSB-FORM-99&email=form99@ornek.com&price=25&status=success";

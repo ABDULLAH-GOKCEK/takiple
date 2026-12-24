@@ -143,12 +143,22 @@ async def http_proxy(request: Request, full_path: str = "") -> Response:
             headers=headers,
             content=body,
         )
-        raw_ct = upstream.headers.get("content-type")
+        raw_ct = upstream.headers.get("content-type") or "application/octet-stream"
         resp_headers = {
             k: v
             for k, v in upstream.headers.items()
             if k.lower() not in {"content-encoding", "transfer-encoding", "content-length", "content-type", "connection"}
         }
+        clean_path = full_path.strip("/")
+        if clean_path in {"api/shopier/webhook", "webhook/shopier"} and (
+            "text/plain" in raw_ct.lower() or upstream.content.strip() == b"success"
+        ):
+            return Response(
+                content=upstream.content,
+                status_code=upstream.status_code,
+                headers=resp_headers,
+                media_type="text/plain",
+            )
         return Response(
             content=upstream.content,
             status_code=upstream.status_code,

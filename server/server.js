@@ -543,12 +543,22 @@ function verifyAndDecodeShopierOsb(rawRes, rawHash) {
     }
   }
 
+  const hasAnyOrderData = Boolean(
+    decodedJson.orderid ||
+      decodedJson.order_id ||
+      decodedJson.platform_order_id ||
+      decodedJson.orderId ||
+      decodedJson.price ||
+      decodedJson.total_order_value ||
+      decodedJson.email
+  );
   const isTestOnly =
-    Boolean(decodedJson.test) &&
-    !decodedJson.orderid &&
-    !decodedJson.order_id &&
-    !decodedJson.price &&
-    !decodedJson.total_order_value;
+    !hasAnyOrderData ||
+    (Boolean(decodedJson.test) &&
+      !decodedJson.orderid &&
+      !decodedJson.order_id &&
+      !decodedJson.price &&
+      !decodedJson.total_order_value);
   return { ok: true, hmacMatched: sigValid, isTestPing: isTestOnly, payload: decodedJson };
 }
 
@@ -2629,7 +2639,7 @@ function createServer() {
       return;
     }
 
-    if (parsedUrl.pathname === "/api/shopier/webhook" || parsedUrl.pathname === "/webhook/shopier") {
+    if (parsedUrl.pathname === "/api/shopier/webhook" || parsedUrl.pathname === "/api/shopier/webhook/" || parsedUrl.pathname === "/webhook/shopier" || parsedUrl.pathname === "/webhook/shopier/") {
       if (req.method === "GET" || req.method === "HEAD") {
         res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
         res.end(req.method === "HEAD" ? undefined : "success");
