@@ -143,12 +143,18 @@ async def http_proxy(request: Request, full_path: str = "") -> Response:
             headers=headers,
             content=body,
         )
+        raw_ct = upstream.headers.get("content-type")
         resp_headers = {
             k: v
             for k, v in upstream.headers.items()
-            if k.lower() not in {"content-encoding", "transfer-encoding", "content-length", "connection"}
+            if k.lower() not in {"content-encoding", "transfer-encoding", "content-length", "content-type", "connection"}
         }
-        return Response(content=upstream.content, status_code=upstream.status_code, headers=resp_headers)
+        return Response(
+            content=upstream.content,
+            status_code=upstream.status_code,
+            headers=resp_headers,
+            media_type=raw_ct,
+        )
     except Exception as exc:
         return Response(content=f"Upstream unavailable: {exc}", status_code=503)
 

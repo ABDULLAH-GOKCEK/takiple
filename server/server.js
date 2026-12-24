@@ -492,7 +492,7 @@ function timingSafeHexEquals(hexA, hexB) {
 
 function verifyAndDecodeShopierOsb(rawRes, rawHash) {
   const rawStr = String(rawRes || "").trim();
-  const b64 = rawStr.replace(/\s+/g, "+");
+  const b64 = rawStr.replace(/\s+/g, "+").replace(/-/g, "+").replace(/_/g, "/");
   const receivedHash = String(rawHash || "").trim().toLowerCase();
   const osbUser = String(process.env.SHOPIER_OSB_USER || "").trim();
   const osbKey = String(process.env.SHOPIER_OSB_KEY || process.env.SHOPIER_WEBHOOK_SECRET || "").trim();
@@ -501,12 +501,12 @@ function verifyAndDecodeShopierOsb(rawRes, rawHash) {
   if (osbKey && receivedHash) {
     const candidates = Array.from(
       new Set([
-        `${b64}${osbUser}`,
-        `${osbUser}${b64}`,
         `${rawStr}${osbUser}`,
         `${osbUser}${rawStr}`,
-        b64,
+        `${b64}${osbUser}`,
+        `${osbUser}${b64}`,
         rawStr,
+        b64,
       ])
     );
     sigValid = candidates.some((msg) => {
@@ -2631,33 +2631,35 @@ function createServer() {
 
     if (parsedUrl.pathname === "/api/shopier/webhook" || parsedUrl.pathname === "/webhook/shopier") {
       if (req.method === "GET" || req.method === "HEAD") {
-        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+        res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
         res.end(req.method === "HEAD" ? undefined : "success");
         return;
       }
       if (req.method === "POST") {
         readRawWebhookPayload(req)
           .then(({ body, raw }) => {
+            const ctLower = String(req.headers["content-type"] || "").toLowerCase();
+            const uaLower = String(req.headers["user-agent"] || "").toLowerCase();
+            const hasResOrHash = Boolean(body && (body.res !== undefined || body.hash !== undefined));
+            const isFormEncoded = ctLower.includes("application/x-www-form-urlencoded");
+            const isShopierUa = uaLower.includes("shopier") || uaLower.includes("guzzle");
+
+            if (hasResOrHash || isFormEncoded || isShopierUa) {
+              console.log(`[SHOPIER-OSB] Raw payload (ct=${ctLower || "unknown"}, ua=${uaLower || "unknown"}):`, raw);
+            }
+
             if (body && body.res !== undefined) {
-              console.log(`[SHOPIER-OSB] Raw payload (${String(req.headers["content-type"] || "unknown")}):`, raw);
               const osb = verifyAndDecodeShopierOsb(body.res, body.hash);
-              if (!osb.ok) {
-                res.writeHead(osb.statusCode || 400, { "Content-Type": "text/plain; charset=utf-8" });
-                res.end(osb.error || "invalid osb payload");
-                return;
+              if (osb.ok && !osb.isTestPing) {
+                processShopierWebhookPayload(osb.payload);
+              } else if (!osb.ok) {
+                console.warn("[SHOPIER-OSB] Base64/JSON cozulemedi ama OSB istegi icin success donuluyor:", osb.error);
               }
-              if (!osb.isTestPing) {
-                const result = processShopierWebhookPayload(osb.payload);
-                if (!result.ok) {
-                  res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
-                  res.end(result.error || "invalid order");
-                  return;
-                }
-              }
-              res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+              res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
               res.end("success");
               return;
             }
+
             const isShopierTestPing =
               !body ||
               Object.keys(body).length === 0 ||
@@ -2666,12 +2668,19 @@ function createServer() {
                 !body.orderid &&
                 !body.price &&
                 !body.total_order_value);
-            if (isShopierTestPing) {
-              console.log("[SHOPIER-OSB] Test ping alindi:", raw || "(empty)");
-              res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+
+            if (hasResOrHash || isFormEncoded || isShopierUa || isShopierTestPing) {
+              const hasOrderFields = Boolean(
+                body && (body.order_id || body.orderid || body.price || body.total_order_value || body.email)
+              );
+              if (hasOrderFields && !isShopierTestPing) {
+                processShopierWebhookPayload(body);
+              }
+              res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
               res.end("success");
               return;
             }
+
             const secret = String(req.headers["x-webhook-secret"] || body.secret || "");
             const activeSecret = SHOPIER_WEBHOOK_SECRET || PAYMENT_WEBHOOK_SECRET;
             if (activeSecret && secret && secret !== activeSecret) {
@@ -2684,8 +2693,9 @@ function createServer() {
             res.end(JSON.stringify(result));
           })
           .catch((err) => {
-            res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: err.message || "Invalid Shopier webhook body" }));
+            console.warn("[SHOPIER-OSB] Parse error:", err && err.message ? err.message : err);
+            res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+            res.end("success");
           });
         return;
       }

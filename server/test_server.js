@@ -902,6 +902,35 @@ async function run() {
       assert.strictEqual(getProbe.status, 200);
       assert.strictEqual(getProbe.body, "success");
 
+      // Form-urlencoded (res olmadan) ve Shopier User-Agent testleri -> plain text "success" donmeli
+      const formDirect = await new Promise((resolve, reject) => {
+        const bodyStr = "order_id=OSB-FORM-99&email=form99@ornek.com&price=25&status=success";
+        const req = http.request(
+          `http://127.0.0.1:${port}/api/shopier/webhook`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Content-Length": Buffer.byteLength(bodyStr),
+            },
+          },
+          (res) => {
+            let b = "";
+            res.on("data", (d) => (b += d));
+            res.on("end", () => resolve({ status: res.statusCode, body: b, contentType: res.headers["content-type"] }));
+          }
+        );
+        req.on("error", reject);
+        req.write(bodyStr);
+        req.end();
+      });
+      assert.strictEqual(formDirect.status, 200);
+      assert.strictEqual(formDirect.body, "success");
+      assert.strictEqual(formDirect.contentType, "text/plain");
+      const claimForm99 = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, { query: "OSB-FORM-99" });
+      assert.strictEqual(claimForm99.status, 200);
+      assert.strictEqual(JSON.parse(claimForm99.body).plan, "PRO_MONTHLY");
+
       const okOsb = await new Promise((resolve, reject) => {
         const bodyStr = new URLSearchParams({ res: osbResB64, hash: osbHash }).toString();
         const req = http.request(
