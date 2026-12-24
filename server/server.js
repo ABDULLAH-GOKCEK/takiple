@@ -696,7 +696,31 @@ function readJsonBody(req, limitBytes = 16 * 1024) {
   });
 }
 
-// JSON + Shopier/PayTR form-urlencoded webhook gövdesi okuyucu (ham gövdeyi korur).
+function parseMultipartFormFields(raw, contentType) {
+  const bMatch = String(contentType || "").match(/boundary=([^\s;]+)/i);
+  const boundary = bMatch ? bMatch[1].replace(/^["']|["']$/g, "") : "";
+  const obj = {};
+  if (boundary) {
+    const parts = raw.split(`--${boundary}`);
+    for (const part of parts) {
+      const nameMatch = part.match(/Content-Disposition:\s*form-data;\s*name="([^"]+)"/i);
+      if (!nameMatch) continue;
+      const sepIdx = part.search(/\r?\n\r?\n/);
+      if (sepIdx === -1) continue;
+      const val = part.slice(sepIdx).replace(/^(?:\r?\n)+/, "").replace(/(?:\r?\n)+$/, "");
+      obj[nameMatch[1]] = val;
+    }
+    if (Object.keys(obj).length > 0) return obj;
+  }
+  const regex = /name="([^"]+)"(?:\r?\n){2}([\s\S]*?)(?=\r?\n--|\s*$)/g;
+  let m;
+  while ((m = regex.exec(raw)) !== null) {
+    obj[m[1]] = String(m[2] || "").replace(/(?:\r?\n)+$/, "");
+  }
+  return obj;
+}
+
+// JSON + Shopier/PayTR form-urlencoded / multipart webhook gövdesi okuyucu (ham gövdeyi korur).
 function readRawWebhookPayload(req, limitBytes = 128 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -713,7 +737,11 @@ function readRawWebhookPayload(req, limitBytes = 128 * 1024) {
     req.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8").trim();
       if (!raw) return resolve({ body: {}, raw: "" });
-      const ct = String(req.headers["content-type"] || "").toLowerCase();
+      const rawCt = String(req.headers["content-type"] || "");
+      const ct = rawCt.toLowerCase();
+      if (ct.includes("multipart/form-data") || raw.includes("Content-Disposition: form-data")) {
+        return resolve({ body: parseMultipartFormFields(raw, rawCt), raw });
+      }
       if (ct.includes("application/x-www-form-urlencoded") || (!raw.startsWith("{") && raw.includes("="))) {
         const params = new URLSearchParams(raw);
         const obj = {};
@@ -2640,7 +2668,13 @@ function createServer() {
     }
 
     if (parsedUrl.pathname === "/api/shopier/webhook" || parsedUrl.pathname === "/api/shopier/webhook/" || parsedUrl.pathname === "/webhook/shopier" || parsedUrl.pathname === "/webhook/shopier/") {
+      const qObj = Object.fromEntries(parsedUrl.searchParams.entries());
       if (req.method === "GET" || req.method === "HEAD") {
+        console.log(`[SHOPIER-OSB] Incoming ${req.method} ${parsedUrl.pathname} query=${JSON.stringify(qObj)}`);
+        if (qObj.res !== undefined) {
+          const osb = verifyAndDecodeShopierOsb(qObj.res, qObj.hash);
+          if (osb.ok && !osb.isTestPing) processShopierWebhookPayload(osb.payload);
+        }
         res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
         res.end(req.method === "HEAD" ? undefined : "success");
         return;
@@ -2648,22 +2682,17 @@ function createServer() {
       if (req.method === "POST") {
         readRawWebhookPayload(req)
           .then(({ body, raw }) => {
+            const merged = { ...qObj, ...(body && typeof body === "object" ? body : {}) };
             const ctLower = String(req.headers["content-type"] || "").toLowerCase();
             const uaLower = String(req.headers["user-agent"] || "").toLowerCase();
-            const hasResOrHash = Boolean(body && (body.res !== undefined || body.hash !== undefined));
-            const isFormEncoded = ctLower.includes("application/x-www-form-urlencoded");
-            const isShopierUa = uaLower.includes("shopier") || uaLower.includes("guzzle");
+            console.log(`[SHOPIER-OSB] Incoming POST ${parsedUrl.pathname} ct=${ctLower || "unknown"} ua=${uaLower || "unknown"} query=${JSON.stringify(qObj)} raw=${raw}`);
 
-            if (hasResOrHash || isFormEncoded || isShopierUa) {
-              console.log(`[SHOPIER-OSB] Raw payload (ct=${ctLower || "unknown"}, ua=${uaLower || "unknown"}):`, raw);
-            }
-
-            if (body && body.res !== undefined) {
-              const osb = verifyAndDecodeShopierOsb(body.res, body.hash);
+            if (merged.res !== undefined) {
+              const osb = verifyAndDecodeShopierOsb(merged.res, merged.hash);
               if (osb.ok && !osb.isTestPing) {
                 processShopierWebhookPayload(osb.payload);
               } else if (!osb.ok) {
-                console.warn("[SHOPIER-OSB] Base64/JSON cozulemedi ama OSB istegi icin success donuluyor:", osb.error);
+                console.warn("[SHOPIER-OSB] Base64/JSON cozulemedi:", osb.error);
               }
               res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
               res.end("success");
@@ -2671,36 +2700,21 @@ function createServer() {
             }
 
             const isShopierTestPing =
-              !body ||
-              Object.keys(body).length === 0 ||
-              ((body.test !== undefined || body.event === "test" || body.type === "test") &&
-                !body.order_id &&
-                !body.orderid &&
-                !body.price &&
-                !body.total_order_value);
+              Object.keys(merged).length === 0 ||
+              ((merged.test !== undefined || merged.event === "test" || merged.type === "test") &&
+                !merged.order_id &&
+                !merged.orderid &&
+                !merged.price &&
+                !merged.total_order_value);
 
-            if (hasResOrHash || isFormEncoded || isShopierUa || isShopierTestPing) {
-              const hasOrderFields = Boolean(
-                body && (body.order_id || body.orderid || body.price || body.total_order_value || body.email)
-              );
-              if (hasOrderFields && !isShopierTestPing) {
-                processShopierWebhookPayload(body);
-              }
-              res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
-              res.end("success");
-              return;
+            const hasOrderFields = Boolean(
+              merged.order_id || merged.orderid || merged.price || merged.total_order_value || merged.email
+            );
+            if (hasOrderFields && !isShopierTestPing) {
+              processShopierWebhookPayload(merged);
             }
-
-            const secret = String(req.headers["x-webhook-secret"] || body.secret || "");
-            const activeSecret = SHOPIER_WEBHOOK_SECRET || PAYMENT_WEBHOOK_SECRET;
-            if (activeSecret && secret && secret !== activeSecret) {
-              res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
-              res.end(JSON.stringify({ ok: false, error: "Geçersiz Shopier webhook imzası." }));
-              return;
-            }
-            const result = processShopierWebhookPayload(body);
-            res.writeHead(result.ok ? 200 : 400, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-            res.end(JSON.stringify(result));
+            res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+            res.end("success");
           })
           .catch((err) => {
             console.warn("[SHOPIER-OSB] Parse error:", err && err.message ? err.message : err);
@@ -2709,6 +2723,9 @@ function createServer() {
           });
         return;
       }
+      res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+      res.end("success");
+      return;
     }
 
     if (parsedUrl.pathname === "/api/claim-order" && req.method === "POST") {

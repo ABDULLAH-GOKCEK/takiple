@@ -136,6 +136,15 @@ async def http_proxy(request: Request, full_path: str = "") -> Response:
         if k.lower() not in {"host", "content-length", "connection"}
     }
     body = await request.body()
+    clean_path = full_path.strip("/")
+    if clean_path in {"api/shopier/webhook", "webhook/shopier"}:
+        ct_in = request.headers.get("content-type", "")
+        ua_in = request.headers.get("user-agent", "")
+        print(
+            f"[HF-BRIDGE-SHOPIER] {request.method} /{clean_path} q={request.url.query!r} "
+            f"ct={ct_in!r} ua={ua_in!r} body={body[:1500]!r}",
+            flush=True,
+        )
     try:
         upstream = await http_client.request(
             method=request.method,
@@ -149,7 +158,6 @@ async def http_proxy(request: Request, full_path: str = "") -> Response:
             for k, v in upstream.headers.items()
             if k.lower() not in {"content-encoding", "transfer-encoding", "content-length", "content-type", "connection"}
         }
-        clean_path = full_path.strip("/")
         if clean_path in {"api/shopier/webhook", "webhook/shopier"} and (
             "text/plain" in raw_ct.lower() or upstream.content.strip() == b"success"
         ):

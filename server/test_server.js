@@ -773,6 +773,7 @@ async function run() {
     assert(checkoutAfterCfg.body.includes("https://api.whatsapp.com/send?phone=905551234567&amp;text="));
 
     // v1.2.0: Shopier otomatik webhook (/api/shopier/webhook & /webhook/shopier) + /api/claim-order + admin listesi
+    // Tum webhook yanitlari Shopier standardina uygun olarak HTTP 200 text/plain "success" donmelidir.
     const shpMonthly = await httpPostJson(`http://127.0.0.1:${port}/api/shopier/webhook`, {
       order_id: "SHP-25-TEST",
       email: "aylik@ornek.com",
@@ -782,9 +783,7 @@ async function run() {
       note: "",
     });
     assert.strictEqual(shpMonthly.status, 200);
-    const shpMonthlyJson = JSON.parse(shpMonthly.body);
-    assert.strictEqual(shpMonthlyJson.order.plan, "PRO_MONTHLY");
-    assert(shpMonthlyJson.order.code.startsWith("EG-GIFT-"));
+    assert.strictEqual(shpMonthly.body, "success");
 
     const shpYearly = await httpPostJson(`http://127.0.0.1:${port}/webhook/shopier`, {
       order_id: "SHP-150-TEST",
@@ -795,22 +794,24 @@ async function run() {
       buyer_note: "Henuz indirmedim",
     });
     assert.strictEqual(shpYearly.status, 200);
-    const shpYearlyJson = JSON.parse(shpYearly.body);
-    assert.strictEqual(shpYearlyJson.order.plan, "PRO_YEARLY");
-    assert(shpYearlyJson.order.code.startsWith("EG-GIFT-"));
+    assert.strictEqual(shpYearly.body, "success");
 
     const claimByEmail = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, {
       query: "veli@example.com",
     });
     assert.strictEqual(claimByEmail.status, 200);
-    const claimedCode = JSON.parse(claimByEmail.body).code;
-    assert.strictEqual(claimedCode, shpYearlyJson.order.code);
+    const claimByEmailJson = JSON.parse(claimByEmail.body);
+    assert.strictEqual(claimByEmailJson.plan, "PRO_YEARLY");
+    const claimedCode = claimByEmailJson.code;
+    assert(claimedCode.startsWith("EG-GIFT-"));
 
     const claimByOrderId = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, {
       query: "SHP-25-TEST",
     });
     assert.strictEqual(claimByOrderId.status, 200);
-    assert.strictEqual(JSON.parse(claimByOrderId.body).code, shpMonthlyJson.order.code);
+    const claimMonthlyJson = JSON.parse(claimByOrderId.body);
+    assert.strictEqual(claimMonthlyJson.plan, "PRO_MONTHLY");
+    assert(claimMonthlyJson.code.startsWith("EG-GIFT-"));
 
     const redeemShopierGift = await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
       familyCode: "family-qr-114",
@@ -835,8 +836,11 @@ async function run() {
       note: "Aile kodum FAM-QR-114",
     });
     assert.strictEqual(shpSchool.status, 200);
-    assert.strictEqual(JSON.parse(shpSchool.body).order.plan, "SCHOOL");
-    assert(JSON.parse(shpSchool.body).order.code.startsWith("EG-SCHOOL-"));
+    assert.strictEqual(shpSchool.body, "success");
+    const claimSchool = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, { query: "SHP-500-TEST" });
+    assert.strictEqual(claimSchool.status, 200);
+    assert.strictEqual(JSON.parse(claimSchool.body).plan, "SCHOOL");
+    assert(JSON.parse(claimSchool.body).code.startsWith("EG-SCHOOL-"));
 
     const adminShopierOrders = await httpPostJson(`http://127.0.0.1:${port}/api/admin/shopier-orders`, { adminKey });
     assert.strictEqual(adminShopierOrders.status, 200);
@@ -1028,6 +1032,53 @@ async function run() {
       const testPing = await httpPostJson(`http://127.0.0.1:${port}/api/shopier/webhook`, { test: true });
       assert.strictEqual(testPing.status, 200);
       assert.strictEqual(testPing.body, "success");
+
+      // multipart/form-data Shopier/Guzzle OSB istegi testi
+      const mpB64 = Buffer.from(JSON.stringify({
+        orderid: "OSB-MP-5566",
+        email: "mp@ornek.com",
+        price: "150",
+        note: "",
+      }), "utf8").toString("base64");
+      const mpBoundary = "----ShopierBoundary7MA4YWxkTrZu0gW";
+      const mpBody = [
+        `--${mpBoundary}`,
+        'Content-Disposition: form-data; name="res"',
+        "",
+        mpB64,
+        `--${mpBoundary}`,
+        'Content-Disposition: form-data; name="hash"',
+        "",
+        "test",
+        `--${mpBoundary}--`,
+        "",
+      ].join("\r\n");
+      const mpRes = await new Promise((resolve, reject) => {
+        const req = http.request(
+          `http://127.0.0.1:${port}/api/shopier/webhook`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": `multipart/form-data; boundary=${mpBoundary}`,
+              "Content-Length": Buffer.byteLength(mpBody),
+            },
+          },
+          (res) => {
+            let b = "";
+            res.on("data", (d) => (b += d));
+            res.on("end", () => resolve({ status: res.statusCode, body: b, contentType: res.headers["content-type"] }));
+          }
+        );
+        req.on("error", reject);
+        req.write(mpBody);
+        req.end();
+      });
+      assert.strictEqual(mpRes.status, 200);
+      assert.strictEqual(mpRes.body, "success");
+      assert.strictEqual(mpRes.contentType, "text/plain");
+      const claimMp = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, { query: "OSB-MP-5566" });
+      assert.strictEqual(claimMp.status, 200);
+      assert.strictEqual(JSON.parse(claimMp.body).plan, "PRO_YEARLY");
     } finally {
       delete process.env.SHOPIER_OSB_USER;
       delete process.env.SHOPIER_OSB_KEY;
