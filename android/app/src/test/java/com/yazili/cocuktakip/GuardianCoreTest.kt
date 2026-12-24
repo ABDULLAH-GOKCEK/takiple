@@ -654,13 +654,27 @@ class GuardianCoreTest {
         assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["PRO_YEARLY"])
         assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["SCHOOL"])
         assertEquals(30, LicenseGenerator.PLAN_DURATION_DAYS["GIFT_1M"])
+        assertEquals(7, LicenseGenerator.PLAN_DURATION_DAYS["GIFT_7D"])
         assertEquals(365, LicenseGenerator.PLAN_DURATION_DAYS["GIFT_1Y"])
         assertEquals(3650, LicenseGenerator.PLAN_DURATION_DAYS["VIP_FAMILY"])
+        assertEquals(36500, LicenseGenerator.PLAN_DURATION_DAYS["LIFETIME"])
         val vipKey = LicenseGenerator.generateLicenseKey("VIP_FAMILY", LicenseGenerator.turkeyTodayKey())
         val vipRes = LicenseGenerator.verifyLicenseKey(vipKey)
         assertTrue(vipRes.reason, vipRes.valid)
         assertEquals("VIP_FAMILY", vipRes.plan)
         assertEquals(3650, vipRes.durationDays)
+
+        val lifeKey = LicenseGenerator.generateLicenseKey("LIFETIME", LicenseGenerator.turkeyTodayKey())
+        val lifeRes = LicenseGenerator.verifyLicenseKey(lifeKey)
+        assertTrue(lifeRes.reason, lifeRes.valid)
+        assertEquals("LIFETIME", lifeRes.plan)
+        assertEquals(36500, lifeRes.durationDays)
+
+        val gift7Key = LicenseGenerator.generateLicenseKey("GIFT_7D", LicenseGenerator.turkeyTodayKey())
+        val gift7Res = LicenseGenerator.verifyLicenseKey(gift7Key)
+        assertTrue(gift7Res.reason, gift7Res.valid)
+        assertEquals("GIFT_7D", gift7Res.plan)
+        assertEquals(7, gift7Res.durationDays)
     }
 
     @Test

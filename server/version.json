@@ -1,7 +1,7 @@
 {
-  "versionCode": 32,
-  "versionName": "1.1.8",
+  "versionCode": 33,
+  "versionName": "1.1.9",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.1.8: Türkçe Eğitim Kilidi metni düzeltildi, Uyku & Okul rutini bağımsız düzenlenebilir yapıldı, ₺25/₺150 makul fiyatlar ve Kredi Kartı ödeme sekmesi eklendi.",
+  "releaseNotes": "EvlatGüvende v1.1.9: Tüm paketler seçilebilir Shopier POS + WhatsApp danışma hattı, 7g/30g/365g/Ömür Boyu hediye kodları, okul saatinde anında oyun engelleme ve ayar/kaldırma ekranlarında Veli PIN kilidi.",
   "mandatory": false
 }

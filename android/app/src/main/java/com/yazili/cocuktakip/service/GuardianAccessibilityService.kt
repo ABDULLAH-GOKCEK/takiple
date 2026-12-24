@@ -18,6 +18,8 @@ class GuardianAccessibilityService : AccessibilityService() {
 
     private var lastAnalyzedHash: Int = 0
     private var lastAnalyzeTimeMs: Long = 0L
+    private var lastBlockCheckMs: Long = 0L
+    private var lastBlockedPkg: String = ""
 
     private val browserPackages = setOf(
         "com.android.chrome",
@@ -53,15 +55,27 @@ class GuardianAccessibilityService : AccessibilityService() {
         "com.google.android.packageinstaller",
         "com.miui.packageinstaller",
         "com.samsung.android.packageinstaller",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.vpndialogs",
+        "com.miui.securitycenter",
+        "com.coloros.safecenter",
+        "com.oplus.safecenter",
+        "com.samsung.android.lool",
+        "com.huawei.systemmanager",
         "com.android.vending"
     )
 
     private val tamperKeywords = listOf(
-        "kaldır", "uninstall", "devre dışı", "disable", "durdur", "zorla durdur", "durmaya zorla",
-        "force stop", "verileri temizle", "depolamayı temizle", "clear data", "clear storage",
-        "cihaz yöneticisi", "device admin", "erişilebilirlik", "accessibility",
-        "bildirim erişimi", "notification access", "kaldırılsın mı", "uygulama bilgileri",
-        "app info", "kısıtlı ayarlar", "restricted settings", "bağlantıyı kes", "vpn"
+        "kaldır", "kaldir", "uninstall", "devre dışı", "devre disi", "disable",
+        "durdur", "zorla durdur", "durmaya zorla", "force stop", "verileri temizle",
+        "depolamayı temizle", "clear data", "clear storage", "cihaz yöneticisi",
+        "cihaz yöneticileri", "device admin", "erişilebilirlik", "erisilebilirlik",
+        "accessibility", "kullanım erişimi", "kullanim erisimi", "usage access",
+        "kullanım verilerine erişim", "bildirim erişimi", "notification access",
+        "kaldırılsın mı", "uygulama bilgileri", "app info", "kısıtlı ayarlar",
+        "restricted settings", "bağlantıyı kes", "disconnect", "her zaman açık vpn",
+        "always-on vpn", "vpn", "üstte göster", "display over other apps"
     )
 
     private val essentialSystemPackages = setOf(
@@ -120,64 +134,80 @@ class GuardianAccessibilityService : AccessibilityService() {
         if (cur.role != DeviceRole.CHILD || !cur.isProtectionActive || cur.isManualUnlocked) return
         if (pkg in essentialSystemPackages || repo.isEssentialSystemPackage(pkg)) return
 
-        // 0. Kaldırma ve Pasif Bırakma Koruması (Veli PIN olmadan Ayarlar / Paket Yükleyici erişimini engelle)
+        // 0. Kaldırma, Durdurma, İzin Kapatma & VPN Değişikliği Ekranlarında Anında Veli PIN Kilidi
+        // (Veliye gereksiz uyarı bildirimi göndermez; doğrudan tam ekran PIN ister.)
         if (pkg in settingsAndInstallerPackages && repo.isTamperProtectedNow()) {
             val rootCheck = rootInActiveWindow
             if (rootCheck != null) {
                 val sb = StringBuilder()
-                collectVisibleTexts(rootCheck, sb, maxNodes = 80, maxChars = 800)
+                collectVisibleTexts(rootCheck, sb, maxNodes = 80, maxChars = 900)
                 val screenText = sb.toString().lowercase()
                 val touchesApp = screenText.contains("evlatgüvende") ||
                     screenText.contains("evlatguvende") ||
                     screenText.contains("kalkanrehber") ||
                     screenText.contains("bilgepusula") ||
-                    screenText.contains("kalkan") ||
-                    screenText.contains("com.yazili.cocuktakip") ||
-                    screenText.contains("cihaz yöneticisi") ||
-                    screenText.contains("device admin")
+                    screenText.contains("com.yazili.cocuktakip")
+                val isVpnDialog = pkg == "com.android.vpndialogs" ||
+                    (screenText.contains("vpn") && (screenText.contains("bağlantıyı kes") || screenText.contains("disconnect") || screenText.contains("her zaman açık") || screenText.contains("always-on")))
+                val isDeviceAdminOrAccessScreen = screenText.contains("cihaz yöneticisi") ||
+                    screenText.contains("cihaz yöneticileri") ||
+                    screenText.contains("device admin") ||
+                    screenText.contains("erişilebilirlik") ||
+                    screenText.contains("accessibility") ||
+                    screenText.contains("kullanım erişimi") ||
+                    screenText.contains("usage access") ||
+                    screenText.contains("kullanım verilerine erişim")
                 val hasTamperAction = tamperKeywords.any { screenText.contains(it) }
-                if (touchesApp && hasTamperAction) {
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                    OverlayLockManager.showLock(
+                if ((touchesApp && hasTamperAction) || (touchesApp && isDeviceAdminOrAccessScreen) || isVpnDialog) {
+                    OverlayLockManager.showTamperPinLock(
                         this,
-                        "EvlatGüvende veli PIN'i olmadan kaldırılamaz, durdurulamaz veya ayarları değiştirilemez!"
-                    )
-                    repo.reportTamperAttempt("Ayarlar / Paket Yükleyici üzerinden EvlatGüvende değişiklik veya kaldırma denemesi ($pkg)")
+                        "EvlatGüvende kaldırma, durdurma veya koruma izinlerini değiştirmek için Veli PIN kodunu girin."
+                    ) {
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                    }
                     return
                 }
             }
         }
 
-        // 1. Anlık uygulama engelleme & Kilit kontrolü
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val recentHome = OverlayLockManager.wasRecentHomeRedirect()
+        // 1. Anlık uygulama engelleme & Okul Modu / Kilit kontrolü
+        val nowMs = System.currentTimeMillis()
+        val shouldCheckBlock = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+                (pkg != lastBlockedPkg || nowMs - lastBlockCheckMs >= 650L))
+        if (shouldCheckBlock) {
+            lastBlockCheckMs = nowMs
+            val recentHome = OverlayLockManager.wasRecentHomeRedirect(pkg)
             val (blocked, reason) = repo.isAppCurrentlyBlocked(pkg)
 
             if (blocked) {
+                lastBlockedPkg = pkg
                 if (recentHome) {
                     return
                 }
                 val curAfter = repo.state.value
                 if (curAfter.isDeviceLocked && !OverlayLockManager.isPowerMenuSuppressed()) {
-                    OverlayLockManager.noteHomeRedirect()
+                    OverlayLockManager.noteHomeRedirect(pkg)
                     val lockIntent = Intent(this, com.yazili.cocuktakip.MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                     }
                     startActivity(lockIntent)
                     OverlayLockManager.showLock(this, reason ?: "Bu uygulama engellendi")
                 } else if (!curAfter.isDeviceLocked) {
-                    OverlayLockManager.noteHomeRedirect()
+                    OverlayLockManager.noteHomeRedirect(pkg)
                     if (curAfter.eduRedirectGateActive) {
                         val redirectIntent = Intent(this, com.yazili.cocuktakip.MainActivity::class.java).apply {
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                         }
                         startActivity(redirectIntent)
                     } else {
-                        repo.reportBlockedAppAttempt(pkg, reason ?: "Yasaklı uygulama")
+                        if (!curAfter.activeSchoolRoutine && !curAfter.studyModeActive) {
+                            repo.reportBlockedAppAttempt(pkg, reason ?: "Yasaklı uygulama")
+                        }
                         performGlobalAction(GLOBAL_ACTION_HOME)
                         OverlayLockManager.showSmartAppWarning(
                             this,
-                            "Uygulama Kısıtlaması",
+                            if (curAfter.activeSchoolRoutine || curAfter.studyModeActive) "🏫 Okul / Ders Modu Aktif" else "Uygulama Kısıtlaması",
                             reason ?: "Bu uygulama erişimi veliniz tarafından yasaklanmıştır."
                         )
                     }

@@ -1937,6 +1937,29 @@ class GuardianRepository private constructor(private val appContext: Context) {
         return st.appRules.any { it.packageName == packageName && it.category == AppCategory.EDUCATION && packageName in task.allowedEduPackages }
     }
 
+    /**
+     * Okul / Ders saatinde yalnızca beyaz listedeki eğitim uygulamalarına
+     * (MEBİ, EBA, Derslig, Okulistik, Morpa Kampüs, sözlük/hesap makinesi ve velinin izin verdiği eğitim uygulamaları)
+     * izin verir; sosyal medya, video/eğlence ve oyunları engeller.
+     */
+    fun isSchoolAllowedPackage(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        if (isEssentialSystemPackage(packageName) || packageName == appContext.packageName) return true
+        if (isEducationWhitelistedPackage(packageName)) return true
+
+        val lower = packageName.lowercase()
+        val builtInEduTokens = listOf(
+            "mebi", "tr.gov.eba", "derslig", "okulistik", "morpa",
+            "khanacademy", "duolingo", "vitaminegitim", "vitamin",
+            "sozluk", "tdk", "dictionary", "calculator", "hesapmakinesi",
+            "popupcalculator", "android.calculator"
+        )
+        if (builtInEduTokens.any { lower.contains(it) }) return true
+
+        val rule = _state.value.appRules.find { it.packageName == packageName }
+        return rule != null && !rule.isBlocked && rule.category == AppCategory.EDUCATION
+    }
+
     fun recordEduRedirectSecondTick(seconds: Int = 1, sourceTitle: String = "Eğitim Platformu") {
         if (seconds <= 0) return
         val st = _state.value
@@ -3406,20 +3429,22 @@ class GuardianRepository private constructor(private val appContext: Context) {
             return true to (s.lockReason.ifBlank { "Cihaz veli tarafından kilitlendi" })
         }
 
-        // Kara Liste (Blacklist) mantığı: Yalnızca velinin açıkça yasakladığı veya günlük limiti dolan uygulamalar engellenir.
-        val rule = s.appRules.find { it.packageName == packageName } ?: return false to null
-        if (rule.isBlocked) {
+        val rule = s.appRules.find { it.packageName == packageName }
+        if (rule?.isBlocked == true) {
             return true to "Bu uygulama erişimi veliniz tarafından yasaklanmıştır (${rule.appName})"
         }
-        if (rule.dailyLimitMinutes > 0 && rule.usedMinutesToday >= rule.dailyLimitMinutes) {
+        if (rule != null && rule.dailyLimitMinutes > 0 && rule.usedMinutesToday >= rule.dailyLimitMinutes) {
             return true to "Bu uygulama için günlük süreniz dolmuştur (${rule.appName} - ${rule.dailyLimitMinutes} dk)"
         }
+
+        // Okul / Ders Modu Aktifse: Yalnızca beyaz listedeki eğitim uygulamalarına izin verilir;
+        // sosyal medya, video/eğlence ve eğitim dışındaki tüm oyunlar (appRules'ta olmasa bile) anında engellenir.
         val studyActiveNow = s.studyModeActive ||
             isScheduleBlockingNow(s.schedules, ScheduleMode.STUDY_MODE) ||
             isWeeklyScheduleBlockingNow(s.weeklySchedules, ScheduleMode.STUDY_MODE) ||
             s.activeSchoolRoutine
-        if (studyActiveNow && rule.category != AppCategory.EDUCATION && rule.category != AppCategory.COMMUNICATION) {
-            return true to "Ders Modu aktif: Sadece eğitim ve iletişim uygulamaları açık"
+        if (studyActiveNow && !isSchoolAllowedPackage(packageName)) {
+            return true to "Okul / Ders Saati Aktif: Yalnızca MEBİ, EBA, Derslig, Okulistik, Morpa, sözlük/hesap makinesi ve izinli eğitim uygulamaları açıktır."
         }
         return false to null
     }

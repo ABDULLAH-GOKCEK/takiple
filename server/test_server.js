@@ -717,8 +717,58 @@ async function run() {
     const checkoutPage = await httpGetText(`http://127.0.0.1:${port}/checkout`);
     assert.strictEqual(checkoutPage.status, 200);
     assert(checkoutPage.body.includes("Kredi / Banka Kartı"));
+    assert(checkoutPage.body.includes('data-plan="PRO_MONTHLY"'));
+    assert(checkoutPage.body.includes('data-plan="PRO_YEARLY"'));
+    assert(checkoutPage.body.includes('data-plan="SCHOOL"'));
+    assert(checkoutPage.body.includes("wa.me"));
     assert(checkoutPage.body.includes("₺25"));
     assert(checkoutPage.body.includes("₺150"));
+
+    // v1.1.9: 7 Gün / 30 Gün / 365 Gün / Ömür Boyu hediye kodu üretimi ve doğrulaması
+    const gift7Res = await httpPostJson(`http://127.0.0.1:${port}/api/admin/generate-gift-batch`, {
+      adminKey,
+      plan: "GIFT_7D",
+      count: 1,
+      note: "7 gunluk cekilis",
+    });
+    assert.strictEqual(gift7Res.status, 200);
+    const gift7Code = JSON.parse(gift7Res.body).coupons[0].code;
+    const redeem7 = await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: "family-qr-114",
+      code: gift7Code,
+    });
+    assert.strictEqual(redeem7.status, 200);
+    assert.strictEqual(JSON.parse(redeem7.body).plan, "GIFT_7D");
+    await waitForType(qrChild, (m) => m.data && m.data.type === "FAMILY_LICENSE_SYNC" && m.data.plan === "GIFT_7D");
+
+    const giftLifeRes = await httpPostJson(`http://127.0.0.1:${port}/api/admin/generate-gift-batch`, {
+      adminKey,
+      plan: "LIFETIME",
+      count: 1,
+      note: "Omur boyu VIP",
+    });
+    assert.strictEqual(giftLifeRes.status, 200);
+    const giftLifeCode = JSON.parse(giftLifeRes.body).coupons[0].code;
+    const redeemLife = await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: "family-qr-114",
+      code: giftLifeCode,
+    });
+    assert.strictEqual(redeemLife.status, 200);
+    assert.strictEqual(JSON.parse(redeemLife.body).plan, "LIFETIME");
+    await waitForType(qrChild, (m) => m.data && m.data.type === "FAMILY_LICENSE_SYNC" && m.data.plan === "LIFETIME");
+
+    // WhatsApp + POS link güncelleme testi (/admin/payment-config)
+    const cfgSave = await httpPostJson(`http://127.0.0.1:${port}/api/admin/payment-config`, {
+      adminKey,
+      shopierMonthlyUrl: "https://www.shopier.com/test-aylik-25",
+      whatsappPhone: "05551234567",
+    });
+    assert.strictEqual(cfgSave.status, 200);
+    const cfgJson = JSON.parse(cfgSave.body);
+    assert.strictEqual(cfgJson.paymentConfig.whatsappPhone, "905551234567");
+    const checkoutAfterCfg = await httpGetText(`http://127.0.0.1:${port}/checkout?plan=PRO_MONTHLY`);
+    assert(checkoutAfterCfg.body.includes("https://www.shopier.com/test-aylik-25"));
+    assert(checkoutAfterCfg.body.includes("https://wa.me/905551234567?text="));
 
     // v1.1.8: Kart ödeme talebi ve IBAN siparişi oluşturma + Admin onayı ile aile cihazlarını otomatik açma
     const cardOrdRes = await httpPostJson(`http://127.0.0.1:${port}/api/orders/create`, {

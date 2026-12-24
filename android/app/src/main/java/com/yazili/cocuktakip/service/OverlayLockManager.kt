@@ -50,20 +50,31 @@ object OverlayLockManager {
     private var lastHomeRedirectMs: Long = 0L
 
     @Volatile
+    private var lastHomeRedirectPkg: String = ""
+
+    @Volatile
     private var lastLockShowMs: Long = 0L
 
     @Volatile
     private var powerMenuSuppressUntilMs: Long = 0L
 
-    private const val HOME_REDIRECT_COOLDOWN_MS = 3000L
+    @Volatile
+    private var isTamperPinMode: Boolean = false
+
+    @Volatile
+    private var tamperCancelAction: (() -> Unit)? = null
+
+    private const val HOME_REDIRECT_COOLDOWN_MS = 2200L
     private const val LOCK_RESHOW_SUPPRESS_MS = 1500L
 
-    fun noteHomeRedirect() {
+    fun noteHomeRedirect(pkg: String = "") {
         lastHomeRedirectMs = System.currentTimeMillis()
+        lastHomeRedirectPkg = pkg
     }
 
-    fun wasRecentHomeRedirect(): Boolean {
-        return System.currentTimeMillis() - lastHomeRedirectMs < HOME_REDIRECT_COOLDOWN_MS
+    fun wasRecentHomeRedirect(pkg: String = ""): Boolean {
+        if (System.currentTimeMillis() - lastHomeRedirectMs >= HOME_REDIRECT_COOLDOWN_MS) return false
+        return pkg.isBlank() || lastHomeRedirectPkg.isBlank() || pkg == lastHomeRedirectPkg
     }
 
     fun shouldSuppressLockReshow(): Boolean {
@@ -86,23 +97,38 @@ object OverlayLockManager {
         hideSmartAppWarning(context)
     }
 
-    fun showLock(context: Context, reason: String) {
+    fun showTamperPinLock(context: Context, reason: String, onCancelToHome: (() -> Unit)? = null) {
+        showLock(context, reason, tamperPinMode = true, onCancelToHome = onCancelToHome)
+    }
+
+    fun showLock(
+        context: Context,
+        reason: String,
+        tamperPinMode: Boolean = false,
+        onCancelToHome: (() -> Unit)? = null
+    ) {
         if (isPowerMenuSuppressed()) return
         // Madde 4: Sonsuz döngü koruması — kısa süre önce HOME'a dönüldüyse veya
         // kilit çok yeni gösterildiyse tekrar gösterim bastırılır. MonitorService'in
         // periyodik kontrolü cooldown sonrasında kilidi gerektiğinde tekrar gösterir.
-        if (wasRecentHomeRedirect() && isShowing()) return
-        if (isShowing() && shouldSuppressLockReshow()) return
+        if (!tamperPinMode && wasRecentHomeRedirect() && isShowing()) return
+        if (isShowing() && isTamperPinMode == tamperPinMode && shouldSuppressLockReshow()) return
         markLockShown()
+        isTamperPinMode = tamperPinMode
+        tamperCancelAction = onCancelToHome
         val displayReason = reason.ifBlank {
-            "Dinlenme / Mola zamanı. Veli cihaz kilidini açana veya PIN girene kadar bekleyiniz."
+            if (tamperPinMode) {
+                "Kaldırma, durdurma veya izin değişikliği için Veli PIN kodunu girin."
+            } else {
+                "Dinlenme / Mola zamanı. Veli cihaz kilidini açana veya PIN girene kadar bekleyiniz."
+            }
         }
         mainHandler.post {
             if (isPowerMenuSuppressed()) return@post
             if (!Settings.canDrawOverlays(context)) return@post
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
-            // Pencere zaten ekrandaysa yok etme — metni güncelle, sanal klavye odağını koru
+            // Pencere zaten ekrandaysa ve mod değiştiyse yenile; aynı moddaysa metni güncelle
             if (lockView != null && lockView?.isAttachedToWindow == true) {
                 reasonTextView?.text = displayReason
                 return@post
@@ -119,13 +145,13 @@ object OverlayLockManager {
             }
 
             val iconText = TextView(context).apply {
-                text = "🛡️"
+                text = if (tamperPinMode) "🔒" else "🛡️"
                 textSize = 52f
                 gravity = Gravity.CENTER
             }
 
             val title = TextView(context).apply {
-                text = "Ekran Koruması Aktif"
+                text = if (tamperPinMode) "Veli PIN Doğrulaması Gerekli" else "Ekran Koruması Aktif"
                 textSize = 23f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
@@ -135,7 +161,7 @@ object OverlayLockManager {
 
             val reasonView = TextView(context).apply {
                 text = displayReason
-                textSize = 22f
+                textSize = if (tamperPinMode) 17f else 22f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#FCD34D"))
                 gravity = Gravity.CENTER
@@ -144,7 +170,7 @@ object OverlayLockManager {
             reasonTextView = reasonView
 
             val pinInput = EditText(context).apply {
-                hint = "Veli PIN (Korumayı Devre Dışı Bırak)"
+                hint = if (tamperPinMode) "Veli PIN Girin (Ayar İzni)" else "Veli PIN (Korumayı Devre Dışı Bırak)"
                 setHintTextColor(Color.parseColor("#94A3B8"))
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.parseColor("#1E3A5F"))
@@ -163,14 +189,35 @@ object OverlayLockManager {
                 imm.showSoftInput(pinInput, InputMethodManager.SHOW_IMPLICIT)
             }
 
+            fun exitTamperToHome() {
+                imm.hideSoftInputFromWindow(pinInput.windowToken, 0)
+                hide(context)
+                noteHomeRedirect("TAMPER_EXIT")
+                runCatching { tamperCancelAction?.invoke() }
+                val home = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                context.startActivity(home)
+            }
+
             val unlockBtn = Button(context).apply {
-                text = "Veli PIN Doğrula & Korumayı Durdur"
+                text = if (tamperPinMode) "Veli PIN Doğrula & Ayarı Aç" else "Veli PIN Doğrula & Korumayı Durdur"
                 setBackgroundColor(Color.parseColor("#0D9488"))
                 setTextColor(Color.WHITE)
                 setOnClickListener {
                     val repo = GuardianRepository.get(context)
                     val pin = pinInput.text.toString().trim()
-                    if (repo.unlockByParentPin(pin)) {
+                    if (isTamperPinMode) {
+                        if (repo.unlockTamperWithPin(pin)) {
+                            imm.hideSoftInputFromWindow(pinInput.windowToken, 0)
+                            hide(context)
+                        } else {
+                            pinInput.setText("")
+                            Toast.makeText(context, "Hatalı Veli PIN! Ana ekrana dönülüyor.", Toast.LENGTH_SHORT).show()
+                            exitTamperToHome()
+                        }
+                    } else if (repo.unlockByParentPin(pin)) {
                         imm.hideSoftInputFromWindow(pinInput.windowToken, 0)
                         hide(context)
                     } else {
@@ -180,10 +227,14 @@ object OverlayLockManager {
             }
 
             val homeBtn = Button(context).apply {
-                text = "Ana Ekrana Dön"
+                text = if (tamperPinMode) "İptal • Ana Ekrana Dön" else "Ana Ekrana Dön"
                 setBackgroundColor(Color.parseColor("#334155"))
                 setTextColor(Color.WHITE)
                 setOnClickListener {
+                    if (isTamperPinMode) {
+                        exitTamperToHome()
+                        return@setOnClickListener
+                    }
                     // Madde 4: Redirect döngüsünü kırmak için önce flag'i işaretle,
                     // sonra HOME'a dön. Kilit görünümü yalnızca isDeviceLocked değilse
                     // kapatılır; kilitli ise görünüm korunur ama HOME'a dönüş bir kez
@@ -205,6 +256,7 @@ object OverlayLockManager {
                 text = "🚨 Acil Durumda Veliye Seslen"
                 setBackgroundColor(Color.parseColor("#DC2626"))
                 setTextColor(Color.WHITE)
+                visibility = if (tamperPinMode) View.GONE else View.VISIBLE
                 setOnClickListener {
                     val nowEl = MonotonicClock.elapsedRealtimeMs()
                     // Ekran kilidi / uyandırma anındaki kazara dokunuşları engelle (2 sn açılış koruması + 2. onay)
@@ -252,6 +304,14 @@ object OverlayLockManager {
                 isFillViewport = true
                 setBackgroundColor(Color.parseColor("#F00B1F3A"))
                 addView(root)
+                setOnKeyListener { _, keyCode, _ ->
+                    if (isTamperPinMode && keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                        exitTamperToHome()
+                        true
+                    } else {
+                        false
+                    }
+                }
             }
 
             @Suppress("DEPRECATION")
@@ -463,6 +523,8 @@ object OverlayLockManager {
             lockView = null
             reasonTextView = null
             pinEditText = null
+            isTamperPinMode = false
+            tamperCancelAction = null
         }
     }
 }

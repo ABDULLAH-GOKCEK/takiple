@@ -32,9 +32,11 @@ object LicenseGenerator {
         "PRO_MONTHLY" to 30,
         "PRO_YEARLY" to 365,
         "SCHOOL" to 365,
+        "GIFT_7D" to 7,
         "GIFT_1M" to 30,
         "GIFT_1Y" to 365,
         "VIP_FAMILY" to 3650,
+        "LIFETIME" to 36500,
     )
 
     private val planLabelMap: Map<String, String> = mapOf(
@@ -42,9 +44,11 @@ object LicenseGenerator {
         "PRO_MONTHLY" to "Pro Aylık",
         "PRO_YEARLY" to "Pro Yıllık",
         "SCHOOL" to "Okul Toplu Lisans",
-        "GIFT_1M" to "Hediye (1 Ay)",
-        "GIFT_1Y" to "Hediye (1 Yıl)",
+        "GIFT_7D" to "Hediye (7 Gün)",
+        "GIFT_1M" to "Hediye (30 Gün)",
+        "GIFT_1Y" to "Hediye (365 Gün)",
         "VIP_FAMILY" to "VIP Aile Hediyesi",
+        "LIFETIME" to "Ömür Boyu VIP",
     )
 
     /** İleride Google Play Store yayını için hazır modüler Faturalandırma köprüsü. */
@@ -145,6 +149,7 @@ object LicenseGenerator {
         val canonicalPlan = when (plan) {
             "PROMONTHLY" -> "PRO_MONTHLY"
             "PROYEARLY" -> "PRO_YEARLY"
+            "GIFT7D" -> "GIFT_7D"
             "GIFT1M" -> "GIFT_1M"
             "GIFT1Y" -> "GIFT_1Y"
             "VIPFAMILY" -> "VIP_FAMILY"

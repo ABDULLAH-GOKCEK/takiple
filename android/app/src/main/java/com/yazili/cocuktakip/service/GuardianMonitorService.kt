@@ -307,7 +307,10 @@ class GuardianMonitorService : Service() {
                         }
                         startActivity(redirectIntent)
                     } else {
-                        repo.reportBlockedAppAttempt(currentPkg, reason ?: "Yasaklı uygulama")
+                        val isSchoolBlock = curState.activeSchoolRoutine || curState.studyModeActive || (reason?.startsWith("Okul") == true)
+                        if (!isSchoolBlock) {
+                            repo.reportBlockedAppAttempt(currentPkg, reason ?: "Yasaklı uygulama")
+                        }
                         val home = Intent(Intent.ACTION_MAIN).apply {
                             addCategory(Intent.CATEGORY_HOME)
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -315,7 +318,7 @@ class GuardianMonitorService : Service() {
                         startActivity(home)
                         OverlayLockManager.showSmartAppWarning(
                             this,
-                            "Uygulama Kısıtlaması",
+                            if (isSchoolBlock) "🏫 Okul / Ders Modu Aktif" else "Uygulama Kısıtlaması",
                             reason ?: "Bu uygulama erişimi veliniz tarafından yasaklanmıştır."
                         )
                     }
@@ -355,11 +358,11 @@ class GuardianMonitorService : Service() {
         val perms = PermissionHelper.collectSummary(this)
         if (!perms.deviceAdminEnabled || !perms.accessibilityEnabled) {
             lastTamperWatchdogMs = now
-            val missing = buildList {
-                if (!perms.deviceAdminEnabled) add("Cihaz Yöneticisi")
-                if (!perms.accessibilityEnabled) add("Erişilebilirlik")
-            }.joinToString(" ve ")
-            repo.reportTamperAttempt("Çocuk cihazında $missing koruması pasif durumda tespit edildi!")
+            // Gereksiz veli bildirimi yerine çocuk cihazında anında Veli PIN ekranı ister.
+            OverlayLockManager.showTamperPinLock(
+                this,
+                "EvlatGüvende koruma izinleri (Cihaz Yöneticisi / Erişilebilirlik) yeniden açılmalıdır. Devam etmek için Veli PIN'ini girin."
+            )
         }
     }
 
