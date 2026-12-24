@@ -1,7 +1,7 @@
 {
-  "versionCode": 33,
-  "versionName": "1.1.9",
+  "versionCode": 34,
+  "versionName": "1.2.0",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.1.9: Tüm paketler seçilebilir Shopier POS + WhatsApp danışma hattı, 7g/30g/365g/Ömür Boyu hediye kodları, okul saatinde anında oyun engelleme ve ayar/kaldırma ekranlarında Veli PIN kilidi.",
+  "releaseNotes": "EvlatGüvende v1.2.0: Tam otomatik Shopier Webhook + Evrensel EG-GIFT aktivasyon kodu, Siparişimden Kodumu Getir (/api/claim-order), Admin Shopier sipariş tablosu ve evrensel WhatsApp destek linki.",
   "mandatory": false
 }

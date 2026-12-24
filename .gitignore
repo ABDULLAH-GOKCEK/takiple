@@ -21,6 +21,7 @@ yarn-error.log*
 # Environment / secrets
 .env
 *.local
+server/data/*.json
 
 # Project artifacts / memory
 MEMORY.md

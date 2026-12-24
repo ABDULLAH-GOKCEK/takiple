@@ -189,6 +189,14 @@ class GuardianRepository private constructor(private val appContext: Context) {
     fun fetchPaymentInfoFromServer(
         onResult: (iban: String, recipient: String, shopierM: String, shopierY: String, iyzicoUrl: String, paytrUrl: String) -> Unit
     ) {
+        fetchFullPaymentInfoFromServer { iban, recipient, shopierM, shopierY, iyzicoUrl, paytrUrl, _ ->
+            onResult(iban, recipient, shopierM, shopierY, iyzicoUrl, paytrUrl)
+        }
+    }
+
+    fun fetchFullPaymentInfoFromServer(
+        onResult: (iban: String, recipient: String, shopierM: String, shopierY: String, iyzicoUrl: String, paytrUrl: String, whatsappPhone: String) -> Unit
+    ) {
         val baseUrl = OtaUpdateManager.wsToHttpBase(_state.value.serverUrl.ifBlank { QrHelper.DEFAULT_WS_URL })
         netExecutor.execute {
             try {
@@ -204,12 +212,55 @@ class GuardianRepository private constructor(private val appContext: Context) {
                             cp.optString("shopierMonthlyUrl", ""),
                             cp.optString("shopierYearlyUrl", ""),
                             cp.optString("iyzicoCheckoutUrl", ""),
-                            cp.optString("paytrCheckoutUrl", "")
+                            cp.optString("paytrCheckoutUrl", ""),
+                            j.optString("whatsappPhone", "")
                         )
                     }
                 }
             } catch (_: Exception) {
-                mainHandler.post { onResult("", "EvlatGüvende", "", "", "", "") }
+                mainHandler.post { onResult("", "EvlatGüvende", "", "", "", "", "") }
+            }
+        }
+    }
+
+    fun claimShopierOrderOnServer(
+        query: String,
+        onResult: (ok: Boolean, orderId: String, planLabel: String, code: String, error: String) -> Unit
+    ) {
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            onResult(false, "", "", "", "Lütfen e-posta adresinizi veya Shopier sipariş numaranızı girin.")
+            return
+        }
+        val baseUrl = OtaUpdateManager.wsToHttpBase(_state.value.serverUrl.ifBlank { QrHelper.DEFAULT_WS_URL })
+        netExecutor.execute {
+            try {
+                val payload = JSONObject().apply {
+                    put("query", clean)
+                }.toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/claim-order")
+                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val j = runCatching { JSONObject(resp.body?.string().orEmpty()) }.getOrNull() ?: JSONObject()
+                    val ok = resp.isSuccessful && j.optBoolean("ok", false)
+                    mainHandler.post {
+                        if (ok) {
+                            onResult(
+                                true,
+                                j.optString("order_id", ""),
+                                j.optString("planLabel", "Pro"),
+                                j.optString("code", ""),
+                                ""
+                            )
+                        } else {
+                            onResult(false, "", "", "", j.optString("error", "Sipariş bulunamadı."))
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                mainHandler.post { onResult(false, "", "", "", e.localizedMessage ?: "Sunucu bağlantı hatası") }
             }
         }
     }
@@ -280,7 +331,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     if (resp.isSuccessful && j.optBoolean("ok", false)) {
                         val key = j.optString("licenseKey", clean)
                         val planLabel = j.optString("planLabel", "Pro")
-                        val saved = licenseManager.saveKey(key)
+                        val saved = licenseManager.saveVerifiedActivation(key, clean)
                         mainHandler.post {
                             if (saved) {
                                 broadcastFamilyLicenseSync(key)

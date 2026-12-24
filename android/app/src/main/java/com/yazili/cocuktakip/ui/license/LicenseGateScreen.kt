@@ -63,6 +63,13 @@ fun LicenseGateScreen(
     var shopierY by remember { mutableStateOf("") }
     var iyzicoUrl by remember { mutableStateOf("") }
     var paytrUrl by remember { mutableStateOf("") }
+    var whatsappPhone by remember { mutableStateOf("") }
+
+    var showClaimPanel by remember { mutableStateOf(false) }
+    var claimQuery by remember { mutableStateOf("") }
+    var loadingClaim by remember { mutableStateOf(false) }
+    var claimedCode by remember { mutableStateOf("") }
+    var claimedPlanLabel by remember { mutableStateOf("") }
 
     var orderId by remember { mutableStateOf("") }
     var orderAmount by remember { mutableIntStateOf(0) }
@@ -71,13 +78,14 @@ fun LicenseGateScreen(
 
     LaunchedEffect(Unit) {
         if (!isChild) {
-            repo.fetchPaymentInfoFromServer { iban, rec, sM, sY, iy, pt ->
+            repo.fetchFullPaymentInfoFromServer { iban, rec, sM, sY, iy, pt, wa ->
                 serverIban = iban
                 serverRecipient = rec
                 shopierM = sM
                 shopierY = sY
                 iyzicoUrl = iy
                 paytrUrl = pt
+                whatsappPhone = wa
             }
         }
     }
@@ -262,6 +270,102 @@ fun LicenseGateScreen(
                         TextButton(onClick = { /* Mağaza yayını sonrası Google Play Billing */ }) {
                             Text("Google Play ile Abone Ol", fontSize = 12.sp)
                         }
+                    }
+
+                    // 2b. Shopier Siparişimden Kodumu Getir
+                    TextButton(onClick = { showClaimPanel = !showClaimPanel }) {
+                        Text(
+                            if (showClaimPanel) "🛒 Sipariş Sorguyu Gizle ▲" else "🛒 Shopier Siparişimden Kodumu Getir ▾",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TealSecondary
+                        )
+                    }
+                    if (showClaimPanel) {
+                        Surface(
+                            color = Color(0xFFF8FAFC),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "Shopier ödemesinde kullandığınız E-posta veya Sipariş Numarasını girerek EG-GIFT kodunuzu getirin.",
+                                    fontSize = 11.sp,
+                                    color = MutedText
+                                )
+                                OutlinedTextField(
+                                    value = claimQuery,
+                                    onValueChange = { claimQuery = it },
+                                    label = { Text("E-posta veya Shopier Sipariş No", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    enabled = !loadingClaim,
+                                    onClick = {
+                                        loadingClaim = true
+                                        repo.claimShopierOrderOnServer(claimQuery) { ok, ordNo, pLbl, cCode, err ->
+                                            loadingClaim = false
+                                            if (ok && cCode.isNotBlank()) {
+                                                claimedCode = cCode
+                                                claimedPlanLabel = pLbl
+                                                key = cCode
+                                                message = "Sipariş #$ordNo bulundu ($pLbl): $cCode"
+                                                messageType = MessageType.Success
+                                            } else {
+                                                message = err.ifBlank { "Sipariş bulunamadı." }
+                                                messageType = MessageType.Error
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (loadingClaim) "Sorgulanıyor..." else "🔍 Kodumu Getir")
+                                }
+                                if (claimedCode.isNotBlank()) {
+                                    Button(
+                                        onClick = {
+                                            loadingRedeem = true
+                                            repo.redeemCodeOnServer(claimedCode) { ok, infoMsg ->
+                                                loadingRedeem = false
+                                                message = infoMsg
+                                                messageType = if (ok) MessageType.Success else MessageType.Error
+                                                if (ok) onUnlocked()
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = SafeGreen),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("✅ Bu Cihaza Uygula ($claimedPlanLabel)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2c. Evrensel WhatsApp Destek & Danışma Hattı
+                    val waDigits = whatsappPhone.filter { it.isDigit() }.let { d ->
+                        when {
+                            d.length == 11 && d.startsWith("05") -> "9$d"
+                            d.length == 10 && d.startsWith("5") -> "90$d"
+                            else -> d
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (waDigits.isNotBlank()) {
+                                val waMsg = Uri.encode("Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.")
+                                val waUrl = "https://api.whatsapp.com/send?phone=$waDigits&text=$waMsg"
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } else {
+                                onOpenCheckoutWeb()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("💬 WhatsApp Destek & Danışma Hattı", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = SafeGreen)
                     }
                 }
 

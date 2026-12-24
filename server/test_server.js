@@ -10,7 +10,9 @@ const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 const tempStoreFile = path.join(os.tmpdir(), `evlat_test_store_${Date.now()}.json`);
+const tempShopierOrdersFile = path.join(os.tmpdir(), `evlat_test_shopier_${Date.now()}.json`);
 process.env.LICENSE_STORE_FILE = tempStoreFile;
+process.env.SHOPIER_ORDERS_FILE = tempShopierOrdersFile;
 const { createServer } = require("./server");
 
 function encodeClientFrame(opcode, payloadBuf) {
@@ -720,7 +722,7 @@ async function run() {
     assert(checkoutPage.body.includes('data-plan="PRO_MONTHLY"'));
     assert(checkoutPage.body.includes('data-plan="PRO_YEARLY"'));
     assert(checkoutPage.body.includes('data-plan="SCHOOL"'));
-    assert(checkoutPage.body.includes("wa.me"));
+    assert(checkoutPage.body.includes("Shopier Siparişimden Kodumu Getir"));
     assert(checkoutPage.body.includes("₺25"));
     assert(checkoutPage.body.includes("₺150"));
 
@@ -768,7 +770,77 @@ async function run() {
     assert.strictEqual(cfgJson.paymentConfig.whatsappPhone, "905551234567");
     const checkoutAfterCfg = await httpGetText(`http://127.0.0.1:${port}/checkout?plan=PRO_MONTHLY`);
     assert(checkoutAfterCfg.body.includes("https://www.shopier.com/test-aylik-25"));
-    assert(checkoutAfterCfg.body.includes("https://wa.me/905551234567?text="));
+    assert(checkoutAfterCfg.body.includes("https://api.whatsapp.com/send?phone=905551234567&amp;text="));
+
+    // v1.2.0: Shopier otomatik webhook (/api/shopier/webhook & /webhook/shopier) + /api/claim-order + admin listesi
+    const shpMonthly = await httpPostJson(`http://127.0.0.1:${port}/api/shopier/webhook`, {
+      order_id: "SHP-25-TEST",
+      email: "aylik@ornek.com",
+      phone: "05550001122",
+      price: "25.00",
+      status: "success",
+      note: "",
+    });
+    assert.strictEqual(shpMonthly.status, 200);
+    const shpMonthlyJson = JSON.parse(shpMonthly.body);
+    assert.strictEqual(shpMonthlyJson.order.plan, "PRO_MONTHLY");
+    assert(shpMonthlyJson.order.code.startsWith("EG-GIFT-"));
+
+    const shpYearly = await httpPostJson(`http://127.0.0.1:${port}/webhook/shopier`, {
+      order_id: "SHP-150-TEST",
+      email: "veli@example.com",
+      phone: "05559998877",
+      total_order_value: "150",
+      status: "success",
+      buyer_note: "Henuz indirmedim",
+    });
+    assert.strictEqual(shpYearly.status, 200);
+    const shpYearlyJson = JSON.parse(shpYearly.body);
+    assert.strictEqual(shpYearlyJson.order.plan, "PRO_YEARLY");
+    assert(shpYearlyJson.order.code.startsWith("EG-GIFT-"));
+
+    const claimByEmail = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, {
+      query: "veli@example.com",
+    });
+    assert.strictEqual(claimByEmail.status, 200);
+    const claimedCode = JSON.parse(claimByEmail.body).code;
+    assert.strictEqual(claimedCode, shpYearlyJson.order.code);
+
+    const claimByOrderId = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, {
+      query: "SHP-25-TEST",
+    });
+    assert.strictEqual(claimByOrderId.status, 200);
+    assert.strictEqual(JSON.parse(claimByOrderId.body).code, shpMonthlyJson.order.code);
+
+    const redeemShopierGift = await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: "family-qr-114",
+      code: claimedCode,
+    });
+    assert.strictEqual(redeemShopierGift.status, 200);
+    assert.strictEqual(JSON.parse(redeemShopierGift.body).plan, "PRO_YEARLY");
+    await waitForType(qrChild, (m) => m.data && m.data.type === "FAMILY_LICENSE_SYNC" && m.data.plan === "PRO_YEARLY");
+
+    // Tek kullanımlık EG-GIFT kodu başka ailede reddedilmeli
+    const redeemShopierOther = await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: "FAM-OTHER-777",
+      code: claimedCode,
+    });
+    assert.strictEqual(redeemShopierOther.status, 400);
+
+    // 500 TL + aile kodu içeren nota doğrudan HMAC EG-SCHOOL-... üretimi
+    const shpSchool = await httpPostJson(`http://127.0.0.1:${port}/api/shopier/webhook`, {
+      order_id: "SHP-500-TEST",
+      email: "okul@ornek.com",
+      total_order_value: 500,
+      note: "Aile kodum FAM-QR-114",
+    });
+    assert.strictEqual(shpSchool.status, 200);
+    assert.strictEqual(JSON.parse(shpSchool.body).order.plan, "SCHOOL");
+    assert(JSON.parse(shpSchool.body).order.code.startsWith("EG-SCHOOL-"));
+
+    const adminShopierOrders = await httpPostJson(`http://127.0.0.1:${port}/api/admin/shopier-orders`, { adminKey });
+    assert.strictEqual(adminShopierOrders.status, 200);
+    assert(JSON.parse(adminShopierOrders.body).orders.length >= 3);
 
     // v1.1.8: Kart ödeme talebi ve IBAN siparişi oluşturma + Admin onayı ile aile cihazlarını otomatik açma
     const cardOrdRes = await httpPostJson(`http://127.0.0.1:${port}/api/orders/create`, {
@@ -835,6 +907,7 @@ async function run() {
     console.log("ALL MULTI-DEVICE SERVER TESTS PASSED");
   } finally {
     try { fs.unlinkSync(tempStoreFile); } catch {}
+    try { fs.unlinkSync(tempShopierOrdersFile); } catch {}
     http.globalAgent.destroy();
     if (typeof server.closeAllConnections === "function") {
       server.closeAllConnections();

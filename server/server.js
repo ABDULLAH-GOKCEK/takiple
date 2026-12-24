@@ -70,7 +70,12 @@ const PLAN_CATALOG = [
 ];
 
 const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";
+const SHOPIER_WEBHOOK_SECRET = process.env.SHOPIER_WEBHOOK_SECRET || "";
+const DEFAULT_WHATSAPP_PHONE = normalizeWhatsappDigits(
+  process.env.WHATSAPP_PHONE || process.env.DEFAULT_WHATSAPP_PHONE || process.env.SUPPORT_PHONE || ""
+);
 const LICENSE_STORE_FILE = process.env.LICENSE_STORE_FILE || path.resolve(__dirname, "license_store.json");
+const SHOPIER_ORDERS_FILE = process.env.SHOPIER_ORDERS_FILE || path.resolve(__dirname, "data", "shopier_orders.json");
 
 function normalizeWhatsappDigits(raw) {
   const digits = String(raw || "").replace(/\D/g, "");
@@ -79,6 +84,30 @@ function normalizeWhatsappDigits(raw) {
   if (digits.length === 10 && digits.startsWith("5")) return `90${digits}`;
   return digits;
 }
+
+let shopierOrders = [];
+
+function loadShopierOrders() {
+  try {
+    if (fs.existsSync(SHOPIER_ORDERS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(SHOPIER_ORDERS_FILE, "utf8"));
+      if (Array.isArray(parsed)) shopierOrders = parsed;
+    }
+  } catch {
+    shopierOrders = [];
+  }
+}
+
+function saveShopierOrders() {
+  try {
+    fs.mkdirSync(path.dirname(SHOPIER_ORDERS_FILE), { recursive: true });
+    fs.writeFileSync(SHOPIER_ORDERS_FILE, JSON.stringify(shopierOrders, null, 2), "utf8");
+  } catch {
+    // Salt-okunur container ortamında bellek içi devam et
+  }
+}
+
+loadShopierOrders();
 
 const licenseStore = {
   coupons: {}, // code -> { code, plan, maxUses, usedCount, redeemedByFamilies: [], boundFamilyCode, note, expiresAtMs, createdAt }
@@ -92,7 +121,7 @@ const licenseStore = {
     shopierSchoolUrl: process.env.POS_LINK_SCHOOL || process.env.SHOPIER_URL_SCHOOL || "",
     iyzicoCheckoutUrl: process.env.IYZICO_CHECKOUT_URL || "",
     paytrCheckoutUrl: process.env.PAYTR_CHECKOUT_URL || "",
-    whatsappPhone: normalizeWhatsappDigits(process.env.WHATSAPP_PHONE || ""),
+    whatsappPhone: DEFAULT_WHATSAPP_PHONE,
   },
 };
 
@@ -115,10 +144,21 @@ function mergeStoredPaymentConfig(storedCfg) {
   }
 }
 
+function getEffectiveWhatsappDigits() {
+  return normalizeWhatsappDigits(
+    process.env.WHATSAPP_PHONE ||
+      licenseStore.paymentConfig.whatsappPhone ||
+      process.env.DEFAULT_WHATSAPP_PHONE ||
+      process.env.SUPPORT_PHONE ||
+      ""
+  );
+}
+
 function buildWhatsappSupportUrl(message = "Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.") {
-  const digits = normalizeWhatsappDigits(licenseStore.paymentConfig.whatsappPhone || process.env.WHATSAPP_PHONE || "");
+  const digits = getEffectiveWhatsappDigits();
   const encoded = encodeURIComponent(message);
-  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+  if (!digits) return "";
+  return `https://api.whatsapp.com/send?phone=${digits}&text=${encoded}`;
 }
 
 function loadLicenseStore() {
@@ -310,12 +350,158 @@ function activateLicenseForFamily(familyCode, plan, source = "SERVER", explicitK
   return entry;
 }
 
+function parsePriceTry(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  let cleaned = String(raw || "").trim().replace(/[^0-9.,]/g, "");
+  if (!cleaned) return 0;
+  if (cleaned.includes(",") && cleaned.includes(".")) {
+    cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+  } else if (cleaned.includes(",")) {
+    cleaned = cleaned.replace(",", ".");
+  }
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function resolvePlanByShopierPrice(priceTry, hintPlan = "") {
+  if (priceTry >= 20 && priceTry <= 40) return "PRO_MONTHLY";
+  if (priceTry >= 100 && priceTry <= 250) return "PRO_YEARLY";
+  if (priceTry >= 300) return "SCHOOL";
+  if (hintPlan) return canonicalPlanName(hintPlan);
+  if (priceTry >= 251) return "SCHOOL";
+  if (priceTry >= 41) return "PRO_YEARLY";
+  return "PRO_MONTHLY";
+}
+
+function extractFamilyOrDeviceFromNote(rawNote) {
+  const text = String(rawNote || "").trim();
+  if (!text) return "";
+  const famMatch = text.match(/\b(FAM-[A-Z0-9-]{4,})\b/i);
+  if (famMatch) return normalizeFamilyKey(famMatch[1]);
+  const devMatch = text.match(/\b(DEV-[A-Z0-9-]{4,})\b/i);
+  if (devMatch) return normalizeFamilyKey(devMatch[1]);
+  const labeledMatch = text.match(/(?:aile|family|kod|cihaz)\s*[:=#-]\s*([A-Z0-9-]{4,})/i);
+  if (labeledMatch) return normalizeFamilyKey(labeledMatch[1]);
+  const digitCode = text.match(/\b(\d{6,10})\b/);
+  if (digitCode) return normalizeFamilyKey(digitCode[1]);
+  return "";
+}
+
+function maskEmail(email) {
+  const parts = String(email || "").split("@");
+  if (parts.length !== 2) return "";
+  const local = parts[0];
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***@${parts[1]}`;
+}
+
+function processShopierWebhookPayload(body) {
+  const stRaw = String(body.status || body.payment_status || "success").trim().toLowerCase();
+  const isFailure = ["failed", "fail", "cancelled", "canceled", "refunded", "error", "0", "false"].includes(stRaw);
+  if (isFailure) {
+    return { ok: false, error: "Ödeme henüz tamamlanmadı veya iptal edildi." };
+  }
+
+  const orderId = String(
+    body.order_id || body.platform_order_id || body.orderId || body.merchant_oid || `SHP-${crypto.randomBytes(3).toString("hex").toUpperCase()}`
+  )
+    .trim()
+    .toUpperCase();
+
+  const existing = shopierOrders.find((o) => String(o.order_id || "").toUpperCase() === orderId);
+  if (existing) {
+    return { ok: true, alreadyProcessed: true, order: existing };
+  }
+
+  const email = String(body.email || body.buyer_email || body.customer_email || "").trim().toLowerCase();
+  const phone = String(body.phone || body.buyer_phone || body.gsm || body.phone_number || "").trim();
+  const priceTry = parsePriceTry(body.total_order_value ?? body.price ?? body.total_amount ?? body.amount ?? 0);
+  const note = String(body.note || body.buyer_note || body.custom_note || body.description || "").trim().slice(0, 240);
+  const plan = resolvePlanByShopierPrice(priceTry, body.plan || "");
+  const matchedTarget = normalizeFamilyKey(body.familyCode || extractFamilyOrDeviceFromNote(note));
+  const now = Date.now();
+
+  let code = "";
+  let codeType = "UNIVERSAL_GIFT";
+  let used = false;
+  let usedByFamily = "";
+  let usedAt = 0;
+
+  if (matchedTarget) {
+    const entry = activateLicenseForFamily(matchedTarget, plan, `SHOPIER_WEBHOOK:${orderId}`);
+    if (entry && entry.licenseKey) {
+      code = entry.licenseKey;
+      codeType = "FAMILY_KEY";
+      used = true;
+      usedByFamily = matchedTarget;
+      usedAt = now;
+    }
+  }
+  if (!code) {
+    code = `EG-GIFT-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+  }
+
+  const record = {
+    order_id: orderId,
+    email,
+    phone,
+    price: priceTry,
+    plan,
+    planLabel: planLabelFor(plan),
+    code,
+    codeType,
+    familyCode: matchedTarget,
+    used,
+    usedByFamily,
+    usedAt,
+    status: "PAID",
+    note,
+    createdAt: now,
+  };
+  shopierOrders.unshift(record);
+  if (shopierOrders.length > 500) shopierOrders.length = 500;
+  saveShopierOrders();
+  return { ok: true, alreadyProcessed: false, order: record };
+}
+
 function redeemLicenseOrCoupon(rawCode, familyCode, nowMs = Date.now()) {
   const cleanCode = String(rawCode || "").trim().toUpperCase();
   const famKey = normalizeFamilyKey(familyCode);
   if (!cleanCode) return { ok: false, error: "Lütfen bir lisans veya hediye kodu girin." };
 
   const couponKey = cleanCode.replace(/[\s_]/g, "");
+  const shopierMatch = shopierOrders.find(
+    (o) => String(o.code || "").trim().toUpperCase().replace(/[\s_]/g, "") === couponKey
+  );
+  if (shopierMatch) {
+    if (
+      shopierMatch.used &&
+      shopierMatch.usedByFamily &&
+      famKey &&
+      shopierMatch.usedByFamily !== famKey &&
+      shopierMatch.usedByFamily !== "CLAIMED"
+    ) {
+      return { ok: false, error: "Bu Shopier aktivasyon kodu başka bir ailede zaten kullanılmış." };
+    }
+    if (shopierMatch.used && !famKey && shopierMatch.usedByFamily && shopierMatch.usedByFamily !== "CLAIMED") {
+      return { ok: false, error: "Bu Shopier aktivasyon kodu daha önce kullanılmış." };
+    }
+    const targetFam = famKey || shopierMatch.familyCode || "GENERAL";
+    const entry = activateLicenseForFamily(targetFam, shopierMatch.plan, `SHOPIER_ORDER:${shopierMatch.order_id}`);
+    if (!entry) return { ok: false, error: "Lisans üretilemedi." };
+    shopierMatch.used = true;
+    shopierMatch.usedByFamily = famKey || shopierMatch.usedByFamily || "CLAIMED";
+    shopierMatch.usedAt = nowMs;
+    saveShopierOrders();
+    return {
+      ok: true,
+      ...entry,
+      redeemedType: "SHOPIER_GIFT",
+      couponCode: shopierMatch.code,
+      order_id: shopierMatch.order_id,
+    };
+  }
+
   const coupon = licenseStore.coupons[couponKey] || licenseStore.coupons[cleanCode];
   if (coupon) {
     if (coupon.expiresAtMs && nowMs > coupon.expiresAtMs) {
@@ -358,10 +544,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 33,
-    versionName: "1.1.9",
+    versionCode: 34,
+    versionName: "1.2.0",
     downloadUrl: "/download/kalkanrehber.apk",
-    releaseNotes: "EvlatGüvende v1.1.9: Tüm paketler seçilebilir Shopier POS + WhatsApp danışma hattı, 7g/30g/365g/Ömür Boyu hediye kodları, okul saatinde anında oyun engelleme ve ayar/kaldırma ekranlarında Veli PIN kilidi.",
+    releaseNotes: "EvlatGüvende v1.2.0: Tam otomatik Shopier Webhook + Evrensel EG-GIFT aktivasyon kodu, Siparişimden Kodumu Getir (/api/claim-order), Admin Shopier sipariş tablosu ve evrensel WhatsApp destek linki.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -1621,6 +1807,16 @@ function renderAdminLicensePage() {
     </div>
 
     <div class="card">
+      <h1>📦 Son Shopier Siparişleri &amp; Otomatik Kodlar</h1>
+      <div class="sub">
+        Shopier Webhook Adresi: <code>https://gokcekag-evlatguvende.hf.space/api/shopier/webhook</code> (veya <code>/webhook/shopier</code>)<br>
+        Ödemeler <code>server/data/shopier_orders.json</code> dosyasına kaydedilir ve kodlar otomatik üretilir.
+      </div>
+      <button class="btn" id="loadShopierBtn">Shopier Siparişlerini Yenile</button>
+      <div id="shopierOrdersList" class="result"></div>
+    </div>
+
+    <div class="card">
       <h1>💳 Bekleyen IBAN Siparişleri &amp; Onay</h1>
       <div class="sub">Veli cihazından IBAN ödemesi bildirildiğinde buradan tek tıkla onaylayın; bağlı tüm aile cihazları otomatik açılır.</div>
       <button class="btn amber" id="loadOrdersBtn">Bekleyen Siparişleri Yenile</button>
@@ -1697,7 +1893,7 @@ function renderAdminLicensePage() {
           var shareTxt = 'EvlatGüvende hediye lisansınız hazır! Kodu açmak için dokunun: ' + c.redeemUrl + ' (Kod: ' + c.code + ')';
           div.innerHTML = '<strong>' + c.code + '</strong> (' + c.planLabel + ')<br><small>' + c.redeemUrl + '</small><br>';
           var wa = document.createElement('a');
-          wa.href = 'https://wa.me/?text=' + encodeURIComponent(shareTxt);
+          wa.href = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(shareTxt);
           wa.target = '_blank';
           wa.className = 'btn sm';
           wa.style.display = 'inline-block';
@@ -1731,6 +1927,24 @@ function renderAdminLicensePage() {
         });
       });
     }
+    function refreshShopierOrders(){
+      postJSON('/api/admin/shopier-orders', { adminKey: ak() }, function(j){
+        var el = document.getElementById('shopierOrdersList'); el.innerHTML = '';
+        if(!j.ok){ set(el, j.error || 'Hata', false); return; }
+        var rows = j.orders || [];
+        if(!rows.length){ set(el, 'Henüz Shopier webhook siparişi yok.', true); return; }
+        rows.forEach(function(o){
+          var div = document.createElement('div'); div.className = 'item';
+          var dt = o.createdAt ? new Date(o.createdAt).toLocaleString('tr-TR') : '-';
+          var statusBadge = o.used ? ('✅ Kullanıldı' + (o.usedByFamily ? ' (' + o.usedByFamily + ')' : '')) : '⏳ Bekliyor';
+          div.innerHTML = '<strong>#' + o.order_id + '</strong> · ₺' + (o.price || 0) + ' · ' + (o.planLabel || o.plan) + ' · ' + statusBadge +
+            '<br>Alıcı: ' + (o.email || '-') + ' / ' + (o.phone || '-') + ' · ' + dt +
+            '<br>Kod: <code>' + o.code + '</code>' + (o.note ? '<br>Not: ' + o.note : '');
+          el.appendChild(div);
+        });
+      });
+    }
+    document.getElementById('loadShopierBtn').onclick = refreshShopierOrders;
     document.getElementById('loadOrdersBtn').onclick = refreshOrders;
     document.getElementById('saveCfgBtn').onclick = function(){
       postJSON('/api/admin/payment-config', {
@@ -1864,7 +2078,16 @@ function renderCheckoutPage(searchParams) {
       <div id="ibanMeta" style="font-size:12px;color:#475569;margin-top:10px">
         ${hasIban ? `Kayıtlı Alıcı: <strong>${escapeHtml(cfg.recipient)}</strong> · IBAN: <code>${escapeHtml(cfg.iban)}</code>` : "IBAN bilgisi sipariş oluşturulduğunda gösterilir / Admin panelinden güncellenir."}
       </div>
-      <a class="btn wa" target="_blank" rel="noopener" href="${escapeHtml(whatsappUrl)}">💬 WhatsApp Destek &amp; Danışma Hattı</a>
+      ${whatsappUrl ? `<a class="btn wa" target="_blank" rel="noopener" href="${escapeHtml(whatsappUrl)}">💬 WhatsApp Destek &amp; Danışma Hattı</a>` : `<button type="button" class="btn wa" id="waMissingBtn">💬 WhatsApp Destek &amp; Danışma Hattı</button>`}
+    </div>
+
+    <div class="card">
+      <h1>🛒 Shopier Siparişimden Kodumu Getir</h1>
+      <div class="sub">Shopier üzerinden ödeme yaptıktan sonra uygulamayı yeni indirdiyseniz, alışverişte kullandığınız <strong>E-posta</strong> veya <strong>Shopier Sipariş Numarası</strong> ile kodunuzu anında alın.</div>
+      <label>E-posta Adresi veya Shopier Sipariş No</label>
+      <input id="claimQuery" type="text" placeholder="Örn. adiniz@ornek.com veya 12345678" />
+      <button type="button" class="btn navy" id="claimBtn">🔍 Siparişimden Kodumu Getir</button>
+      <div class="box" id="claimBox"></div>
     </div>
 
     <div class="card">
@@ -1939,6 +2162,41 @@ function renderCheckoutPage(searchParams) {
         return;
       }
       submitOrder('CARD', 'cardBox');
+    };
+    var waMissing = document.getElementById('waMissingBtn');
+    if (waMissing) waMissing.onclick = function(){
+      alert('WhatsApp destek numarası henüz tanımlanmamış. Yönetici panelinden (WHATSAPP_PHONE) eklenince aktif olur.');
+    };
+    var claimBtn = document.getElementById('claimBtn');
+    if (claimBtn) claimBtn.onclick = function(){
+      var q = document.getElementById('claimQuery').value.trim();
+      var box = document.getElementById('claimBox');
+      box.classList.add('show');
+      if (!q) { box.innerHTML = '<span class="bad">Lütfen e-posta adresinizi veya sipariş numaranızı girin.</span>'; return; }
+      fetch('/api/claim-order', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ query: q })
+      }).then(function(r){return r.json();}).then(function(j){
+        if(!j.ok){ box.innerHTML = '<span class="bad">' + (j.error || 'Sipariş bulunamadı.') + '</span>'; return; }
+        var deepLink = 'evlatguvende://redeem?code=' + encodeURIComponent(j.code);
+        box.innerHTML = '<strong>✅ Ödemeniz Bulundu (#' + j.order_id + ')</strong><br>' +
+          'Paket: <strong>' + j.planLabel + '</strong><br>' +
+          'Aktivasyon Kodunuz: <code style="font-size:15px;font-weight:800">' + j.code + '</code><br>' +
+          '<button type="button" class="btn" id="applyClaimedBtn" style="margin-top:8px">📱 Bu Cihaza Uygula &amp; Lisansı Aç</button>';
+        document.getElementById('redeemCode').value = j.code;
+        document.getElementById('applyClaimedBtn').onclick = function(){
+          var fam = document.getElementById('familyCode').value.trim();
+          if (fam) {
+            document.getElementById('redeemBtn').click();
+          } else {
+            window.location.href = deepLink;
+            setTimeout(function(){
+              document.getElementById('redeemBtn').click();
+            }, 600);
+          }
+        };
+      }).catch(function(){ box.innerHTML = '<span class="bad">Sunucuya bağlanılamadı.</span>'; });
     };
     document.getElementById('ibanBtn').onclick = function(){ submitOrder('IBAN', 'orderBox'); };
     document.getElementById('redeemBtn').onclick = function(){
@@ -2015,7 +2273,7 @@ function renderLandingPage() {
     <div class="hero-actions">
       <a href="/download/kalkanrehber.apk" class="btn-primary">⬇ Android APK İndir (v${verName})</a>
       <a href="/checkout" class="btn-outline">💳 Lisans Yenile / 🎁 Hediye Kodu Kullan</a>
-      <a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-outline" style="background:#16a34a;border-color:#22c55e">💬 WhatsApp Destek &amp; Danışma</a>
+      ${whatsappUrl ? `<a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-outline" style="background:#16a34a;border-color:#22c55e">💬 WhatsApp Destek &amp; Danışma</a>` : ""}
     </div>
     <p style="font-size:.8rem;color:#bae6fd;margin-top:.85rem;margin-bottom:0">${releaseNotes}</p>
   </section>
@@ -2046,7 +2304,7 @@ function renderLandingPage() {
     </div>
     <div style="text-align:center;display:flex;gap:.75rem;justify-content:center;flex-wrap:wrap">
       <a href="/checkout" class="btn-primary" style="background:var(--navy)">💳 Kredi Kartı / IBAN ile Öde veya 🎁 Hediye Kodu Kullan</a>
-      <a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-primary" style="background:#16a34a">💬 WhatsApp Destek &amp; Danışma Hattı</a>
+      ${whatsappUrl ? `<a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-primary" style="background:#16a34a">💬 WhatsApp Destek &amp; Danışma Hattı</a>` : ""}
     </div>
   </main>
 
@@ -2212,7 +2470,7 @@ function createServer() {
             iyzicoCheckoutUrl: cfg.iyzicoCheckoutUrl || "",
             paytrCheckoutUrl: cfg.paytrCheckoutUrl || "",
           },
-          whatsappPhone: cfg.whatsappPhone || "",
+          whatsappPhone: getEffectiveWhatsappDigits(),
           playBillingEnabled: false,
         })
       );
@@ -2271,6 +2529,99 @@ function createServer() {
           const out = redeemLicenseOrCoupon(body.code || "", body.familyCode || "");
           res.writeHead(out.ok ? 200 : 400, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
           res.end(JSON.stringify(out));
+        })
+        .catch((err) => {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: err.message || "Invalid request" }));
+        });
+      return;
+    }
+
+    if (parsedUrl.pathname === "/api/shopier/webhook" || parsedUrl.pathname === "/webhook/shopier") {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: true, endpoint: parsedUrl.pathname, message: "Shopier Webhook hazır (POST bekleniyor)." }));
+        return;
+      }
+      if (req.method === "POST") {
+        readWebhookBody(req)
+          .then((body) => {
+            const secret = String(req.headers["x-webhook-secret"] || body.secret || "");
+            const activeSecret = SHOPIER_WEBHOOK_SECRET || PAYMENT_WEBHOOK_SECRET;
+            if (activeSecret && secret && secret !== activeSecret) {
+              res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "Geçersiz Shopier webhook imzası." }));
+              return;
+            }
+            const result = processShopierWebhookPayload(body);
+            res.writeHead(result.ok ? 200 : 400, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+            res.end(JSON.stringify(result));
+          })
+          .catch((err) => {
+            res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: err.message || "Invalid Shopier webhook body" }));
+          });
+        return;
+      }
+    }
+
+    if (parsedUrl.pathname === "/api/claim-order" && req.method === "POST") {
+      readJsonBody(req)
+        .then((body) => {
+          const lookup = String(body.query || body.order_id || body.orderId || body.email || "").trim();
+          if (!lookup) {
+            res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "Lütfen e-posta adresinizi veya Shopier sipariş numaranızı girin." }));
+            return;
+          }
+          const lookupUpper = lookup.toUpperCase();
+          const lookupLower = lookup.toLowerCase();
+          const lookupDigits = normalizeWhatsappDigits(lookup);
+          const match = shopierOrders.find((o) => {
+            if (String(o.order_id || "").trim().toUpperCase() === lookupUpper) return true;
+            if (o.email && String(o.email).trim().toLowerCase() === lookupLower) return true;
+            if (lookupDigits && o.phone && normalizeWhatsappDigits(o.phone) === lookupDigits) return true;
+            return false;
+          });
+          if (!match) {
+            res.writeHead(404, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+            res.end(JSON.stringify({ ok: false, error: "Bu e-posta veya sipariş numarasına ait Shopier ödemesi bulunamadı." }));
+            return;
+          }
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              order_id: match.order_id,
+              plan: match.plan,
+              planLabel: match.planLabel || planLabelFor(match.plan),
+              price: match.price,
+              code: match.code,
+              codeType: match.codeType,
+              used: Boolean(match.used),
+              emailMasked: maskEmail(match.email),
+              createdAt: match.createdAt,
+            })
+          );
+        })
+        .catch((err) => {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: err.message || "Invalid request" }));
+        });
+      return;
+    }
+
+    if (parsedUrl.pathname === "/api/admin/shopier-orders" && req.method === "POST") {
+      readJsonBody(req)
+        .then((body) => {
+          if (!body.adminKey || String(body.adminKey) !== ADMIN_KEY) {
+            res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "Geçersiz admin anahtarı." }));
+            return;
+          }
+          const rows = [...shopierOrders].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, orders: rows }));
         })
         .catch((err) => {
           res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });

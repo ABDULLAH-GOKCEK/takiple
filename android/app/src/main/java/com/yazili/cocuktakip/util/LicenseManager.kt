@@ -56,20 +56,29 @@ class LicenseManager private constructor(
     }
 
     /**
-     * Kullanıcı tarafından girilen anahtarı doğrular ve kaydeder.
-     * Başarılıysa true döner ve akış güncellenir.
+     * Kullanıcı tarafından girilen anahtarı (veya sunucudan çözümlenen EG-GIFT kodunu)
+     * doğrular ve kalıcı olarak kaydeder.
      */
-    fun saveKey(key: String): Boolean {
-        val res = LicenseGenerator.verifyLicenseKey(key)
+    fun saveKey(key: String): Boolean = saveVerifiedActivation(key, "")
+
+    fun saveVerifiedActivation(hmacLicenseKey: String, activationCode: String = ""): Boolean {
+        val res = LicenseGenerator.verifyLicenseKey(hmacLicenseKey)
         if (!res.valid) return false
-        prefs.edit().putString(PREF_KEY, key.trim().uppercase()).apply()
+        prefs.edit().apply {
+            putString(PREF_KEY, hmacLicenseKey.trim().uppercase())
+            if (activationCode.isNotBlank()) {
+                putString(PREF_ACTIVATION_CODE, activationCode.trim().uppercase())
+            }
+        }.apply()
         status(System.currentTimeMillis())
         return true
     }
 
+    fun savedActivationCode(): String = prefs.getString(PREF_ACTIVATION_CODE, "") ?: ""
+
     /** Kaydedilmiş anahtarı temizler (denemeye döner). */
     fun clearKey() {
-        prefs.edit().remove(PREF_KEY).apply()
+        prefs.edit().remove(PREF_KEY).remove(PREF_ACTIVATION_CODE).apply()
         status(System.currentTimeMillis())
     }
 
@@ -99,6 +108,7 @@ class LicenseManager private constructor(
 
     companion object {
         private const val PREF_KEY = "license_key"
+        private const val PREF_ACTIVATION_CODE = "license_activation_code"
         private const val PREF_TRIAL_START = "license_trial_start_ms"
         private const val TRIAL_DAYS = 7
 
