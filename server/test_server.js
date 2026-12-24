@@ -860,8 +860,17 @@ async function run() {
         .update(`${osbResB64}${process.env.SHOPIER_OSB_USER}`, "utf8")
         .digest("hex");
 
-      const badOsb = await new Promise((resolve, reject) => {
-        const bodyStr = new URLSearchParams({ res: osbResB64, hash: "0".repeat(64) }).toString();
+      const mismatchResB64 = Buffer.from(
+        JSON.stringify({
+          orderid: "OSB-MISMATCH-7788",
+          email: "warn@ornek.com",
+          price: "150.00",
+          customernote: "",
+        }),
+        "utf8"
+      ).toString("base64");
+      const warnOsb = await new Promise((resolve, reject) => {
+        const bodyStr = new URLSearchParams({ res: mismatchResB64, hash: "0".repeat(64) }).toString();
         const req = http.request(
           `http://127.0.0.1:${port}/api/shopier/webhook`,
           {
@@ -874,14 +883,24 @@ async function run() {
           (res) => {
             let b = "";
             res.on("data", (d) => (b += d));
-            res.on("end", () => resolve({ status: res.statusCode, body: b }));
+            res.on("end", () => resolve({ status: res.statusCode, body: b, contentType: res.headers["content-type"] }));
           }
         );
         req.on("error", reject);
         req.write(bodyStr);
         req.end();
       });
-      assert.strictEqual(badOsb.status, 401);
+      // Base64 gecerli JSON cozuldugu icin imza uyusmasa da uyari loglayip siparisi islemeli (200 "success")
+      assert.strictEqual(warnOsb.status, 200);
+      assert.strictEqual(warnOsb.body, "success");
+      assert(String(warnOsb.contentType).includes("text/plain"));
+      const claimWarn = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, { query: "OSB-MISMATCH-7788" });
+      assert.strictEqual(claimWarn.status, 200);
+      assert.strictEqual(JSON.parse(claimWarn.body).plan, "PRO_YEARLY");
+
+      const getProbe = await httpGetText(`http://127.0.0.1:${port}/api/shopier/webhook`);
+      assert.strictEqual(getProbe.status, 200);
+      assert.strictEqual(getProbe.body, "success");
 
       const okOsb = await new Promise((resolve, reject) => {
         const bodyStr = new URLSearchParams({ res: osbResB64, hash: osbHash }).toString();

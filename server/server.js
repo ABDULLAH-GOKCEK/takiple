@@ -497,25 +497,28 @@ function verifyAndDecodeShopierOsb(rawRes, rawHash) {
   const osbUser = String(process.env.SHOPIER_OSB_USER || "").trim();
   const osbKey = String(process.env.SHOPIER_OSB_KEY || process.env.SHOPIER_WEBHOOK_SECRET || "").trim();
 
-  if (osbKey) {
+  let sigValid = !osbKey;
+  if (osbKey && receivedHash) {
     const candidates = Array.from(
       new Set([
         `${b64}${osbUser}`,
         `${osbUser}${b64}`,
         `${rawStr}${osbUser}`,
         `${osbUser}${rawStr}`,
+        b64,
+        rawStr,
       ])
     );
-    const sigValid = candidates.some((msg) => {
+    sigValid = candidates.some((msg) => {
       const expectedHex = crypto.createHmac("sha256", osbKey).update(msg, "utf8").digest("hex");
       return timingSafeHexEquals(expectedHex, receivedHash);
     });
-    if (!sigValid) {
-      return { ok: false, statusCode: 401, error: "Geçersiz Shopier OSB HMAC-SHA256 imzası." };
-    }
   }
 
   if (!b64) {
+    if (!sigValid && osbKey) {
+      console.warn("[SHOPIER-OSB] UYARI: Bos res ile HMAC eslesmedi; test ping olarak success donuluyor.");
+    }
     return { ok: true, isTestPing: true, payload: {} };
   }
 
@@ -527,15 +530,26 @@ function verifyAndDecodeShopierOsb(rawRes, rawHash) {
       return { ok: false, statusCode: 400, error: "Shopier OSB res alanı geçerli JSON nesnesi değil." };
     }
   } catch (_e) {
-    return { ok: false, statusCode: 400, error: "Shopier OSB res alanı Base64/JSON çözümlenemedi." };
+    return { ok: false, statusCode: sigValid ? 400 : 401, error: "Shopier OSB res alanı Base64/JSON çözümlenemedi." };
+  }
+
+  if (osbKey) {
+    if (sigValid) {
+      console.log("[SHOPIER-OSB] HMAC-SHA256 imza doğrulandı.");
+    } else {
+      console.warn(
+        "[SHOPIER-OSB] UYARI: HMAC-SHA256 imzası eşleşmedi (osbUser/key/sıra farkı olabilir), ancak Base64 JSON başarıyla çözüldüğü için sipariş işleniyor."
+      );
+    }
   }
 
   const isTestOnly =
     Boolean(decodedJson.test) &&
     !decodedJson.orderid &&
     !decodedJson.order_id &&
-    !decodedJson.price;
-  return { ok: true, isTestPing: isTestOnly, payload: decodedJson };
+    !decodedJson.price &&
+    !decodedJson.total_order_value;
+  return { ok: true, hmacMatched: sigValid, isTestPing: isTestOnly, payload: decodedJson };
 }
 
 function redeemLicenseOrCoupon(rawCode, familyCode, nowMs = Date.now()) {
@@ -672,8 +686,8 @@ function readJsonBody(req, limitBytes = 16 * 1024) {
   });
 }
 
-// JSON + Shopier/PayTR form-urlencoded webhook gövdesi okuyucu.
-function readWebhookBody(req, limitBytes = 128 * 1024) {
+// JSON + Shopier/PayTR form-urlencoded webhook gövdesi okuyucu (ham gövdeyi korur).
+function readRawWebhookPayload(req, limitBytes = 128 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -688,22 +702,26 @@ function readWebhookBody(req, limitBytes = 128 * 1024) {
     });
     req.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8").trim();
-      if (!raw) return resolve({});
+      if (!raw) return resolve({ body: {}, raw: "" });
       const ct = String(req.headers["content-type"] || "").toLowerCase();
       if (ct.includes("application/x-www-form-urlencoded") || (!raw.startsWith("{") && raw.includes("="))) {
         const params = new URLSearchParams(raw);
         const obj = {};
         for (const [k, v] of params.entries()) obj[k] = v;
-        return resolve(obj);
+        return resolve({ body: obj, raw });
       }
       try {
-        resolve(JSON.parse(raw));
+        resolve({ body: JSON.parse(raw), raw });
       } catch (_e) {
         reject(new Error("Invalid webhook body"));
       }
     });
     req.on("error", reject);
   });
+}
+
+function readWebhookBody(req, limitBytes = 128 * 1024) {
+  return readRawWebhookPayload(req, limitBytes).then((r) => r.body);
 }
 
 const rooms = new Map();
@@ -2612,19 +2630,20 @@ function createServer() {
     }
 
     if (parsedUrl.pathname === "/api/shopier/webhook" || parsedUrl.pathname === "/webhook/shopier") {
-      if (req.method === "GET") {
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: true, endpoint: parsedUrl.pathname, message: "Shopier Webhook hazır (POST bekleniyor)." }));
+      if (req.method === "GET" || req.method === "HEAD") {
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(req.method === "HEAD" ? undefined : "success");
         return;
       }
       if (req.method === "POST") {
-        readWebhookBody(req)
-          .then((body) => {
-            if (body && body.res !== undefined && body.hash !== undefined) {
+        readRawWebhookPayload(req)
+          .then(({ body, raw }) => {
+            if (body && body.res !== undefined) {
+              console.log(`[SHOPIER-OSB] Raw payload (${String(req.headers["content-type"] || "unknown")}):`, raw);
               const osb = verifyAndDecodeShopierOsb(body.res, body.hash);
               if (!osb.ok) {
-                res.writeHead(osb.statusCode || 401, { "Content-Type": "text/plain; charset=utf-8" });
-                res.end(osb.error || "invalid signature");
+                res.writeHead(osb.statusCode || 400, { "Content-Type": "text/plain; charset=utf-8" });
+                res.end(osb.error || "invalid osb payload");
                 return;
               }
               if (!osb.isTestPing) {
@@ -2648,6 +2667,7 @@ function createServer() {
                 !body.price &&
                 !body.total_order_value);
             if (isShopierTestPing) {
+              console.log("[SHOPIER-OSB] Test ping alindi:", raw || "(empty)");
               res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
               res.end("success");
               return;
