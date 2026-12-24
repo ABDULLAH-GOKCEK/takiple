@@ -2,7 +2,8 @@
 
 ## Proje Özeti ve Teknoloji Yığını:
 - **Nihai Sürüm:** `1.2.1` (`versionCode = 35`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
-- **v1.2.1 Yenilikleri (Sonsuz OTA Güncelleme Döngüsü Çözümü):**
+- **v1.2.1 Yenilikleri (Sonsuz OTA Güncelleme Döngüsü Çözümü + Shopier OSB Webhook):**
+  - **Shopier OSB (`res` Base64 + `hash` HMAC-SHA256) Desteği (`server/server.js`):** `/api/shopier/webhook` (ve `/webhook/shopier`) üzerinde `res` ve `hash` parametreleri geldiğinde `SHOPIER_OSB_KEY` (veya `SHOPIER_WEBHOOK_SECRET`) + `SHOPIER_OSB_USER` ile HMAC-SHA256 (`res + osbUser`) zaman sabitli imza doğrulaması yapar; `res` alanını Base64'ten JSON'a çözer, `orderid`/`customernote` dahil `processShopierWebhookPayload()` ile işler ve HTTP `200` ile düz metin `"success"` döndürür (`test_server.js` OSB doğrulama testi dahil geçer).
   - **Ana Kök Nedenler & Çözümler (`MainActivity.kt`, `OtaUpdateManager.kt`, `NotificationHelper.kt`, `GuardianRepository.kt`):**
     1. `MainActivity.extractOtaIntent()` bildirimden gelen ekstra içinde her zaman `versionCode = 999L` sabit değerini atıyordu; bu nedenle kullanıcı güncelleme yaptıktan sonra eski bildirime dokunduğunda bile uygulama her açılışta kendini eski sanıp güncelleme diyaloğu açıyordu. Gerçek `ota_version_code` ve `compareVersionNames()` karşılaştırması eklendi, `intent?.removeExtra(...)` ile tüketilen bildirim temizlendi ve kurulum sonrası eski bildirim iptal edilir (`cancelUpdateNotification`).
     2. `OtaUpdateManager.downloadAndInstall()` artık indirilen APK dosyasını kurulum öncesi `packageManager.getPackageArchiveInfo()` ile inceleyerek gerçek paket adı (`com.yazili.cocuktakip`) ve gömülü `archiveCode > installedCode` (ve `>= expectedVersionCode`) doğrular; GitHub Actions henüz yeni APK'yı yayınlamadan eski sürüm APK inerse kurulum döngüsünü durdurur ve anlamlı uyarı verir.

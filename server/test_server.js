@@ -842,6 +842,84 @@ async function run() {
     assert.strictEqual(adminShopierOrders.status, 200);
     assert(JSON.parse(adminShopierOrders.body).orders.length >= 3);
 
+    // Shopier OSB (res Base64 + hash HMAC-SHA256) form-urlencoded doğrulama ve "success" düz metin yanıtı
+    process.env.SHOPIER_OSB_USER = "test_osb_user";
+    process.env.SHOPIER_OSB_KEY = "test_osb_secret_key";
+    try {
+      const osbPayloadJson = JSON.stringify({
+        orderid: "OSB-991122",
+        email: "osb@ornek.com",
+        phone: "05554443322",
+        price: "150.00",
+        customernote: "",
+        istatus: 1,
+      });
+      const osbResB64 = Buffer.from(osbPayloadJson, "utf8").toString("base64");
+      const osbHash = crypto
+        .createHmac("sha256", process.env.SHOPIER_OSB_KEY)
+        .update(`${osbResB64}${process.env.SHOPIER_OSB_USER}`, "utf8")
+        .digest("hex");
+
+      const badOsb = await new Promise((resolve, reject) => {
+        const bodyStr = new URLSearchParams({ res: osbResB64, hash: "0".repeat(64) }).toString();
+        const req = http.request(
+          `http://127.0.0.1:${port}/api/shopier/webhook`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Content-Length": Buffer.byteLength(bodyStr),
+            },
+          },
+          (res) => {
+            let b = "";
+            res.on("data", (d) => (b += d));
+            res.on("end", () => resolve({ status: res.statusCode, body: b }));
+          }
+        );
+        req.on("error", reject);
+        req.write(bodyStr);
+        req.end();
+      });
+      assert.strictEqual(badOsb.status, 401);
+
+      const okOsb = await new Promise((resolve, reject) => {
+        const bodyStr = new URLSearchParams({ res: osbResB64, hash: osbHash }).toString();
+        const req = http.request(
+          `http://127.0.0.1:${port}/api/shopier/webhook`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Content-Length": Buffer.byteLength(bodyStr),
+            },
+          },
+          (res) => {
+            let b = "";
+            res.on("data", (d) => (b += d));
+            res.on("end", () => resolve({ status: res.statusCode, body: b, contentType: res.headers["content-type"] }));
+          }
+        );
+        req.on("error", reject);
+        req.write(bodyStr);
+        req.end();
+      });
+      assert.strictEqual(okOsb.status, 200);
+      assert.strictEqual(okOsb.body, "success");
+      assert(String(okOsb.contentType).includes("text/plain"));
+
+      const claimOsb = await httpPostJson(`http://127.0.0.1:${port}/api/claim-order`, {
+        query: "OSB-991122",
+      });
+      assert.strictEqual(claimOsb.status, 200);
+      const claimOsbJson = JSON.parse(claimOsb.body);
+      assert.strictEqual(claimOsbJson.plan, "PRO_YEARLY");
+      assert(claimOsbJson.code.startsWith("EG-GIFT-"));
+    } finally {
+      delete process.env.SHOPIER_OSB_USER;
+      delete process.env.SHOPIER_OSB_KEY;
+    }
+
     // v1.1.8: Kart ödeme talebi ve IBAN siparişi oluşturma + Admin onayı ile aile cihazlarını otomatik açma
     const cardOrdRes = await httpPostJson(`http://127.0.0.1:${port}/api/orders/create`, {
       familyCode: "family-qr-114",

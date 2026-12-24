@@ -403,7 +403,12 @@ function processShopierWebhookPayload(body) {
   }
 
   const orderId = String(
-    body.order_id || body.platform_order_id || body.orderId || body.merchant_oid || `SHP-${crypto.randomBytes(3).toString("hex").toUpperCase()}`
+    body.order_id ||
+      body.orderid ||
+      body.platform_order_id ||
+      body.orderId ||
+      body.merchant_oid ||
+      `SHP-${crypto.randomBytes(3).toString("hex").toUpperCase()}`
   )
     .trim()
     .toUpperCase();
@@ -416,7 +421,11 @@ function processShopierWebhookPayload(body) {
   const email = String(body.email || body.buyer_email || body.customer_email || "").trim().toLowerCase();
   const phone = String(body.phone || body.buyer_phone || body.gsm || body.phone_number || "").trim();
   const priceTry = parsePriceTry(body.total_order_value ?? body.price ?? body.total_amount ?? body.amount ?? 0);
-  const note = String(body.note || body.buyer_note || body.custom_note || body.description || "").trim().slice(0, 240);
+  const note = String(
+    body.note || body.buyer_note || body.customernote || body.custom_note || body.description || ""
+  )
+    .trim()
+    .slice(0, 240);
   const plan = resolvePlanByShopierPrice(priceTry, body.plan || "");
   const matchedTarget = normalizeFamilyKey(body.familyCode || extractFamilyOrDeviceFromNote(note));
   const now = Date.now();
@@ -462,6 +471,39 @@ function processShopierWebhookPayload(body) {
   if (shopierOrders.length > 500) shopierOrders.length = 500;
   saveShopierOrders();
   return { ok: true, alreadyProcessed: false, order: record };
+}
+
+function verifyAndDecodeShopierOsb(rawRes, rawHash) {
+  const b64 = String(rawRes || "").trim().replace(/\s+/g, "+");
+  const receivedHash = String(rawHash || "").trim().toLowerCase();
+  const osbUser = String(process.env.SHOPIER_OSB_USER || "").trim();
+  const osbKey = String(process.env.SHOPIER_OSB_KEY || process.env.SHOPIER_WEBHOOK_SECRET || "").trim();
+
+  if (osbKey) {
+    const expectedHex = crypto
+      .createHmac("sha256", osbKey)
+      .update(`${b64}${osbUser}`, "utf8")
+      .digest("hex")
+      .toLowerCase();
+    const expectedBuf = Buffer.from(expectedHex, "utf8");
+    const receivedBuf = Buffer.from(receivedHash, "utf8");
+    if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+      return { ok: false, statusCode: 401, error: "Geçersiz Shopier OSB HMAC-SHA256 imzası." };
+    }
+  }
+
+  let decodedJson;
+  try {
+    const jsonText = Buffer.from(b64, "base64").toString("utf8");
+    decodedJson = JSON.parse(jsonText);
+    if (!decodedJson || typeof decodedJson !== "object") {
+      return { ok: false, statusCode: 400, error: "Shopier OSB res alanı geçerli JSON nesnesi değil." };
+    }
+  } catch (_e) {
+    return { ok: false, statusCode: 400, error: "Shopier OSB res alanı Base64/JSON çözümlenemedi." };
+  }
+
+  return { ok: true, payload: decodedJson };
 }
 
 function redeemLicenseOrCoupon(rawCode, familyCode, nowMs = Date.now()) {
@@ -599,7 +641,7 @@ function readJsonBody(req, limitBytes = 16 * 1024) {
 }
 
 // JSON + Shopier/PayTR form-urlencoded webhook gövdesi okuyucu.
-function readWebhookBody(req, limitBytes = 32 * 1024) {
+function readWebhookBody(req, limitBytes = 128 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -2546,6 +2588,23 @@ function createServer() {
       if (req.method === "POST") {
         readWebhookBody(req)
           .then((body) => {
+            if (body && body.res !== undefined && body.hash !== undefined) {
+              const osb = verifyAndDecodeShopierOsb(body.res, body.hash);
+              if (!osb.ok) {
+                res.writeHead(osb.statusCode || 401, { "Content-Type": "text/plain; charset=utf-8" });
+                res.end(osb.error || "invalid signature");
+                return;
+              }
+              const result = processShopierWebhookPayload(osb.payload);
+              if (!result.ok) {
+                res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+                res.end(result.error || "invalid order");
+                return;
+              }
+              res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+              res.end("success");
+              return;
+            }
             const secret = String(req.headers["x-webhook-secret"] || body.secret || "");
             const activeSecret = SHOPIER_WEBHOOK_SECRET || PAYMENT_WEBHOOK_SECRET;
             if (activeSecret && secret && secret !== activeSecret) {
