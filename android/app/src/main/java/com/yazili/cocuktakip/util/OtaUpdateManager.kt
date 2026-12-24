@@ -161,6 +161,14 @@ object OtaUpdateManager {
         }
     }
 
+    fun isDownloadedApkNewer(
+        archiveCode: Long,
+        installedCode: Long,
+        expectedVersionCode: Long = 0L
+    ): Boolean {
+        return archiveCode > installedCode && (expectedVersionCode <= 0L || archiveCode >= expectedVersionCode)
+    }
+
     fun downloadAndInstall(
         context: Context,
         apkUrl: String,
@@ -233,7 +241,7 @@ object OtaUpdateManager {
                 } else {
                     @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
                 }
-                if (archiveCode <= installedCode || (expectedVersionCode > 0L && archiveCode < expectedVersionCode)) {
+                if (!isDownloadedApkNewer(archiveCode, installedCode, expectedVersionCode)) {
                     val archiveName = pkgInfo.versionName ?: archiveCode.toString()
                     runCatching { outFile.delete() }
                     mainHandler.post {

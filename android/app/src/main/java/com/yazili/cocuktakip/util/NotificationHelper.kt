@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -189,6 +190,60 @@ object NotificationHelper {
     fun cancelUpdateNotification(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(9001)
+    }
+
+    fun showLicenseRenewalNotification(
+        context: Context,
+        familyCode: String,
+        serverUrl: String,
+        warning: LicenseRenewalWarning
+    ) {
+        ensureChannels(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val httpBase = OtaUpdateManager.wsToHttpBase(
+            serverUrl.ifBlank { QrHelper.DEFAULT_WS_URL }
+        )
+        val checkoutUrl = "$httpBase/checkout?familyCode=${Uri.encode(familyCode)}"
+        val checkoutIntent = Intent(Intent.ACTION_VIEW, Uri.parse(checkoutUrl)).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            9002,
+            checkoutIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val title = if (warning.isUrgent24h) {
+            "⚠️ Paketiniz bugün sona eriyor!"
+        } else {
+            "⏳ Paketinizin bitmesine ${warning.remainingDays} gün kaldı"
+        }
+        val body = if (warning.isUrgent24h) {
+            "Kesintisiz koruma için şimdi uzatın. Kalan günleriniz yanmadan yenilemek için dokunun."
+        } else {
+            "Paketinizin bitmesine ${warning.remainingDays} gün kaldı. Kalan günleriniz yanmadan şimdi yenileyin."
+        }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_launcher_shield)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(9002, notification)
     }
 
     fun showUpdateNotification(

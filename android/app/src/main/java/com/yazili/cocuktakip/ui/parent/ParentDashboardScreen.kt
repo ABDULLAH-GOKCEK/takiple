@@ -49,6 +49,7 @@ import com.yazili.cocuktakip.ui.components.UsageStatisticsCard
 import com.yazili.cocuktakip.ui.components.formatTime
 import com.yazili.cocuktakip.ui.license.LicenseStatusBanner
 import com.yazili.cocuktakip.ui.theme.*
+import com.yazili.cocuktakip.util.OtaUpdateManager
 import com.yazili.cocuktakip.util.QrHelper
 import androidx.core.content.FileProvider
 import java.io.File
@@ -179,6 +180,7 @@ fun ParentDashboardScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            LicenseRenewalWarningCard(state = state, repo = repo)
             if (state.children.isNotEmpty() && activePage != 0) {
                 LiveChildSelectorBar(
                     state = state,
@@ -1177,6 +1179,83 @@ private fun DailyRoutineCard(state: GuardianUiState, repo: GuardianRepository) {
                 ) {
                     Text("Rutini Kaydet", fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicenseRenewalWarningCard(
+    state: GuardianUiState,
+    repo: GuardianRepository
+) {
+    val context = LocalContext.current
+    val licStatus by repo.licenseStatusState.collectAsState()
+    val warning = remember(licStatus, state.familyCode) { repo.getLicenseRenewalWarning() } ?: return
+
+    val urgent = warning.isUrgent24h
+    val bgColor = if (urgent) Color(0xFFFEF2F2) else Color(0xFFFFF7ED)
+    val borderColor = if (urgent) AlertRed else AmberGold
+    val accentColor = if (urgent) AlertRed else Color(0xFFD97706)
+    val msgText = if (urgent) {
+        "Paketiniz bugün sona eriyor! Kesintisiz koruma için şimdi uzatın."
+    } else {
+        "Paketinizin bitmesine ${warning.remainingDays} gün kaldı. Kalan günleriniz yanmadan şimdi yenileyin."
+    }
+
+    val checkoutBase = OtaUpdateManager.wsToHttpBase(
+        state.serverUrl.ifBlank { "https://gokcekag-evlatguvende.hf.space" }
+    )
+    val checkoutUrl = "$checkoutBase/checkout?familyCode=${Uri.encode(state.familyCode)}"
+
+    Surface(
+        color = bgColor,
+        border = BorderStroke(1.5.dp, borderColor),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (urgent) Icons.Default.Warning else Icons.Default.Schedule,
+                contentDescription = "Lisans Yenileme",
+                tint = accentColor,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (urgent) "Son 24 Saat • Acil Yenileme" else "Yenileme Hatırlatıcısı",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accentColor
+                )
+                Text(
+                    text = msgText,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = NavyPrimary,
+                    lineHeight = 15.sp
+                )
+            }
+            Button(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(checkoutUrl))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Şimdi Yenile", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false)
             }
         }
     }

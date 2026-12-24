@@ -125,7 +125,11 @@ object LicenseGenerator {
      *
      * @param nowMs karşılaştırma zamanı (varsayılan şimdi; testlerde sabitlenebilir)
      */
-    fun verifyLicenseKey(rawKey: String, nowMs: Long = System.currentTimeMillis()): LicenseResult {
+    fun verifyLicenseKey(
+        rawKey: String,
+        nowMs: Long = System.currentTimeMillis(),
+        extendedExpiryMs: Long = 0L
+    ): LicenseResult {
         val key = normalizeToken(rawKey)
         val parts = key.split("-")
         if (parts.size != 4 || parts[0] != "EG") {
@@ -171,8 +175,9 @@ object LicenseGenerator {
         } catch (e: Exception) {
             return LicenseResult(valid = false, reason = "Tarih çözümlenemedi: $dateKey")
         }
-        val expiryUtc = startUtc + days.toLong() * 24 * 60 * 60 * 1000L
-        val expired = nowMs >= expiryUtc
+        val baseExpiryUtc = startUtc + days.toLong() * 24 * 60 * 60 * 1000L
+        val effectiveExpiryUtc = maxOf(baseExpiryUtc, extendedExpiryMs)
+        val expired = nowMs >= effectiveExpiryUtc
         val inFuture = startUtc > nowMs + 24 * 60 * 60 * 1000L
         if (inFuture) {
             return LicenseResult(
@@ -183,7 +188,7 @@ object LicenseGenerator {
                 signature = expected,
                 planLabel = planLabelMap[canonicalPlan] ?: canonicalPlan,
                 durationDays = days,
-                expiresUtcMs = expiryUtc,
+                expiresUtcMs = effectiveExpiryUtc,
             )
         }
         if (expired) {
@@ -195,7 +200,7 @@ object LicenseGenerator {
                 signature = expected,
                 planLabel = planLabelMap[canonicalPlan] ?: canonicalPlan,
                 durationDays = days,
-                expiresUtcMs = expiryUtc,
+                expiresUtcMs = effectiveExpiryUtc,
             )
         }
         return LicenseResult(
@@ -205,7 +210,7 @@ object LicenseGenerator {
             signature = expected,
             planLabel = planLabelMap[canonicalPlan] ?: canonicalPlan,
             durationDays = days,
-            expiresUtcMs = expiryUtc,
+            expiresUtcMs = effectiveExpiryUtc,
         )
     }
 }

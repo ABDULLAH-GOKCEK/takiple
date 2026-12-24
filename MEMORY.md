@@ -1,7 +1,15 @@
-# EvlatGüvende v1.2.1 — Sonsuz OTA Güncelleme Döngüsü Çözümü (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.2.2 — 3 Gün Kala Akıllı Yenileme Uyarısı, Kümülatif Lisans Uzatma & Kalıcı OTA Koruması (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.2.1` (`versionCode = 35`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.2` (`versionCode = 36`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.2 Yenilikleri:**
+  - **Süre Bitimine 3 Gün Kala Yenileme Uyarısı & Günlük Bildirim (`LicenseManager.kt`, `ParentDashboardScreen.kt`, `NotificationHelper.kt`, `GuardianRepository.kt`):**
+    1. `LicenseManager` yerel hafızadaki (`PREF_EXPIRES_AT_MS` / `PREF_TRIAL_START`) bitiş tarihini okuyarak `0 < kalanMs <= 3 gün` aralığında `LicenseRenewalWarning` üretir (`2–3 gün` kala turuncu uyarı kartı, son `24 saat`te kırmızı acil uyarı kartı); Veli Paneli en üstündeki **"Şimdi Yenile"** butonu `https://gokcekag-evlatguvende.hf.space/checkout?familyCode=<AILE_KODU>` adresini açar.
+    2. `PREF_RENEWAL_NOTIF_DATE` ile günde en fazla 1 kez veli bildirim kanalı tetiklenir ve bildirime dokunulduğunda doğrudan ödeme sayfası açılır.
+  - **Kümülatif Lisans Süre Uzatma (`server/server.js`, `LicenseGenerator.kt`, `LicenseManager.kt`):**
+    - Hediye/çekiliş kodu kullanımı, Shopier OSB webhook aktivasyonu ve IBAN onayında aktif lisans bitmemişse (`existingExpiresAt > Date.now()`), yeni süre `existingExpiresAt` üzerine eklenir (`existingExpiresAt + addedDurationMs`), kalan günler yanmaz ve `FAMILY_LICENSE_SYNC` + `REGISTER` üzerinden tüm aile cihazlarına yayınlanır.
+    - `/version.json` ucu da `/version` ve `/api/version` ile aynı JSON yanıtını (`versionCode: 36`, `versionName: "1.2.2"`) sunar.
+  - **Kalıcı OTA Güncelleme Döngüsü Koruması (`OtaUpdateManager.kt`, `GuardianCoreTest.kt`):** Kesin `remoteCode > currentCode` ve indirilen APK `getPackageArchiveInfo` (`isDownloadedApkNewer`) doğrulamaları testlerle güvence altına alındı (`testDebugUnitTest`: `36/36 PASS`, `assembleRelease`: `23,731,963 B`, `test_server.js`: `PASS`).
 - **v1.2.1 Yenilikleri (Sonsuz OTA Güncelleme Döngüsü Çözümü + Shopier OSB Webhook):**
   - **Shopier OSB (`res` Base64 + `hash` HMAC-SHA256) & `app.py` Proxy (`app.py`, `server/server.js`):** `app.py` `/api/shopier/webhook` ve `/webhook/shopier` yollarında gelen ham gövde/başlıkları `[HF-BRIDGE-SHOPIER]` olarak loglayıp `text/plain` `success` yanıtını kesintisiz geçirir. `server/server.js` JSON, `x-www-form-urlencoded`, `multipart/form-data` ve URL query (`?res=...`) formatlarının tamamını çözümleyerek koşulsuz `[SHOPIER-OSB] Incoming` ham logu yazar, geçerli siparişleri `server/data/shopier_orders.json`'a işler ve JSON dalını tamamen kaldırarak istisnasız HTTP `200` `Content-Type: text/plain` `"success"` döndürür (`test_server.js`: PASS).
   - **Ana Kök Nedenler & Çözümler (`MainActivity.kt`, `OtaUpdateManager.kt`, `NotificationHelper.kt`, `GuardianRepository.kt`):**

@@ -1,7 +1,7 @@
 {
-  "versionCode": 35,
-  "versionName": "1.2.1",
+  "versionCode": 36,
+  "versionName": "1.2.2",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.2.1: Sonsuz OTA güncelleme döngüsü giderildi (bildirim/Intent sürüm doğrulaması, indirilen APK versionCode kontrolü ve kapatılan sürüm hatırlama).",
+  "releaseNotes": "EvlatGüvende v1.2.2: Süre bitimine 3 gün kala akıllı yenileme uyarısı & günlük bildirim, kümülatif lisans süre ekleme ve kalıcı OTA döngüsü koruması.",
   "mandatory": false
 }

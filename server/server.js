@@ -333,13 +333,19 @@ function activateLicenseForFamily(familyCode, plan, source = "SERVER", explicitK
   const key = explicitKey ? String(explicitKey).trim().toUpperCase() : generateLicenseKey(LICENSE_SECRET, canPlan);
   const verified = verifyLicenseKey(LICENSE_SECRET, key);
   if (!verified.valid) return null;
+  const now = Date.now();
+  const addedDurationMs = (verified.durationDays || 30) * 24 * 60 * 60 * 1000;
+  const existing = famKey ? licenseStore.familyLicenses[famKey] : null;
+  const existingExpiresAt = existing && Number(existing.expiresAtMs) > now ? Number(existing.expiresAtMs) : 0;
+  const finalExpiresAtMs = existingExpiresAt > now ? existingExpiresAt + addedDurationMs : verified.expiresUtcMs;
   const entry = {
     familyCode: famKey,
     licenseKey: key,
     plan: verified.plan,
     planLabel: verified.planLabel,
-    expiresAtMs: verified.expiresUtcMs,
-    updatedAt: Date.now(),
+    expiresAtMs: finalExpiresAtMs,
+    extendedFromMs: existingExpiresAt || 0,
+    updatedAt: now,
     source,
   };
   if (famKey) {
@@ -572,6 +578,19 @@ function redeemLicenseOrCoupon(rawCode, familyCode, nowMs = Date.now()) {
     (o) => String(o.code || "").trim().toUpperCase().replace(/[\s_]/g, "") === couponKey
   );
   if (shopierMatch) {
+    if (shopierMatch.used && famKey && shopierMatch.usedByFamily === famKey) {
+      const curEntry = licenseStore.familyLicenses[famKey];
+      if (curEntry) {
+        return {
+          ok: true,
+          ...curEntry,
+          alreadyRedeemed: true,
+          redeemedType: "SHOPIER_GIFT",
+          couponCode: shopierMatch.code,
+          order_id: shopierMatch.order_id,
+        };
+      }
+    }
     if (
       shopierMatch.used &&
       shopierMatch.usedByFamily &&
@@ -609,6 +628,15 @@ function redeemLicenseOrCoupon(rawCode, familyCode, nowMs = Date.now()) {
       return { ok: false, error: "Bu VIP hediye kodu başka bir aile koduna tanımlıdır." };
     }
     const alreadyRedeemed = Array.isArray(coupon.redeemedByFamilies) && famKey && coupon.redeemedByFamilies.includes(famKey);
+    if (alreadyRedeemed && famKey && licenseStore.familyLicenses[famKey]) {
+      return {
+        ok: true,
+        ...licenseStore.familyLicenses[famKey],
+        alreadyRedeemed: true,
+        redeemedType: "COUPON",
+        couponCode: coupon.code,
+      };
+    }
     if (!alreadyRedeemed && coupon.maxUses > 0 && (coupon.usedCount || 0) >= coupon.maxUses) {
       return { ok: false, error: "Bu çekiliş/kampanya kodunun kullanım limiti dolmuş." };
     }
@@ -626,7 +654,12 @@ function redeemLicenseOrCoupon(rawCode, familyCode, nowMs = Date.now()) {
 
   const direct = verifyLicenseKey(LICENSE_SECRET, cleanCode, nowMs);
   if (direct.valid) {
-    const entry = activateLicenseForFamily(famKey || "GENERAL", direct.plan, "DIRECT_KEY", cleanCode.replace(/[\s._]/g, ""));
+    const cleanDirectKey = cleanCode.replace(/[\s._]/g, "");
+    const existingFam = famKey ? licenseStore.familyLicenses[famKey] : null;
+    if (existingFam && existingFam.licenseKey === cleanDirectKey && Number(existingFam.expiresAtMs) > nowMs) {
+      return { ok: true, ...existingFam, alreadyRedeemed: true, redeemedType: "LICENSE_KEY" };
+    }
+    const entry = activateLicenseForFamily(famKey || "GENERAL", direct.plan, "DIRECT_KEY", cleanDirectKey);
     return { ok: true, ...entry, redeemedType: "LICENSE_KEY" };
   }
 
@@ -642,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 35,
-    versionName: "1.2.1",
-    downloadUrl: "/download/kalkanrehber.apk",
-    releaseNotes: "EvlatGüvende v1.2.1: Sonsuz OTA güncelleme döngüsü giderildi (bildirim/Intent sürüm doğrulaması, indirilen APK versionCode kontrolü ve kapatılan sürüm hatırlama).",
+    versionCode: 36,
+    versionName: "1.2.2",
+    downloadUrl: "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
+    releaseNotes: "EvlatGüvende v1.2.2: Süre bitimine 3 gün kala akıllı yenileme uyarısı & günlük bildirim, kümülatif lisans süre ekleme ve kalıcı OTA döngüsü koruması.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -1305,6 +1338,19 @@ class WsClient {
         while (room.pendingForParents.length > 0) {
           this.sendText(room.pendingForParents.shift());
         }
+        const activeFamLic = licenseStore.familyLicenses[normalizeFamilyKey(code)];
+        if (activeFamLic && Number(activeFamLic.expiresAtMs) > Date.now()) {
+          this.sendText(JSON.stringify({
+            type: "FAMILY_LICENSE_SYNC",
+            familyCode: normalizeFamilyKey(code),
+            licenseKey: activeFamLic.licenseKey,
+            plan: activeFamLic.plan,
+            planLabel: activeFamLic.planLabel || planLabelFor(activeFamLic.plan),
+            expiresAtMs: activeFamLic.expiresAtMs,
+            updatedAt: activeFamLic.updatedAt || Date.now(),
+            source: activeFamLic.source || "SERVER",
+          }));
+        }
       } else {
         // Güncelleme sonrası mükerrer çocuk cihazı oluşumunu önle: aynı childId + deviceName sahip eski kaydı devral
         let inheritedSnapshot = null;
@@ -1368,6 +1414,19 @@ class WsClient {
             emoji: av.emoji || "🧒",
             imageUri: av.imageUri || "",
             updatedAt: av.updatedAt || Date.now(),
+          }));
+        }
+        const activeChildFamLic = licenseStore.familyLicenses[normalizeFamilyKey(code)];
+        if (activeChildFamLic && Number(activeChildFamLic.expiresAtMs) > Date.now()) {
+          this.sendText(JSON.stringify({
+            type: "FAMILY_LICENSE_SYNC",
+            familyCode: normalizeFamilyKey(code),
+            licenseKey: activeChildFamLic.licenseKey,
+            plan: activeChildFamLic.plan,
+            planLabel: activeChildFamLic.planLabel || planLabelFor(activeChildFamLic.plan),
+            expiresAtMs: activeChildFamLic.expiresAtMs,
+            updatedAt: activeChildFamLic.updatedAt || Date.now(),
+            source: activeChildFamLic.source || "SERVER",
           }));
         }
 
@@ -2357,8 +2416,8 @@ function renderCheckoutPage(searchParams) {
 // Landing page (GET /) - Modern Turkish promotional & APK download page
 function renderLandingPage() {
   const versionInfo = readVersionInfo();
-  const verName = escapeHtml(versionInfo.versionName || "1.2.1");
-  const verCode = escapeHtml(String(versionInfo.versionCode || 35));
+  const verName = escapeHtml(versionInfo.versionName || "1.2.2");
+  const verCode = escapeHtml(String(versionInfo.versionCode || 36));
   const releaseNotes = escapeHtml(versionInfo.releaseNotes || "");
   const whatsappUrl = buildWhatsappSupportUrl("Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.");
   return `<!DOCTYPE html>
@@ -2494,7 +2553,7 @@ function createServer() {
       return;
     }
 
-    if (parsedUrl.pathname === "/version" || parsedUrl.pathname === "/api/version") {
+    if (parsedUrl.pathname === "/version" || parsedUrl.pathname === "/version.json" || parsedUrl.pathname === "/api/version") {
       const versionInfo = readVersionInfo();
       // OTA: APK indirme URL'sini sabitlenmiş (pin) GitHub Releases varlığına yönlendir.
       // Öncelik: version.json içindeki doğrudan github.com URL'si (eğer varsa) → GITHUB_RELEASE_URL.
@@ -2941,6 +3000,12 @@ function createServer() {
           if (!ord) {
             res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
             res.end(JSON.stringify({ ok: false, error: "Sipariş bulunamadı." }));
+            return;
+          }
+          if (ord.status === "APPROVED") {
+            const existing = licenseStore.familyLicenses[normalizeFamilyKey(ord.familyCode)];
+            res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+            res.end(JSON.stringify({ ok: true, alreadyApproved: true, order: ord, ...(existing || {}) }));
             return;
           }
           const entry = activateLicenseForFamily(ord.familyCode, ord.plan, `IBAN_ORDER:${ord.orderId}`);

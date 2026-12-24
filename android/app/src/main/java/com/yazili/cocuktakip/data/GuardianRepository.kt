@@ -31,6 +31,7 @@ import com.yazili.cocuktakip.service.SpeechBehaviorCoach
 import com.yazili.cocuktakip.util.GeofenceMath
 import com.yazili.cocuktakip.util.LicenseGenerator
 import com.yazili.cocuktakip.util.LicenseManager
+import com.yazili.cocuktakip.util.LicenseRenewalWarning
 import com.yazili.cocuktakip.util.LicenseStatus
 import com.yazili.cocuktakip.util.NotificationHelper
 import com.yazili.cocuktakip.util.OtaUpdateManager
@@ -144,16 +145,34 @@ class GuardianRepository private constructor(private val appContext: Context) {
     fun enterLicenseKey(key: String): Boolean {
         val ok = licenseManager.saveKey(key)
         if (ok) {
-            broadcastFamilyLicenseSync(key.trim().uppercase().replace(Regex("[\\s._]"), ""))
+            broadcastFamilyLicenseSync(
+                key.trim().uppercase().replace(Regex("[\\s._]"), ""),
+                licenseManager.currentExpiresAtMs()
+            )
         }
         return ok
     }
 
-    fun broadcastFamilyLicenseSync(licenseKey: String) {
+    fun getLicenseRenewalWarning(): LicenseRenewalWarning? = licenseManager.getRenewalWarning()
+
+    fun checkDailyLicenseRenewalNotification() {
+        val st = _state.value
+        if (st.role != DeviceRole.PARENT) return
+        val warning = licenseManager.consumeDailyRenewalNotificationIfDue(todayDateKey()) ?: return
+        NotificationHelper.showLicenseRenewalNotification(
+            appContext,
+            st.familyCode,
+            st.serverUrl,
+            warning
+        )
+    }
+
+    fun broadcastFamilyLicenseSync(licenseKey: String, expiresAtMs: Long = 0L) {
         if (licenseKey.isBlank()) return
         relayClient.sendJson(JSONObject().apply {
             put("type", "FAMILY_LICENSE_SYNC")
             put("licenseKey", licenseKey)
+            if (expiresAtMs > 0L) put("expiresAtMs", expiresAtMs)
             put("updatedAt", System.currentTimeMillis())
         })
     }
@@ -331,10 +350,11 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     if (resp.isSuccessful && j.optBoolean("ok", false)) {
                         val key = j.optString("licenseKey", clean)
                         val planLabel = j.optString("planLabel", "Pro")
-                        val saved = licenseManager.saveVerifiedActivation(key, clean)
+                        val expiresAtMs = j.optLong("expiresAtMs", 0L)
+                        val saved = licenseManager.saveVerifiedActivation(key, clean, expiresAtMs)
                         mainHandler.post {
                             if (saved) {
-                                broadcastFamilyLicenseSync(key)
+                                broadcastFamilyLicenseSync(key, licenseManager.currentExpiresAtMs())
                                 onResult(true, "Lisans aktifleştirildi: $planLabel")
                             } else {
                                 onResult(false, "Sunucudan gelen anahtar doğrulanamadı.")
@@ -419,6 +439,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         if (s.role != DeviceRole.UNSET) {
             runCatching { connectRelay() }
             runCatching { checkForAppUpdate(notifyIfAvailable = true, forceManual = false) }
+            runCatching { checkDailyLicenseRenewalNotification() }
             if (s.role == DeviceRole.CHILD && s.childActivated) {
                 runCatching { MidnightResetScheduler.schedule(appContext) }
                 runCatching { armDailyMaarifGateIfNeeded() }
@@ -576,6 +597,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             persistConfig(immediate = true)
             connectRelay()
             checkForAppUpdate(notifyIfAvailable = true)
+            checkDailyLicenseRenewalNotification()
             return
         }
 
@@ -3833,14 +3855,15 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     val existingKey = appContext.getSharedPreferences("kalkan_license_prefs", Context.MODE_PRIVATE)
                         .getString("license_key", "").orEmpty()
                     if (existingKey.isNotBlank()) {
-                        broadcastFamilyLicenseSync(existingKey)
+                        broadcastFamilyLicenseSync(existingKey, activeLic.expiresUtcMs)
                     }
                 }
             }
             "FAMILY_LICENSE_SYNC" -> {
                 val licKey = msg.optString("licenseKey", "").trim()
+                val expiresAtMs = msg.optLong("expiresAtMs", 0L)
                 if (licKey.isNotBlank()) {
-                    val saved = licenseManager.saveKey(licKey)
+                    val saved = licenseManager.saveVerifiedActivation(licKey, "", expiresAtMs)
                     if (saved) {
                         val label = msg.optString("planLabel", "Pro")
                         _state.update { it.copy(statusBanner = "✅ Aile lisansı aktifleştirildi: $label") }

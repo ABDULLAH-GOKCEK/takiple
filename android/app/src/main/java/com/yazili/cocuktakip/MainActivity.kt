@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         runCatching { repo.refreshPermissions() }
+        runCatching { repo.checkDailyLicenseRenewalNotification() }
     }
 }
 

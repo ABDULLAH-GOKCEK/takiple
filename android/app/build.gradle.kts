@@ -12,8 +12,8 @@ android {
         applicationId = "com.yazili.cocuktakip"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.2.1"
+        versionCode = 36
+        versionName = "1.2.2"
         resourceConfigurations += listOf("tr", "en", "ar")
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

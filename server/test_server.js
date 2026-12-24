@@ -191,9 +191,14 @@ async function run() {
     const verResp = await httpGetText(`http://127.0.0.1:${port}/version`);
     assert.strictEqual(verResp.status, 200);
     const verJson = JSON.parse(verResp.body);
-    assert(verJson.versionCode >= 29);
+    assert(verJson.versionCode >= 36);
     assert.strictEqual(verJson.apkAvailable, true);
     assert(String(verJson.downloadUrl).startsWith("https://github.com/"));
+
+    const verDotJson = await httpGetText(`http://127.0.0.1:${port}/version.json`);
+    assert.strictEqual(verDotJson.status, 200);
+    assert.strictEqual(JSON.parse(verDotJson.body).versionCode, verJson.versionCode);
+    assert.strictEqual(JSON.parse(verDotJson.body).versionName, verJson.versionName);
 
     const installPage = await httpGetText(`http://127.0.0.1:${port}/install?code=${familyUuid}&childName=Elif`);
     assert.strictEqual(installPage.status, 200);
@@ -1108,9 +1113,63 @@ async function run() {
       orderId: ordId,
     });
     assert.strictEqual(approveRes.status, 200);
-    assert.strictEqual(JSON.parse(approveRes.body).order.status, "APPROVED");
+    const approveJson = JSON.parse(approveRes.body);
+    assert.strictEqual(approveJson.order.status, "APPROVED");
     const syncAfterApprove = await waitForType(qrChild, (m) => m.data && m.data.type === "FAMILY_LICENSE_SYNC");
     assert.strictEqual(syncAfterApprove.data.plan, "PRO_YEARLY");
+
+    // v1.2.2: Kumulatif lisans suresi ekleme testi (kalan gunler yanmaz, mevcut bitis uzerine eklenir)
+    const cumFam = "FAM-CUM-122";
+    const c1Res = await httpPostJson(`http://127.0.0.1:${port}/api/admin/generate-gift-batch`, {
+      adminKey,
+      plan: "GIFT_7D",
+      count: 1,
+      note: "Ilk 7 gun",
+    });
+    const c1Code = JSON.parse(c1Res.body).coupons[0].code;
+    const rCum1 = JSON.parse((await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: cumFam,
+      code: c1Code,
+    })).body);
+    assert.strictEqual(rCum1.ok, true);
+    const firstExp = rCum1.expiresAtMs;
+    assert(firstExp > Date.now());
+
+    const c2Res = await httpPostJson(`http://127.0.0.1:${port}/api/admin/generate-gift-batch`, {
+      adminKey,
+      plan: "GIFT_1M",
+      count: 1,
+      note: "Uzerine +30 gun",
+    });
+    const c2Code = JSON.parse(c2Res.body).coupons[0].code;
+    const rCum2 = JSON.parse((await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: cumFam,
+      code: c2Code,
+    })).body);
+    assert.strictEqual(rCum2.ok, true);
+    const expectedCumExp = firstExp + 30 * 24 * 60 * 60 * 1000;
+    assert.strictEqual(rCum2.expiresAtMs, expectedCumExp);
+
+    // Ayni kupon ayni aileye tekrar uygulanirsa cift ekleme yapmamali
+    const rCum2Dup = JSON.parse((await httpPostJson(`http://127.0.0.1:${port}/api/license/redeem`, {
+      familyCode: cumFam,
+      code: c2Code,
+    })).body);
+    assert.strictEqual(rCum2Dup.ok, true);
+    assert.strictEqual(rCum2Dup.expiresAtMs, expectedCumExp);
+
+    // Kumulatif uzatma IBAN siparisi onayiyla da +365 gun eklemeli
+    const cumOrdRes = JSON.parse((await httpPostJson(`http://127.0.0.1:${port}/api/orders/create`, {
+      familyCode: cumFam,
+      plan: "PRO_YEARLY",
+      senderName: "Kumulatif Veli",
+    })).body);
+    const cumAppRes = JSON.parse((await httpPostJson(`http://127.0.0.1:${port}/api/admin/approve-order`, {
+      adminKey,
+      orderId: cumOrdRes.order.orderId,
+    })).body);
+    assert.strictEqual(cumAppRes.ok, true);
+    assert.strictEqual(cumAppRes.expiresAtMs, expectedCumExp + 365 * 24 * 60 * 60 * 1000);
 
     // Shopier / PayTR form-urlencoded webhook testi + admin status sayfası
     const formWebhookRes = await new Promise((resolve, reject) => {

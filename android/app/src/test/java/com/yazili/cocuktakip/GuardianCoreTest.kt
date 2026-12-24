@@ -12,9 +12,10 @@ import com.yazili.cocuktakip.model.*
 import com.yazili.cocuktakip.service.DnsPacketHelper
 import com.yazili.cocuktakip.service.normalizeTurkishTtsText
 import com.yazili.cocuktakip.util.GeofenceMath
+import com.yazili.cocuktakip.util.LicenseGenerator
+import com.yazili.cocuktakip.util.LicenseManager
 import com.yazili.cocuktakip.util.OtaUpdateManager
 import com.yazili.cocuktakip.util.QrHelper
-import com.yazili.cocuktakip.util.LicenseGenerator
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -701,5 +702,48 @@ class GuardianCoreTest {
         sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
         val startMs = sdf.parse("2027-02-03T21:00:00Z")!!.time
         assertTrue(LicenseGenerator.verifyLicenseKey(lower, nowMs = startMs + 10L * 24 * 60 * 60 * 1000L).valid)
+    }
+
+    @Test
+    fun `v122 3-day renewal warning, cumulative extended expiry and ota archive guard work`() {
+        val now = 1_798_000_000_000L
+        val oneHour = 3_600_000L
+        // 4 gun kala uyari gosterilmez
+        assertNull(LicenseManager.computeRenewalWarning(now + 4L * LicenseManager.ONE_DAY_MS, now))
+        // Suresi dolmussa uyari gosterilmez (paywall devreye girer)
+        assertNull(LicenseManager.computeRenewalWarning(now - 1000L, now))
+        // 2.5 gun kala turuncu uyari (3 gun kaldi)
+        val warn3 = LicenseManager.computeRenewalWarning(now + 60L * oneHour, now)
+        assertNotNull(warn3)
+        assertFalse(warn3!!.isUrgent24h)
+        assertEquals(3, warn3.remainingDays)
+        // 36 saat kala turuncu uyari (2 gun kaldi)
+        val warn2 = LicenseManager.computeRenewalWarning(now + 36L * oneHour, now)
+        assertNotNull(warn2)
+        assertFalse(warn2!!.isUrgent24h)
+        assertEquals(2, warn2.remainingDays)
+        // Son 12 saat -> kirmizi acil uyari
+        val warn24 = LicenseManager.computeRenewalWarning(now + 12L * oneHour, now)
+        assertNotNull(warn24)
+        assertTrue(warn24!!.isUrgent24h)
+
+        // Kumulatif uzatilmis expiresAtMs dogrulamasi (temel 30 gun sonrasi bile gecerli kalir)
+        val key = LicenseGenerator.generateLicenseKey("PRO_MONTHLY", "20260101")
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        val baseStartMs = sdf.parse("2026-01-01T21:00:00Z")!!.time
+        val checkAtDay40 = baseStartMs + 40L * LicenseManager.ONE_DAY_MS
+        assertFalse(LicenseGenerator.verifyLicenseKey(key, nowMs = checkAtDay40).valid)
+        val extendedRes = LicenseGenerator.verifyLicenseKey(
+            key,
+            nowMs = checkAtDay40,
+            extendedExpiryMs = baseStartMs + 60L * LicenseManager.ONE_DAY_MS
+        )
+        assertTrue(extendedRes.valid)
+
+        // APK arsiv versionCode guard
+        assertFalse(OtaUpdateManager.isDownloadedApkNewer(archiveCode = 36L, installedCode = 36L, expectedVersionCode = 36L))
+        assertFalse(OtaUpdateManager.isDownloadedApkNewer(archiveCode = 35L, installedCode = 34L, expectedVersionCode = 36L))
+        assertTrue(OtaUpdateManager.isDownloadedApkNewer(archiveCode = 36L, installedCode = 35L, expectedVersionCode = 36L))
     }
 }
