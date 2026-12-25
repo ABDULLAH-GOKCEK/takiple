@@ -109,7 +109,7 @@ fun ParentDashboardScreen(
                             borderColor = Color.White
                         )
                         Column {
-                            val installedVer = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.5" } }
+                            val installedVer = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.7" } }
                             Text("EvlatGüvende • ${state.parentTitle}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                             val connDot = if (state.peerOnline) "🟢 Çocuk Çevrimiçi" else if (state.serverConnected) "🟡 Hazır" else "⚪ Bağlanıyor"
                             val pCount = state.connectedParents.size.coerceAtLeast(1)
@@ -551,6 +551,60 @@ private fun UrgentRiskAlertFullScreenDialog(
 }
 
 @Composable
+private fun ParentGridChoiceTile(
+    title: String,
+    subtitle: String = "",
+    selected: Boolean = false,
+    accentColor: Color = NavyPrimary,
+    showBadge: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = if (selected) accentColor else Color.White,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) accentColor else BorderSubtle
+        ),
+        shadowElevation = if (selected) 3.dp else 1.dp,
+        modifier = modifier.height(if (subtitle.isNotBlank()) 64.dp else 50.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(
+                modifier = Modifier.align(Alignment.CenterStart).fillMaxWidth(),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (selected) Color.White else NavyPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 10.5.sp,
+                        color = if (selected) Color.White.copy(alpha = 0.85f) else MutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (showBadge) {
+                Badge(
+                    containerColor = AmberGold,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianRepository) {
     var showCountdownPicker by remember { mutableStateOf(false) }
     var showAdvancedControls by remember { mutableStateOf(false) }
@@ -560,11 +614,11 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Satır 1: Temel Kontroller (Kilitle/Aç, Serbest Mod, Geri Sayım, Acil Çağrı)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            // Satır 1: Kilitle / Aç + Serbest / Korumalı (2 geniş buton, kesilme yok)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         repo.toggleDeviceLock(
@@ -573,8 +627,9 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                             turnOffScreen = false
                         )
                     },
-                    modifier = Modifier.weight(1f).height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state.isDeviceLocked) SafeGreen else AlertRed
                     )
@@ -582,32 +637,37 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                     Icon(
                         if (state.isDeviceLocked) Icons.Default.LockOpen else Icons.Default.Lock,
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(if (state.isDeviceLocked) "Aç" else "Kilitle", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (state.isDeviceLocked) "Kilidi Aç" else "Ekranı Kilitle", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
 
                 Button(
                     onClick = { repo.setManualUnlock(!state.isManualUnlocked) },
-                    modifier = Modifier.weight(1.1f).height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state.isManualUnlocked) SafeGreen else TealSecondary
                     )
                 ) {
                     Text(
-                        if (state.isManualUnlocked) "🔓 Serbest" else "🛡️ Korumalı",
-                        fontSize = 11.sp,
+                        if (state.isManualUnlocked) "🔓 Serbest Açık" else "🛡️ Korumalı Mod",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                 }
+            }
 
+            // Satır 2: Sayaç + Seslen + Süre/Puan açıcı (kesilme yok)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { showCountdownPicker = true },
-                    modifier = Modifier.weight(1f).height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     border = BorderStroke(1.dp, TealSecondary)
                 ) {
                     val activeSec = if (state.countdownEndMs > 0L) {
@@ -616,8 +676,8 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                         state.countdownRemainingSeconds
                     }
                     Text(
-                        if (activeSec > 0) "⏳ %02d:%02d".format(activeSec / 60, activeSec % 60) else "⏳ Sayaç",
-                        fontSize = 11.sp,
+                        if (activeSec > 0) "⏳ %02d:%02d".format(activeSec / 60, activeSec % 60) else "⏳ Sayaç Kur",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = NavyPrimary,
                         maxLines = 1
@@ -628,8 +688,9 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                     onClick = {
                         if (state.voiceState.active) repo.stopVoiceCall() else repo.startParentVoiceCall()
                     },
-                    modifier = Modifier.weight(0.75f).height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state.voiceState.active) AlertRed else NavyPrimary
                     )
@@ -637,20 +698,20 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                     Icon(
                         if (state.voiceState.active) Icons.Default.CallEnd else Icons.Default.RecordVoiceOver,
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(if (state.voiceState.active) "Bitir" else "Seslen", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (state.voiceState.active) "Seslemeyi Bitir" else "Canlı Seslen", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
 
                 FilledTonalIconButton(
                     onClick = { showAdvancedControls = !showAdvancedControls },
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         if (showAdvancedControls) Icons.Default.ExpandLess else Icons.Default.Tune,
-                        contentDescription = "Hızlı Kontroller",
-                        modifier = Modifier.size(16.dp),
+                        contentDescription = "Süre ve Puan",
+                        modifier = Modifier.size(18.dp),
                         tint = NavyPrimary
                     )
                 }
@@ -1691,7 +1752,7 @@ private fun ParentHomePage(
 
 @Composable
 private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRepository) {
-    var subTab by remember { mutableIntStateOf(0) } // 0: İstatistik, 1: Plan & Alanlar, 2: Sınıf & Davranış
+    var subTab by remember { mutableIntStateOf(0) } // 0: İstatistik, 1: Plan & Alanlar, 2: Sınıf & Davranış, 3: Rutin Özeti
     var selectedClassDay by remember { mutableIntStateOf(1) }
     var classTimeText by remember { mutableStateOf("09:00 - 09:40") }
     var classSubjectText by remember { mutableStateOf("") }
@@ -1699,26 +1760,42 @@ private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRep
 
     Column(
         modifier = Modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                0 to "📊 İstatistik",
-                1 to "📅 Plan & Alan",
-                2 to "🎓 Sınıf & Ödül"
-            ).forEach { (idx, title) ->
-                FilterChip(
-                    selected = subTab == idx,
-                    onClick = { subTab = idx },
-                    label = {
-                        Text(
-                            title,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
+        // 2x2 Büyük, Görünür Gelişim Seçim Kartları
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ParentGridChoiceTile(
+                    title = "📊 Kullanım Grafikleri",
+                    subtitle = "Günlük & haftalık denge",
+                    selected = subTab == 0,
+                    onClick = { subTab = 0 },
+                    modifier = Modifier.weight(1f)
+                )
+                ParentGridChoiceTile(
+                    title = "📅 Plan & Alanlar",
+                    subtitle = "${state.schedules.size} plan • ${state.safeZones.size} bölge",
+                    selected = subTab == 1,
+                    accentColor = TealSecondary,
+                    onClick = { subTab = 1 },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ParentGridChoiceTile(
+                    title = "🎓 Sınıf & Davranış",
+                    subtitle = "${state.gradeLevel}. Sınıf • ⭐ ${state.totalStars}",
+                    selected = subTab == 2,
+                    accentColor = Color(0xFF0F766E),
+                    onClick = { subTab = 2 },
+                    modifier = Modifier.weight(1f)
+                )
+                ParentGridChoiceTile(
+                    title = "🌙 Uyku & Okul Rutini",
+                    subtitle = "Haftalık saat & dersler",
+                    selected = subTab == 3,
+                    accentColor = Color(0xFF1E3A5F),
+                    onClick = { subTab = 3 },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1732,18 +1809,54 @@ private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRep
                 ) {
                     item { UsageStatisticsCard(state) }
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Günlük Denge Özeti", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyPrimary)
-                                Text(
-                                    "Eğlence: ${state.entertainmentMinutesToday} dk • Eğitim: ${state.eduStudySecondsToday / 60} dk • Yıldız: ⭐ ${state.totalStars}",
-                                    fontSize = 12.sp,
-                                    color = MutedText
-                                )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                color = Color(0xFFF0FDFA),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, TealSecondary.copy(alpha = 0.35f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("📚 Eğitim Süresi", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                                    Text("${state.eduStudySecondsToday / 60} dk", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TealSecondary)
+                                }
+                            }
+                            Surface(
+                                color = Color(0xFFFEF3C7),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.45f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("🎮 Eğlence Süresi", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                                    Text("${state.entertainmentMinutesToday} dk", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFB45309))
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("⭐ Biriken Yıldız", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                                    Text("${state.totalStars} Yıldız", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NavyPrimary)
+                                }
+                            }
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("⏱️ Günlük Limit", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                                    Text("${state.dailyLimitMinutes + state.bonusMinutesToday} dk", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = NavyPrimary)
+                                }
                             }
                         }
                     }
@@ -1798,20 +1911,10 @@ private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRep
                                 TextButton(onClick = { repo.resolveRewardRequest(req.id, false) }) { Text("Reddet", color = AlertRed, fontSize = 11.sp) }
                             }
                         }
-                        parentSchedulePlanningItems(
-                            state = state,
-                            repo = repo,
-                            selectedClassDay = selectedClassDay,
-                            onSelectClassDay = { selectedClassDay = it },
-                            classTimeText = classTimeText,
-                            onClassTimeChange = { classTimeText = it },
-                            classSubjectText = classSubjectText,
-                            onClassSubjectChange = { classSubjectText = it }
-                        )
                     }
                 }
             }
-            else -> {
+            2 -> {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     border = BorderStroke(1.dp, BorderSubtle),
@@ -1827,6 +1930,33 @@ private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRep
                             repo = repo,
                             customBehaviorNote = customBehaviorNote,
                             onCustomBehaviorNoteChange = { customBehaviorNote = it }
+                        )
+                    }
+                }
+            }
+            else -> {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            DailyRoutineCard(state = state, repo = repo)
+                        }
+                        parentSchedulePlanningItems(
+                            state = state,
+                            repo = repo,
+                            selectedClassDay = selectedClassDay,
+                            onSelectClassDay = { selectedClassDay = it },
+                            classTimeText = classTimeText,
+                            onClassTimeChange = { classTimeText = it },
+                            classSubjectText = classSubjectText,
+                            onClassSubjectChange = { classSubjectText = it }
                         )
                     }
                 }
@@ -1856,7 +1986,7 @@ private fun ParentAppsTab(state: GuardianUiState, repo: GuardianRepository) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = query,
@@ -1865,37 +1995,82 @@ private fun ParentAppsTab(state: GuardianUiState, repo: GuardianRepository) {
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
-            FilledTonalButton(onClick = { repo.scanInstalledApps() }) { Text("Tara") }
+            Button(
+                onClick = { repo.scanInstalledApps() },
+                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.height(52.dp)
+            ) { Text("🔄 Tara", fontWeight = FontWeight.Bold) }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                "ALL" to "Tümü (${state.appRules.size})",
-                "BLOCKED" to "Engelli (${state.appRules.count { it.isBlocked }})",
-                "EDU" to "Eğitim",
-                "GAME" to "Oyun",
-                "SOCIAL" to "Sosyal",
-                "VIDEO" to "Video"
-            ).forEach { (key, label) ->
-                FilterChip(
-                    selected = filterMode == key,
-                    onClick = { filterMode = key },
-                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
-                )
+        // 2'şerli 3 Satırlı Büyük Kategori Seçim Butonları
+        val catTiles = listOf(
+            "ALL" to "📱 Tümü (${state.appRules.size})",
+            "BLOCKED" to "🚫 Engelli (${state.appRules.count { it.isBlocked }})",
+            "EDU" to "🎓 Eğitim (${state.appRules.count { it.category == AppCategory.EDUCATION }})",
+            "GAME" to "🎮 Oyun (${state.appRules.count { it.category == AppCategory.GAME }})",
+            "SOCIAL" to "💬 Sosyal (${state.appRules.count { it.category == AppCategory.SOCIAL }})",
+            "VIDEO" to "🎬 Video (${state.appRules.count { it.category == AppCategory.VIDEO }})"
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            catTiles.chunked(2).forEach { pair ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { (key, label) ->
+                        ParentGridChoiceTile(
+                            title = label,
+                            selected = filterMode == key,
+                            accentColor = if (key == "BLOCKED") AlertRed else TealSecondary,
+                            onClick = { filterMode = key },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
         if (filtered.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (state.appRules.isEmpty()) "Çocuk cihazı bağlandığında yüklü uygulamalar burada listelenir."
-                    else "Seçili filtrede uygulama bulunamadı.",
-                    fontSize = 13.sp,
-                    color = MutedText
-                )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(20.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(Icons.Default.Apps, contentDescription = null, tint = TealSecondary, modifier = Modifier.size(44.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (state.appRules.isEmpty()) "Henüz Uygulama Verisi Gelmedi" else "Seçili Kategoride Uygulama Yok",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = NavyPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (state.appRules.isEmpty()) "Çocuk cihazı çevrimiçi olduğunda yüklü uygulamalar ve günlük kullanım süreleri burada listelenir."
+                        else "Diğer kategorileri seçerek veya uygulamaları yeniden tarayarak listeleyebilirsiniz.",
+                        fontSize = 12.sp,
+                        color = MutedText,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            filterMode = "ALL"
+                            repo.scanInstalledApps()
+                            repo.requestServerSync()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("🔄 Uygulamaları Şimdi Yenile & Tara", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         } else {
             VisualAppUsageList(
@@ -1918,18 +2093,21 @@ private fun ParentWebAndEduTab(
     var newDomain by remember { mutableStateOf("") }
     val recommendedSites = remember(state.childAgeGroup) { EducationalCatalog.forAgeGroup(state.childAgeGroup) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            FilterChip(
+            ParentGridChoiceTile(
+                title = "🛡️ Web İçerik Filtresi",
+                subtitle = if (state.webFilter.vpnFilterEnabled) "VPN Filtre Aktif" else "VPN Filtre Kapalı",
                 selected = subTab == 0,
                 onClick = { subTab = 0 },
-                label = { Text("🛡️ Web Filtre", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
                 modifier = Modifier.weight(1f)
             )
-            FilterChip(
+            ParentGridChoiceTile(
+                title = "🎓 Eğitim & Görev",
+                subtitle = "${state.educationTask.requiredEduMinutes} dk eğitim kilidi",
                 selected = subTab == 1,
+                accentColor = TealSecondary,
                 onClick = { subTab = 1 },
-                label = { Text("🎓 Eğitim & Görev", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -2026,21 +2204,45 @@ private fun ParentAlertsAndSettingsPage(
     val context = LocalContext.current
     var section by remember { mutableIntStateOf(0) } // 0: Risk, 1: Ebeveyn İletişim, 2: Günlük, 3: Ayar & Güncelleme
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                0 to "🚨 Risk (${state.riskAlerts.size})",
-                1 to "💬 Veliler",
-                2 to "📋 Günlük",
-                3 to "⚙️ Ayar & Güncelleme"
-            ).forEach { (idx, label) ->
-                FilterChip(
-                    selected = section == idx,
-                    onClick = { section = idx },
-                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 2x2 Büyük, Görünür ve Taşmayan Sekme Kartları (Sağdan taşma ve boş ekran yok)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ParentGridChoiceTile(
+                    title = "🚨 Risk Uyarıları",
+                    subtitle = "${state.riskAlerts.size} kayıt • Anlık takip",
+                    selected = section == 0,
+                    accentColor = AlertRed,
+                    showBadge = state.unreadAlertCount > 0,
+                    onClick = { section = 0 },
+                    modifier = Modifier.weight(1f)
+                )
+                ParentGridChoiceTile(
+                    title = "💬 Ebeveyn İletişim",
+                    subtitle = "${state.connectedParents.size.coerceAtLeast(1)} veli bağlı",
+                    selected = section == 1,
+                    accentColor = TealSecondary,
+                    onClick = { section = 1 },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ParentGridChoiceTile(
+                    title = "📋 Aktivite Günlüğü",
+                    subtitle = "${state.activityLogs.size} işlem kaydı",
+                    selected = section == 2,
+                    accentColor = Color(0xFF0F766E),
+                    onClick = { section = 2 },
+                    modifier = Modifier.weight(1f)
+                )
+                ParentGridChoiceTile(
+                    title = "⚙️ Ayarlar & Güncelleme",
+                    subtitle = if (state.availableUpdate != null) "Yeni sürüm hazır!" else "Sürüm, Aile Kodu & PIN",
+                    selected = section == 3,
+                    accentColor = NavyPrimary,
+                    showBadge = state.availableUpdate != null,
+                    onClick = { section = 3 },
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -2049,8 +2251,64 @@ private fun ParentAlertsAndSettingsPage(
             when (section) {
                 0 -> {
                     if (state.riskAlerts.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Henüz risk uyarısı tespit edilmedi.", color = MutedText, fontSize = 13.sp)
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4)),
+                                border = BorderStroke(1.dp, SafeGreen.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = SafeGreen, modifier = Modifier.size(38.dp))
+                                    Text("Her Şey Güvenli Görünüyor", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = NavyPrimary)
+                                    Text(
+                                        "Riskli web sitesi, VPN müdahalesi, acil durum (SOS) veya düşük pil (%20 altı) uyarısı olduğunda burada görünür.",
+                                        fontSize = 12.sp,
+                                        color = MutedText,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ParentGridChoiceTile(
+                                    title = "🔄 Güncelleme Kontrol",
+                                    subtitle = "Yeni sürümü denetle",
+                                    accentColor = TealSecondary,
+                                    showBadge = state.availableUpdate != null,
+                                    onClick = onOpenUpdateCenter,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ParentGridChoiceTile(
+                                    title = "⚙️ Aile Ayarları",
+                                    subtitle = "PIN, Kod & 2. Veli",
+                                    accentColor = NavyPrimary,
+                                    onClick = { section = 3 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ParentGridChoiceTile(
+                                    title = "💬 Eşime Mesaj",
+                                    subtitle = "Veli sohbet & konum",
+                                    accentColor = Color(0xFF0F766E),
+                                    onClick = { section = 1 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ParentGridChoiceTile(
+                                    title = "📋 Günlük Kayıtları",
+                                    subtitle = "Son hareketleri gör",
+                                    accentColor = Color(0xFF1E3A5F),
+                                    onClick = { section = 2 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2116,8 +2374,42 @@ private fun ParentAlertsAndSettingsPage(
                 1 -> ParentCoParentPanel(state = state, repo = repo)
                 2 -> {
                     if (state.activityLogs.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Henüz aktivite kaydı yok.", color = MutedText, fontSize = 13.sp)
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.History, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(36.dp))
+                                    Text("Henüz Aktivite Kaydı Yok", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = NavyPrimary)
+                                    Text("Uygulama kullanımı, kilit işlemleri ve site ziyaretleri burada kronolojik listelenir.", fontSize = 12.sp, color = MutedText, textAlign = TextAlign.Center)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ParentGridChoiceTile(
+                                    title = "🔄 Sunucudan Yenile",
+                                    subtitle = "Son logları çek",
+                                    accentColor = TealSecondary,
+                                    onClick = { repo.requestServerSync() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ParentGridChoiceTile(
+                                    title = "⚙️ Ayarlar",
+                                    subtitle = "Güncelleme & Aile PIN",
+                                    accentColor = NavyPrimary,
+                                    onClick = { section = 3 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2206,25 +2498,43 @@ private fun ParentAlertsAndSettingsPage(
                                 ParentRoleEditor(state = state, repo = repo)
                             }
                         }
-                        Button(onClick = onShowParentQr, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)) {
-                            Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("2. Veli Ekle (Karekod & Kod)")
-                        }
-                        OutlinedButton(onClick = { repo.connectRelay() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Sunucuya Yeniden Bağlan", fontSize = 12.sp)
-                        }
-                        if (state.children.isNotEmpty()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                onClick = { repo.grantTemporaryMaintenanceFromParent() },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberGold)
+                                onClick = onShowParentQr,
+                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(52.dp)
                             ) {
-                                Text("Çocuk Cihazında Ayar İzni Ver (2 Dk)", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("👥 2. Veli Ekle", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { repo.connectRelay() },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                Text("🔄 Yeniden Bağlan", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
-                        TextButton(onClick = { repo.resetSetup() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Veli Kurulumunu Sıfırla", color = AlertRed)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (state.children.isNotEmpty()) repo.grantTemporaryMaintenanceFromParent()
+                                },
+                                enabled = state.children.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = AmberGold),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                Text("🔓 2 Dk Ayar İzni", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { repo.resetSetup() },
+                                border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.6f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                Text("♻️ Kurulumu Sıfırla", color = AlertRed, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            }
                         }
                     }
                 }

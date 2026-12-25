@@ -72,6 +72,20 @@ class MainActivity : ComponentActivity() {
                 val redeemFromIntent by pendingRedeemCodeFromIntent
                 val updateToShow = otaFromNotif ?: if (state.showOtaDialog) state.availableUpdate else null
 
+                // Veli kilit/görev açtığında çocuk cihazı bekleyen kilidi kapatıp doğrudan tablet/telefon ana ekranına geçer
+                LaunchedEffect(state.returnHomeNonce, state.role) {
+                    if (state.returnHomeNonce > 0L && state.role == DeviceRole.CHILD && !state.isDeviceLocked && !state.eduRedirectGateActive) {
+                        runCatching {
+                            val home = Intent(Intent.ACTION_MAIN).apply {
+                                addCategory(Intent.CATEGORY_HOME)
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            startActivity(home)
+                            moveTaskToBack(true)
+                        }
+                    }
+                }
+
                 LaunchedEffect(redeemFromIntent) {
                     if (redeemFromIntent.isNotBlank()) {
                         repo.redeemCodeOnServer(redeemFromIntent) { ok, _ ->

@@ -1,7 +1,7 @@
 {
-  "versionCode": 40,
-  "versionName": "1.2.6",
-  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/download/v1.2.6/EvlatGuvende-v1.2.6.apk",
-  "releaseNotes": "EvlatGüvende v1.2.6: Tek görünümlü birleşik çocuk ekran koruması, tek tuşla kilitle/aç, ana ekranda açılır menülerle doğrudan çocuk yönetimi ve ödev/koç kalabalığı kaldırılmış veli paneli.",
+  "versionCode": 41,
+  "versionName": "1.2.7",
+  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/download/v1.2.7/EvlatGuvende-v1.2.7.apk",
+  "releaseNotes": "EvlatGüvende v1.2.7: Veli kilit açtığında çocuk cihazının doğrudan kullanıma dönmesi (Ana Ekrana Geç), tüm veli sekmelerinde taşmasız 2'şerli büyük modern buton ızgaraları.",
   "mandatory": false
 }

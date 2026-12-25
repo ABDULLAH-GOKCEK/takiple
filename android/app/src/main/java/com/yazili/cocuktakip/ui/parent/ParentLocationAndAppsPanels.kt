@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -2271,23 +2272,56 @@ private fun MinimalistSelectedChildCard(
                     }
                 }
 
-                // 4. Doğrudan Ana Ekrandan Yönetim Kısayol Çipleri
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "GRADE" to "🎓 Sınıf/Ders",
-                        "EDU" to "📚 Eğitim Kilidi",
-                        "APPS" to "📊 Uygulama",
-                        "MAP" to "📍 Harita/Alan",
-                        "DEVICES" to "📱 Cihazlar (${devices.size})"
-                    ).forEach { (key, label) ->
-                        FilterChip(
-                            selected = activeHomeTool == key,
-                            onClick = { onSelectHomeTool(key) },
-                            label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
-                        )
+                // 4. Doğrudan Ana Ekrandan Yönetim: 2'şerli Yatay & Dikey Büyük Kolay Butonlar
+                val quickTiles = listOf(
+                    Triple("GRADE", "🎓 Sınıf & Ders", Color(0xFFE0F2FE)),
+                    Triple("EDU", "📚 Eğitim Kilidi", Color(0xFFF0FDFA)),
+                    Triple("APPS", "📊 Uygulamalar", Color(0xFFFEF3C7)),
+                    Triple("MAP", "📍 Harita & Alan", Color(0xFFF1F5F9)),
+                    Triple("DEVICES", "📱 Cihazlar (${devices.size})", Color(0xFFEFF6FF)),
+                    Triple("SYNC", "🔄 Yenile & Senkron", Color(0xFFECFDF5))
+                )
+                quickTiles.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { (key, label, tintBg) ->
+                            val isActiveTile = activeHomeTool == key
+                            Surface(
+                                onClick = {
+                                    if (key == "SYNC") {
+                                        repo.requestServerSync()
+                                    } else {
+                                        onSelectHomeTool(key)
+                                    }
+                                },
+                                color = if (isActiveTile) NavyPrimary else tintBg,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    width = if (isActiveTile) 2.dp else 1.dp,
+                                    color = if (isActiveTile) TealSecondary else NavyPrimary.copy(alpha = 0.14f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)
+                                ) {
+                                    AutoSizeText(
+                                        text = label,
+                                        maxFontSize = 12.5.sp,
+                                        minFontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isActiveTile) Color.White else NavyPrimary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

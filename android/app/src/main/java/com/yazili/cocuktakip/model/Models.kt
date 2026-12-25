@@ -725,6 +725,7 @@ data class GuardianUiState(
     val showOtaDialog: Boolean = false,
     val otaCheckStatus: OtaCheckStatus = OtaCheckStatus.IDLE,
     val otaCheckMessage: String = "",
+    val returnHomeNonce: Long = 0L,
     // v3.2.0 (Madde 8+9): Seçim ekranı ve cihaza özel panel durumu
     val selectedChildId: String = "",
     val selectedDevicePanelId: String = "",

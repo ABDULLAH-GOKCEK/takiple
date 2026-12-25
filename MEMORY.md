@@ -1,7 +1,18 @@
-# EvlatGüvende v1.2.6 — Tekleşmiş Çocuk Koruma Ekranı, Tek Tuşla Kilit/Aç & Ana Ekrandan Açılır Menü Yönetimi (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.2.7 — Veli Onayıyla Doğrudan Ana Ekrana Dönüş & Tüm Sayfalarda 2'şerli Büyük Modern Kart Düzeni (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.2.6` (`versionCode = 40`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-v1.2.6.apk` + `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.7` (`versionCode = 41`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-v1.2.7.apk` + `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.7 Yenilikleri:**
+  1. **Veli Panelinden Doğrudan Cihaz Kullanıma Açma (`Models.kt`, `GuardianRepository.kt`, `MainActivity.kt`, `ChildDashboardScreen.kt`):**
+     - `GuardianUiState.returnHomeNonce` ve `MainActivity` `LaunchedEffect` dinleyicisi ile Veli `Kilidi Aç`, `Serbest Mod Aç` veya `Görevi Onayla / Aç` bastığında (ya da çocuk ekranında Veli PIN girildiğinde) çocuk uygulaması bekleyen kilit/ekran kalıntısını bırakmadan cihazı doğrudan Launcher ana ekranına (`ACTION_MAIN / CATEGORY_HOME` + `moveTaskToBack`) geçirir.
+     - `UnifiedChildProtectionScreen(lockedMode = false)` kilitli değilken yanıltıcı kilit rozetini (`✅ Cihaz Kullanıma Açık` / `🛡️ Koruma Aktif (Kullanıma Açık)`) ve büyük yeşil **`📱 Ana Ekrana Geç (Cihazı Kullan)`** düğmesini sunar; `Veli Ayarları & İzinler (PIN)` temiz ikincil düğmeye taşındı.
+  2. **Tüm Veli Sayfalarında Taşmasız 2'şerli Büyük Buton & Kart Izgarası (`ParentDashboardScreen.kt`, `ParentLocationAndAppsPanels.kt`):**
+     - `StickyParentControlBar`: 5 sıkışık chip yerine (`Sesl` kesilmesi dahil) 2 satırlık geniş butonlar (`Ekranı Kilitle / Aç`, `Korumalı Mod / Serbest Açık`, `Sayaç Kur`, `Canlı Seslen`, `Tune`).
+     - `Ana Sayfa`: Yatay kaydırmalı dar şerit yerine **2x3 büyük yönetim kutusu** (`Sınıf & Ders`, `Eğitim Kilidi`, `Uygulamalar`, `Harita & Alan`, `Cihazlar`, `Yenile & Senkron`).
+     - `Gelişim`: **2x2 seçim kartı** (`Kullanım Grafikleri`, `Plan & Alanlar`, `Sınıf & Davranış`, `Uyku & Okul Rutini`) + 2 sütunlu özet kartları (`Eğitim`, `Eğlence`, `Yıldız`, `Limit`).
+     - `Uygulama`: **2x3 büyük kategori butonları** (`Tümü`, `Engelli`, `Eğitim`, `Oyun`, `Sosyal`, `Video`) + boş durumda büyük `Uygulamaları Şimdi Yenile & Tara` kartı.
+     - `Web`: **2 büyük seçim kartı** (`Web İçerik Filtresi`, `Eğitim & Görev`).
+     - `Bildirim`: Tek satır kesilen `Ayarlar` yerine **2x2 büyük kartlar** (`Risk Uyarıları`, `Ebeveyn İletişim`, `Aktivite Günlüğü`, `Ayarlar & Güncelleme`) ve boş ekranlarda dolu hızlı erişim kartları + 2'şerli büyük ayar düğmeleri (`GuardianCoreTest`: `40/40 PASS`, `test_server.js`: `ALL MULTI-DEVICE SERVER TESTS PASSED`).
 - **v1.2.6 Yenilikleri:**
   1. **Tek Görünümlü Birleşik Çocuk Ekranı & Tek Tuş Kilit/Aç (`ChildDashboardScreen.kt`, `MainActivity.kt`, `OverlayLockManager.kt`, `GuardianRepository.kt`):**
      - `UnifiedChildProtectionScreen` ile çocuk cihazı açıkken ve kilitliyken birebir aynı logolu/kartlı minimalist tasarım kullanılır (`OverlayLockManager` pencere üstü kilidi de aynı beyaz kart + yuvarlak logo + koyu lacivert yüksek kontrastlı `"🔓 Veli PIN ile Kilidi Aç"` butonuna dönüştürüldü).

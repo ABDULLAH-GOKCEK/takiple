@@ -1139,6 +1139,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     isDeviceLocked = if (unlocked && affectsLocal) false else st.isDeviceLocked,
                     lockReason = if (unlocked && affectsLocal) "" else st.lockReason,
                     autoLockSuppressed = if (affectsLocal) unlocked else st.autoLockSuppressed,
+                    eduRedirectGateActive = if (unlocked && affectsLocal) false else st.eduRedirectGateActive,
+                    returnHomeNonce = if (unlocked && isChildRole) System.nanoTime() else st.returnHomeNonce,
                     countdownEndMs = if (unlocked && affectsLocal) 0L else st.countdownEndMs,
                     countdownElapsedDeadlineMs = if (unlocked && affectsLocal) 0L else st.countdownElapsedDeadlineMs,
                     countdownRemainingSeconds = if (unlocked && affectsLocal) 0 else st.countdownRemainingSeconds,
@@ -2282,6 +2284,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     isManualUnlocked = false,
                     isProtectionActive = true,
                     maarifGateRequired = false,
+                    eduRedirectGateActive = false,
+                    returnHomeNonce = if (st.role == DeviceRole.CHILD) System.nanoTime() else st.returnHomeNonce,
                     countdownEndMs = 0L,
                     countdownElapsedDeadlineMs = 0L,
                     countdownRemainingSeconds = 0,
@@ -2453,6 +2457,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     countdownElapsedDeadlineMs = if (!lock && affectsLocal) 0L else st.countdownElapsedDeadlineMs,
                     countdownRemainingSeconds = if (!lock && affectsLocal) 0 else st.countdownRemainingSeconds,
                     maarifGateRequired = if (!lock && affectsLocal) false else st.maarifGateRequired,
+                    eduRedirectGateActive = if (!lock && affectsLocal) false else st.eduRedirectGateActive,
+                    returnHomeNonce = if (!lock && isChildRole) System.nanoTime() else st.returnHomeNonce,
                     statusBanner = banner
                 )
             } else {
@@ -5231,6 +5237,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 isManualUnlocked = false,
                                 isProtectionActive = true,
                                 maarifGateRequired = false,
+                                eduRedirectGateActive = false,
+                                returnHomeNonce = System.nanoTime(),
                                 countdownEndMs = 0L,
                                 countdownElapsedDeadlineMs = 0L,
                                 countdownRemainingSeconds = 0
@@ -5313,6 +5321,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 physicalTaskCompletedRequested = false,
                                 isDeviceLocked = false,
                                 lockReason = "",
+                                returnHomeNonce = System.nanoTime(),
                                 statusBanner = "✅ Veliniz görevinizi onayladı! Normal kullanıma dönebilirsiniz."
                             )
                         )

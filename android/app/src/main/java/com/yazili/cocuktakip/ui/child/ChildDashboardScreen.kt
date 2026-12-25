@@ -241,7 +241,7 @@ fun UnifiedChildProtectionScreen(
                         }
                     }
 
-                    val installedVersion = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.6" } }
+                    val installedVersion = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.7" } }
                     Text(
                         text = "EvlatGüvende • v$installedVersion",
                         fontSize = 19.sp,
@@ -252,13 +252,13 @@ fun UnifiedChildProtectionScreen(
                     StatusPill(
                         text = when {
                             lockedMode -> "🔒 Ekran Kilitli"
-                            protectionOn -> "🛡️ Koruma Aktif"
-                            else -> "🔓 Serbest Mod (Veli İzni)"
+                            !protectionOn -> "✅ Cihaz Kullanıma Açık (Serbest)"
+                            else -> "🛡️ Koruma Aktif (Kullanıma Açık)"
                         },
                         bgColor = when {
                             lockedMode -> AlertRed
-                            protectionOn -> SafeGreen
-                            else -> TealSecondary
+                            !protectionOn -> TealSecondary
+                            else -> SafeGreen
                         },
                         textColor = Color.White
                     )
@@ -335,8 +335,8 @@ fun UnifiedChildProtectionScreen(
                         }
                     } else {
                         Text(
-                            text = "Cihaz arka planda sessiz ve güvenli şekilde korunmaktadır. İzin ve aile ayarları yalnızca veli doğrulamasıyla açılır.",
-                            fontSize = 12.sp,
+                            text = "Cihaz şu an kullanıma açık ve arka planda güvenle korunmaktadır.",
+                            fontSize = 12.5.sp,
                             color = MutedText,
                             textAlign = TextAlign.Center
                         )
@@ -344,14 +344,34 @@ fun UnifiedChildProtectionScreen(
                         Spacer(modifier = Modifier.height(2.dp))
 
                         Button(
+                            onClick = {
+                                runCatching {
+                                    val home = Intent(Intent.ACTION_MAIN).apply {
+                                        addCategory(Intent.CATEGORY_HOME)
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    context.startActivity(home)
+                                    (context as? Activity)?.moveTaskToBack(true)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = SafeGreen, contentColor = Color.White),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                        ) {
+                            Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Ana Ekrana Geç (Cihazı Kullan)", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                        }
+
+                        OutlinedButton(
                             onClick = onRequestParentLogin,
-                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
+                            border = BorderStroke(1.dp, NavyPrimary.copy(alpha = 0.45f)),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().height(46.dp)
                         ) {
-                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Veli Girişi (Ayarlar & İzinler)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Veli Ayarları & İzinler (PIN)", color = NavyPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
 

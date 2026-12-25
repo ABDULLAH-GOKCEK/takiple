@@ -1246,12 +1246,12 @@ async function run() {
     eduParent.close();
     eduChild.close();
 
-    const verJsonRes126 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
-    assert.strictEqual(verJsonRes126.status, 200);
-    const verJson126 = JSON.parse(verJsonRes126.body);
-    assert.strictEqual(verJson126.versionCode, 40);
-    assert.strictEqual(verJson126.versionName, "1.2.6");
-    assert(String(verJson126.downloadUrl).includes("EvlatGuvende-v1.2.6.apk"));
+    const verJsonRes127 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
+    assert.strictEqual(verJsonRes127.status, 200);
+    const verJson127 = JSON.parse(verJsonRes127.body);
+    assert.strictEqual(verJson127.versionCode, 41);
+    assert.strictEqual(verJson127.versionName, "1.2.7");
+    assert(String(verJson127.downloadUrl).includes("EvlatGuvende-v1.2.7.apk"));
 
     qrParent.close();
     qrChild.close();
