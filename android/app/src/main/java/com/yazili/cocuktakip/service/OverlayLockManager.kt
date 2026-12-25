@@ -16,10 +16,12 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.yazili.cocuktakip.R
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.MonotonicClock
 
@@ -188,44 +190,85 @@ object OverlayLockManager {
             val overlayShownElapsedMs = MonotonicClock.elapsedRealtimeMs()
             var sosArmedUntilMs = 0L
 
-            val root = LinearLayout(context).apply {
+            val outerBackdrop = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setBackgroundColor(Color.parseColor("#F00B1F3A"))
-                setPadding(64, 64, 64, 64)
+                setBackgroundColor(Color.parseColor("#F4F6FBF9"))
+                setPadding(44, 44, 44, 44)
                 isFocusableInTouchMode = false
             }
 
-            val iconText = TextView(context).apply {
-                text = if (tamperPinMode) "🔒" else "🛡️"
-                textSize = 52f
-                gravity = Gravity.CENTER
+            val root = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 56f
+                    setColor(Color.WHITE)
+                    setStroke(3, if (tamperPinMode) Color.parseColor("#0B1F3A") else Color.parseColor("#FCA5A5"))
+                }
+                setPadding(52, 56, 52, 56)
+                isFocusableInTouchMode = false
+            }
+
+            val logoView = ImageView(context).apply {
+                setImageResource(R.mipmap.ic_launcher_round)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            val logoLp = LinearLayout.LayoutParams(170, 170).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setMargins(0, 0, 0, 18)
             }
 
             val title = TextView(context).apply {
-                text = if (tamperPinMode) "Veli PIN Doğrulaması Gerekli" else "Ekran Koruması Aktif"
-                textSize = 23f
+                text = if (tamperPinMode) "EvlatGüvende • Veli PIN" else "EvlatGüvende • Ekran Kilitli"
+                textSize = 20f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0B1F3A"))
+                gravity = Gravity.CENTER
+                setPadding(0, 4, 0, 10)
+            }
+
+            val statusChip = TextView(context).apply {
+                text = if (tamperPinMode) "🔐 Ayar Doğrulaması" else "🔒 Ekran Kilitli"
+                textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                setPadding(0, 20, 0, 10)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 999f
+                    setColor(if (tamperPinMode) Color.parseColor("#0B1F3A") else Color.parseColor("#DC2626"))
+                }
+                setPadding(34, 12, 34, 12)
             }
 
             val reasonView = TextView(context).apply {
                 text = displayReason
-                textSize = if (tamperPinMode) 17f else 22f
+                textSize = 16f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#FCD34D"))
+                setTextColor(Color.parseColor("#0B1F3A"))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 28f
+                    setColor(Color.parseColor("#FEF2F2"))
+                    setStroke(2, Color.parseColor("#FECACA"))
+                }
                 gravity = Gravity.CENTER
-                setPadding(0, 8, 0, 28)
+                setPadding(28, 22, 28, 22)
             }
             reasonTextView = reasonView
 
             val pinInput = EditText(context).apply {
-                hint = if (tamperPinMode) "Veli PIN Girin (Ayar İzni)" else "Veli PIN (Korumayı Devre Dışı Bırak)"
-                setHintTextColor(Color.parseColor("#94A3B8"))
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#1E3A5F"))
+                hint = if (tamperPinMode) "Veli PIN Girin (Ayar İzni)" else "Veli PIN veya Kurtarma Kodu"
+                setHintTextColor(Color.parseColor("#64748B"))
+                setTextColor(Color.parseColor("#0B1F3A"))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 24f
+                    setColor(Color.parseColor("#F8FAFC"))
+                    setStroke(2, Color.parseColor("#CBD5E1"))
+                }
                 setPadding(32, 24, 32, 24)
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
                 gravity = Gravity.CENTER
@@ -254,9 +297,16 @@ object OverlayLockManager {
             }
 
             val unlockBtn = Button(context).apply {
-                text = if (tamperPinMode) "Veli PIN Doğrula & Ayarı Aç" else "Veli PIN Doğrula & Korumayı Durdur"
-                setBackgroundColor(Color.parseColor("#0D9488"))
+                text = if (tamperPinMode) "Veli PIN Doğrula & Ayarı Aç" else "🔓 Veli PIN ile Kilidi Aç"
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 28f
+                    setColor(Color.parseColor("#0B1F3A"))
+                }
                 setTextColor(Color.WHITE)
+                isAllCaps = false
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
                 setOnClickListener {
                     val repo = GuardianRepository.get(context)
                     val pin = pinInput.text.toString().trim()
@@ -280,17 +330,19 @@ object OverlayLockManager {
 
             val homeBtn = Button(context).apply {
                 text = if (tamperPinMode) "İptal • Ana Ekrana Dön" else "Ana Ekrana Dön"
-                setBackgroundColor(Color.parseColor("#334155"))
-                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 28f
+                    setColor(Color.parseColor("#F1F5F9"))
+                    setStroke(2, Color.parseColor("#CBD5E1"))
+                }
+                setTextColor(Color.parseColor("#0B1F3A"))
+                isAllCaps = false
                 setOnClickListener {
                     if (isTamperPinMode) {
                         exitTamperToHome()
                         return@setOnClickListener
                     }
-                    // Madde 4: Redirect döngüsünü kırmak için önce flag'i işaretle,
-                    // sonra HOME'a dön. Kilit görünümü yalnızca isDeviceLocked değilse
-                    // kapatılır; kilitli ise görünüm korunur ama HOME'a dönüş bir kez
-                    // işaretlendiği için Accessibility/Monitor anında tekrar çekmez.
                     noteHomeRedirect()
                     val home = Intent(Intent.ACTION_MAIN).apply {
                         addCategory(Intent.CATEGORY_HOME)
@@ -306,30 +358,47 @@ object OverlayLockManager {
 
             val sosBtn = Button(context).apply {
                 text = "🚨 Acil Durumda Veliye Seslen"
-                setBackgroundColor(Color.parseColor("#DC2626"))
-                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 28f
+                    setColor(Color.WHITE)
+                    setStroke(3, Color.parseColor("#DC2626"))
+                }
+                setTextColor(Color.parseColor("#DC2626"))
+                isAllCaps = false
                 visibility = if (tamperPinMode) View.GONE else View.VISIBLE
                 setOnClickListener {
                     val nowEl = MonotonicClock.elapsedRealtimeMs()
-                    // Ekran kilidi / uyandırma anındaki kazara dokunuşları engelle (2 sn açılış koruması + 2. onay)
                     if (nowEl - overlayShownElapsedMs < 2000L) {
                         return@setOnClickListener
                     }
                     if (nowEl > sosArmedUntilMs) {
                         sosArmedUntilMs = nowEl + 5000L
                         text = "⚠️ Acil Çağrıyı Onaylamak İçin Tekrar Dokunun"
-                        setBackgroundColor(Color.parseColor("#B45309"))
+                        setTextColor(Color.parseColor("#92400E"))
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 28f
+                            setColor(Color.parseColor("#FEF3C7"))
+                            setStroke(3, Color.parseColor("#F59E0B"))
+                        }
                         mainHandler.postDelayed({
                             if (MonotonicClock.elapsedRealtimeMs() >= sosArmedUntilMs) {
                                 text = "🚨 Acil Durumda Veliye Seslen"
-                                setBackgroundColor(Color.parseColor("#DC2626"))
+                                setTextColor(Color.parseColor("#DC2626"))
+                                background = GradientDrawable().apply {
+                                    shape = GradientDrawable.RECTANGLE
+                                    cornerRadius = 28f
+                                    setColor(Color.WHITE)
+                                    setStroke(3, Color.parseColor("#DC2626"))
+                                }
                             }
                         }, 5100L)
                         Toast.makeText(context, "Gerçek acil durumsa onaylamak için tekrar dokunun", Toast.LENGTH_SHORT).show()
                     } else {
                         sosArmedUntilMs = 0L
                         text = "🚨 Acil Durumda Veliye Seslen"
-                        setBackgroundColor(Color.parseColor("#DC2626"))
+                        setTextColor(Color.parseColor("#DC2626"))
                         GuardianRepository.get(context).sendChildSos()
                         Toast.makeText(context, "Veliye acil durum bildirimi gönderildi", Toast.LENGTH_SHORT).show()
                     }
@@ -340,22 +409,36 @@ object OverlayLockManager {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, 14, 0, 0)
+                setMargins(0, 18, 0, 0)
+            }
+            val chipParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setMargins(0, 6, 0, 14)
             }
 
-            root.addView(iconText)
+            root.addView(logoView, logoLp)
             root.addView(title)
-            root.addView(reasonView)
+            root.addView(statusChip, chipParams)
+            root.addView(reasonView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
             root.addView(pinInput, spacerParams)
             root.addView(unlockBtn, spacerParams)
             root.addView(homeBtn, spacerParams)
             root.addView(sosBtn, spacerParams)
+            outerBackdrop.addView(root, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
 
-            // v3.8.2: Tablet/küçük ekranda klavye açıldığında PIN alanı ve kilit aç butonu asla altta kalmasın
             val scrollRoot = ScrollView(context).apply {
                 isFillViewport = true
-                setBackgroundColor(Color.parseColor("#F00B1F3A"))
-                addView(root)
+                setBackgroundColor(Color.parseColor("#F4F6FBF9"))
+                addView(outerBackdrop)
                 setOnKeyListener { _, keyCode, _ ->
                     if (isTamperPinMode && keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                         exitTamperToHome()

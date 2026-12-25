@@ -25,6 +25,7 @@ import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.*
 import com.yazili.cocuktakip.ui.browser.SafeBrowserScreen
 import com.yazili.cocuktakip.ui.child.ChildDashboardScreen
+import com.yazili.cocuktakip.ui.child.UnifiedChildProtectionScreen
 import com.yazili.cocuktakip.ui.license.LicenseGateScreen
 import com.yazili.cocuktakip.ui.child.MaarifAndReadingGateScreen
 import com.yazili.cocuktakip.ui.parent.ParentDashboardScreen
@@ -139,13 +140,15 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             DeviceRole.CHILD -> {
-                                // v3.6.0 & v1.0.0: Zorunlu sınav kilidi yok; eğlence eşiği aşılınca Akıllı Eğitim Yönlendirme açılır.
+                                // Tek ve birleşik koruma ekranı: kilitliyken PIN ile açma, açıkken koruma + veli girişi aynı tasarımda sunulur.
                                 if (state.isDeviceLocked && !state.isManualUnlocked) {
-                                    DeviceLockedScreen(
-                                        reason = state.lockReason.ifBlank { "Ekran süreniz doldu veya cihaz veli tarafından kilitlendi." },
-                                        expectedPin = state.parentPin,
+                                    UnifiedChildProtectionScreen(
+                                        state = state,
+                                        lockedMode = true,
+                                        lockReason = state.lockReason.ifBlank { "Ekran süreniz doldu veya cihaz veli tarafından kilitlendi." },
                                         onUnlockWithPin = { pin -> repo.unlockByParentPin(pin) },
-                                        onSos = { repo.sendChildSos() }
+                                        onSos = { repo.sendChildSos() },
+                                        onTriggerUpdate = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) }
                                     )
                                 } else if (state.eduRedirectGateActive && !state.isManualUnlocked && state.isProtectionActive) {
                                     EducationRedirectGateScreen(
@@ -268,107 +271,6 @@ private fun SafeErrorFallback(onRetry: () -> Unit) {
         Spacer(modifier = Modifier.height(20.dp))
         Button(onClick = onRetry) {
             Text("Yeniden Başlat")
-        }
-    }
-}
-
-@Composable
-private fun DeviceLockedScreen(
-    reason: String,
-    expectedPin: String,
-    onUnlockWithPin: (String) -> Boolean,
-    onSos: () -> Unit
-) {
-    var pinInput by remember { mutableStateOf("") }
-    var pinError by remember { mutableStateOf(false) }
-    var sosConfirmPending by remember { mutableStateOf(false) }
-    var sosNoticeText by remember { mutableStateOf("") }
-    val openedAtMs = remember { android.os.SystemClock.elapsedRealtime() }
-
-    LaunchedEffect(sosConfirmPending) {
-        if (sosConfirmPending) {
-            kotlinx.coroutines.delay(5000L)
-            sosConfirmPending = false
-        }
-    }
-
-    Surface(modifier = Modifier.fillMaxSize(), color = NavyPrimary) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("🛡️", fontSize = 52.sp)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text("Ekran Koruması Aktif", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = reason,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = AmberGold,
-                textAlign = TextAlign.Center,
-                lineHeight = 30.sp
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            OutlinedTextField(
-                value = pinInput,
-                onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(6); pinError = false },
-                label = { Text("Veli PIN (Korumayı Duraklat)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                isError = pinError,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = TealSecondary,
-                    unfocusedBorderColor = Color(0xFF64748B),
-                    focusedLabelColor = Color.White,
-                    unfocusedLabelColor = Color(0xFFCBD5E1)
-                )
-            )
-            if (pinError) {
-                Text("Hatalı PIN ($expectedPin uzunluğu ${expectedPin.length} haneli)", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Button(
-                onClick = { if (!onUnlockWithPin(pinInput)) pinError = true },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TealSecondary)
-            ) {
-                Text("Veli PIN ile Kilidi Aç", fontWeight = FontWeight.Bold)
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Button(
-                onClick = {
-                    if (android.os.SystemClock.elapsedRealtime() - openedAtMs < 2000L) return@Button
-                    if (!sosConfirmPending) {
-                        sosConfirmPending = true
-                        sosNoticeText = "Gerçek acil durumsa onaylamak için tekrar dokunun"
-                    } else {
-                        sosConfirmPending = false
-                        sosNoticeText = "Acil durum sinyali veliye gönderildi"
-                        onSos()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = if (sosConfirmPending) AmberGold else Color(0xFFDC2626))
-            ) {
-                Text(
-                    if (sosConfirmPending) "⚠️ Onaylamak İçin Tekrar Dokunun (SOS)" else "🚨 Acil Durumda Veliye Seslen",
-                    fontWeight = FontWeight.Bold,
-                    color = if (sosConfirmPending) Color.Black else Color.White
-                )
-            }
-            if (sosNoticeText.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(sosNoticeText, fontSize = 11.sp, color = Color(0xFFFDE68A), textAlign = TextAlign.Center)
-            }
         }
     }
 }

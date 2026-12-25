@@ -1188,11 +1188,16 @@ fun Kids360ParentHomeOverview(
     onEditChildAvatar: (ChildProfile) -> Unit,
     onAddChild: () -> Unit,
     onShowChildQr: () -> Unit,
-    onOpenPlanTab: () -> Unit = {}
+    onOpenPlanTab: () -> Unit = {},
+    onOpenAppsTab: () -> Unit = {}
 ) {
     val selectedChild = remember(state.children, state.childId) {
         state.children.find { it.childId == state.childId } ?: state.children.firstOrNull()
     }
+    var activeHomeTool by remember(selectedChild?.childId) { mutableStateOf("NONE") }
+    var childPendingDelete by remember { mutableStateOf<ChildProfile?>(null) }
+    var devicePendingDelete by remember { mutableStateOf<ChildDeviceInfo?>(null) }
+    var showGradePickerDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -1283,17 +1288,193 @@ fun Kids360ParentHomeOverview(
             }
         }
 
-        // 2. Seçili Çocuk Minimalist Özet Kartı + 4 Akıllı Açılır Menülü Buton
+        // 2. Seçili Çocuk Minimalist Özet Kartı + Tek Tuş Kilit & Açılır Menü Yönetimi
         if (selectedChild != null) {
             MinimalistSelectedChildCard(
                 child = selectedChild,
                 selectedDeviceId = state.selectedDeviceId,
                 isVoiceActive = state.childId == selectedChild.childId && state.voiceState.active,
+                activeHomeTool = activeHomeTool,
                 repo = repo,
-                onOpenDetail = { onOpenChildDetail(selectedChild) },
+                onSelectHomeTool = { tool ->
+                    activeHomeTool = if (activeHomeTool == tool) "NONE" else tool
+                },
+                onRequestDeleteChild = { childPendingDelete = selectedChild },
                 onEditAvatar = { onEditChildAvatar(selectedChild) },
                 onShowChildQr = onShowChildQr
             )
+
+            // Açılır Menüden Seçilen Yönetim Aracı (Ayrı Detaylar sayfası yerine doğrudan ana ekranda)
+            if (activeHomeTool != "NONE") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, TealSecondary.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val sectionTitle = when (activeHomeTool) {
+                                "GRADE" -> "🎓 ${selectedChild.name} • Sınıf, Güvenlik & Ders"
+                                "EDU" -> "📚 ${selectedChild.name} • Eğitim Kilidi (30 Dk Görev)"
+                                "APPS" -> "📊 ${selectedChild.name} • Uygulama Kullanım Özeti"
+                                "MAP" -> "📍 ${selectedChild.name} • Canlı Harita & Güvenli Alanlar"
+                                "DEVICES" -> "📱 ${selectedChild.name} • Bağlı Cihaz Yönetimi"
+                                else -> "Yönetim"
+                            }
+                            Text(
+                                sectionTitle,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                color = NavyPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { activeHomeTool = "NONE" },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("✕ Kapat", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MutedText)
+                            }
+                        }
+
+                        when (activeHomeTool) {
+                            "GRADE" -> {
+                                Surface(
+                                    color = Color(0xFFEFF6FF),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, BorderSubtle)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Sınıf Düzeyi: ${state.gradeLevel}. Sınıf", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = NavyPrimary)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            FilledTonalIconButton(
+                                                onClick = { repo.setChildGradeLevel((state.gradeLevel - 1).coerceAtLeast(1)) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) { Text("-", fontWeight = FontWeight.Bold) }
+                                            FilledTonalIconButton(
+                                                onClick = { repo.setChildGradeLevel((state.gradeLevel + 1).coerceAtMost(12)) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) { Text("+", fontWeight = FontWeight.Bold) }
+                                            Button(
+                                                onClick = { showGradePickerDialog = true },
+                                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                                modifier = Modifier.height(30.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary)
+                                            ) { Text("Seç", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    SecurityLevel.entries.forEach { lvl ->
+                                        FilterChip(
+                                            selected = state.securityLevel == lvl,
+                                            onClick = { repo.setChildSecurityLevel(lvl) },
+                                            label = { Text(lvl.label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Ders / Odaklanma Modu", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                                        Text("Açıkken yalnızca eğitim uygulamalarına izin verilir", fontSize = 10.5.sp, color = MutedText)
+                                    }
+                                    Switch(checked = state.studyModeActive, onCheckedChange = { repo.setStudyMode(it) })
+                                }
+                            }
+                            "EDU" -> {
+                                EducationTaskConfigCard(state = state, repo = repo)
+                            }
+                            "APPS" -> {
+                                Kids360AppUsagePreviewCard(
+                                    appRules = state.appRules,
+                                    onToggleBlocked = { repo.toggleAppBlocked(it) },
+                                    onOpenAllApps = {
+                                        activeHomeTool = "NONE"
+                                        onOpenAppsTab()
+                                    }
+                                )
+                            }
+                            "MAP" -> {
+                                ParentSafeZoneAndMapCard(state = state, repo = repo)
+                            }
+                            "DEVICES" -> {
+                                val ownedDevices = remember(selectedChild.childId, selectedChild.devices) {
+                                    selectedChild.devices
+                                        .filter { it.childId.isBlank() || it.childId == selectedChild.childId }
+                                        .distinctBy { it.deviceId }
+                                }
+                                if (ownedDevices.isEmpty()) {
+                                    Text("Henüz bağlı cihaz yok.", fontSize = 12.sp, color = MutedText)
+                                } else {
+                                    ownedDevices.forEach { dev ->
+                                        Surface(
+                                            color = if (state.selectedDeviceId == dev.deviceId) Color(0xFFE0F2FE) else Color(0xFFF8FAFC),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, BorderSubtle),
+                                            onClick = { repo.selectChildDevice(dev.deviceId) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        "${if (dev.online) "🟢" else "⚪"} ${dev.deviceName}",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.5.sp,
+                                                        color = NavyPrimary
+                                                    )
+                                                    val sec = dev.liveRemainingSeconds
+                                                    Text(
+                                                        "Pil: %${dev.batteryPercent} • Kalan: ${"%02d:%02d".format(sec / 60, sec % 60)}",
+                                                        fontSize = 11.sp,
+                                                        color = MutedText
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { devicePendingDelete = dev },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Cihazı Kaldır", tint = AlertRed, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onShowChildQr,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Yeni Çocuk Cihazı Bağla (Karekod)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
         // 3. Günlük & Haftalık Planım (İlk Açılışta Düzenlenebilir Kompakt Kart)
         DailyAndWeeklyPlanOverviewCard(
@@ -1306,7 +1487,7 @@ fun Kids360ParentHomeOverview(
             onUpdateWeeklySchedule = { day, sched -> repo.updateWeeklySchedule(day, sched) }
         )
 
-        // 4. 30 Dk Eğitim Dışı -> 30 Dk Eğitim Kilidi Hızlı Erişim Özeti
+        // 4. 30 Dk Eğitim Dışı -> 30 Dk Eğitim Kilidi Hızlı Erişim Özeti (Doğrudan ana ekranda açılır)
         val taskCfg = state.educationTask
         Surface(
             color = if (state.eduRedirectGateActive) Color(0xFFFEF3C7) else Color(0xFFF0FDFA),
@@ -1314,7 +1495,7 @@ fun Kids360ParentHomeOverview(
             border = BorderStroke(1.dp, if (state.eduRedirectGateActive) AmberGold else TealSecondary.copy(alpha = 0.35f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onOpenChildDetail(selectedChild) }
+                .clickable { activeHomeTool = if (activeHomeTool == "EDU") "NONE" else "EDU" }
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1347,7 +1528,7 @@ fun Kids360ParentHomeOverview(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "Düzenle",
+                        text = if (activeHomeTool == "EDU") "Gizle" else "Düzenle",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = TealSecondary,
@@ -1359,6 +1540,72 @@ fun Kids360ParentHomeOverview(
             }
         }
         }
+    }
+
+    if (showGradePickerDialog) {
+        AlertDialog(
+            onDismissRequest = { showGradePickerDialog = false },
+            title = { Text("Öğrenci Sınıf Düzeyi (1-12)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Seçtiğiniz sınıf eğitim seviyesi ve soruları anında günceller:", fontSize = 12.sp, color = MutedText)
+                    listOf(1..4, 5..8, 9..12).forEach { rowGrades ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowGrades.forEach { g ->
+                                Button(
+                                    onClick = {
+                                        repo.setChildGradeLevel(g)
+                                        showGradePickerDialog = false
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 2.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (state.gradeLevel == g) TealSecondary else NavyPrimary
+                                    )
+                                ) { Text("$g.", fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showGradePickerDialog = false }) { Text("Kapat") } }
+        )
+    }
+
+    childPendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { childPendingDelete = null },
+            title = { Text("Çocuk Profilini Sil", fontWeight = FontWeight.Bold) },
+            text = { Text("${target.name} ve bağlı cihazları veli panelinden kaldırılsın mı?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        repo.removeChildProfile(target.childId)
+                        childPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed)
+                ) { Text("Sil") }
+            },
+            dismissButton = { TextButton(onClick = { childPendingDelete = null }) { Text("İptal") } }
+        )
+    }
+
+    devicePendingDelete?.let { dev ->
+        AlertDialog(
+            onDismissRequest = { devicePendingDelete = null },
+            title = { Text("Cihazı Sil", fontWeight = FontWeight.Bold) },
+            text = { Text("${dev.deviceName} veli panelinden kaldırılsın mı?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        repo.removeChildDevice(dev.deviceId)
+                        devicePendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed)
+                ) { Text("Kaldır") }
+            },
+            dismissButton = { TextButton(onClick = { devicePendingDelete = null }) { Text("İptal") } }
+        )
     }
 }
 
@@ -1426,8 +1673,10 @@ private fun MinimalistSelectedChildCard(
     child: ChildProfile,
     selectedDeviceId: String,
     isVoiceActive: Boolean,
+    activeHomeTool: String,
     repo: GuardianRepository,
-    onOpenDetail: () -> Unit,
+    onSelectHomeTool: (String) -> Unit,
+    onRequestDeleteChild: () -> Unit,
     onEditAvatar: () -> Unit,
     onShowChildQr: () -> Unit
 ) {
@@ -1436,6 +1685,7 @@ private fun MinimalistSelectedChildCard(
     var showLockMenu by remember { mutableStateOf(false) }
     var showVoiceMenu by remember { mutableStateOf(false) }
     var showDevicesMenu by remember { mutableStateOf(false) }
+    var showManageMenu by remember { mutableStateOf(false) }
     var showCustomTimeDialog by remember { mutableStateOf(false) }
     var showTtsDialog by remember { mutableStateOf(false) }
     var customMinInput by remember { mutableStateOf("") }
@@ -1575,21 +1825,50 @@ private fun MinimalistSelectedChildCard(
                                 )
                             }
                         }
-                        Surface(
-                            onClick = onOpenDetail,
-                            color = Color.White.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.wrapContentWidth()
-                        ) {
-                            Text(
-                                text = "Detaylar",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                        Box {
+                            Surface(
+                                onClick = { showManageMenu = true },
+                                color = Color.White.copy(alpha = 0.20f),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.wrapContentWidth()
+                            ) {
+                                Text(
+                                    text = "⚙️ Yönet ▾",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            DropdownMenu(expanded = showManageMenu, onDismissRequest = { showManageMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("🎓 Sınıf & Güvenlik & Ders") },
+                                    onClick = { showManageMenu = false; onSelectHomeTool("GRADE") }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("📚 Eğitim Kilidi (30 Dk Görev)") },
+                                    onClick = { showManageMenu = false; onSelectHomeTool("EDU") }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("📊 Hızlı Uygulama Özeti") },
+                                    onClick = { showManageMenu = false; onSelectHomeTool("APPS") }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("📍 Canlı Harita & Güvenli Alan") },
+                                    onClick = { showManageMenu = false; onSelectHomeTool("MAP") }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("📱 Cihazları Yönet & Sil") },
+                                    onClick = { showManageMenu = false; onSelectHomeTool("DEVICES") }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("🗑️ Çocuk Profilini Sil", color = AlertRed) },
+                                    onClick = { showManageMenu = false; onRequestDeleteChild() }
+                                )
+                            }
                         }
                     }
 
@@ -1633,7 +1912,7 @@ private fun MinimalistSelectedChildCard(
                                 context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                                 true
                             }.getOrDefault(false)
-                            if (!opened) onOpenDetail()
+                            if (!opened) onSelectHomeTool("MAP")
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1988,6 +2267,26 @@ private fun MinimalistSelectedChildCard(
                                 ttsInput = ""
                                 showTtsDialog = true
                             }
+                        )
+                    }
+                }
+
+                // 4. Doğrudan Ana Ekrandan Yönetim Kısayol Çipleri
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "GRADE" to "🎓 Sınıf/Ders",
+                        "EDU" to "📚 Eğitim Kilidi",
+                        "APPS" to "📊 Uygulama",
+                        "MAP" to "📍 Harita/Alan",
+                        "DEVICES" to "📱 Cihazlar (${devices.size})"
+                    ).forEach { (key, label) ->
+                        FilterChip(
+                            selected = activeHomeTool == key,
+                            onClick = { onSelectHomeTool(key) },
+                            label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                         )
                     }
                 }

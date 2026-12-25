@@ -1,7 +1,14 @@
-# EvlatGüvende v1.2.5 — Tekleşmiş Ekran Koruması & Gerçek PackageInstaller OTA Kurulumu (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.2.6 — Tekleşmiş Çocuk Koruma Ekranı, Tek Tuşla Kilit/Aç & Ana Ekrandan Açılır Menü Yönetimi (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.2.5` (`versionCode = 39`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-v1.2.5.apk` + `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.6` (`versionCode = 40`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-v1.2.6.apk` + `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.6 Yenilikleri:**
+  1. **Tek Görünümlü Birleşik Çocuk Ekranı & Tek Tuş Kilit/Aç (`ChildDashboardScreen.kt`, `MainActivity.kt`, `OverlayLockManager.kt`, `GuardianRepository.kt`):**
+     - `UnifiedChildProtectionScreen` ile çocuk cihazı açıkken ve kilitliyken birebir aynı logolu/kartlı minimalist tasarım kullanılır (`OverlayLockManager` pencere üstü kilidi de aynı beyaz kart + yuvarlak logo + koyu lacivert yüksek kontrastlı `"🔓 Veli PIN ile Kilidi Aç"` butonuna dönüştürüldü).
+     - `toggleDeviceLockForDevice`, `unlockByParentPin` ve `UNLOCK_DEVICE` artık kilidi açarken cihazı karışık bir 3. moda (`Serbest Mod`) düşürmez; tek tuşla **`🔒 Kilitle`** / **`🔓 Kilidi Aç`** arasında geçiş yapar ve koruma aktif devam eder.
+  2. **Veli Ana Ekranından Doğrudan Açılır Menü Yönetimi & Ödev/Koç Kaldırma (`ParentLocationAndAppsPanels.kt`, `ParentDashboardScreen.kt`):**
+     - Veli `Bildirim & Ayarlar` bölümündeki gereksiz **`📝 Ödev/Koç`** sekmesi tamamen kaldırıldı.
+     - Ayrı **"Detaylar"** sayfası yerine tüm çocuk yönetimi (`🎓 Sınıf & Güvenlik & Ders`, `📚 Eğitim Kilidi`, `📊 Uygulama Özeti`, `📍 Canlı Harita & Güvenli Alan`, `📱 Cihaz Yönetimi`, `🗑️ Çocuk Sil`) **`⚙️ Yönet ▾`** açılır menüsü ve alt hızlı çipler üzerinden doğrudan Veli ana ekranında açılıp kapanacak şekilde sadeleştirildi (`GuardianCoreTest`: `40/40 PASS`, `test_server.js`: `ALL MULTI-DEVICE SERVER TESTS PASSED`).
 - **v1.2.5 Yenilikleri:**
   1. **Çift Ekran Koruması & İki Kez Veli PIN Hatasının Kökten Çözümü (`OverlayLockManager.kt`, `GuardianRepository.kt`, `GuardianAccessibilityService.kt`, `GuardianMonitorService.kt`, `MainActivity.kt`, `ChildDashboardScreen.kt`):**
      - `GuardianRepository.isAppInForeground` ve `OverlayLockManager.presentUnifiedLock()` ile uygulama ön plandayken yalnızca Compose `DeviceLockedScreen` gösterilir (`hideIfNotTamper`), başka uygulama ön plandayken ise tek bir birleşik `OverlayLockManager` penceresi açılır (arka planda ikinci bir kilit `MainActivity` penceresi başlatılmaz).

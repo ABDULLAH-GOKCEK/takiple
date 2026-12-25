@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -141,13 +143,30 @@ fun ChildDashboardScreen(
 }
 
 @Composable
-private fun ChildMinimalGhostScreen(
+fun UnifiedChildProtectionScreen(
     state: GuardianUiState,
-    onRequestParentLogin: () -> Unit,
-    onTriggerUpdate: () -> Unit
+    lockedMode: Boolean,
+    lockReason: String = "",
+    onRequestParentLogin: () -> Unit = {},
+    onUnlockWithPin: (String) -> Boolean = { false },
+    onSos: () -> Unit = {},
+    onTriggerUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val protectionOn = state.isProtectionActive && !state.isManualUnlocked
+    var pinInput by remember(lockedMode) { mutableStateOf("") }
+    var pinError by remember(lockedMode) { mutableStateOf(false) }
+    var sosConfirmPending by remember(lockedMode) { mutableStateOf(false) }
+    var sosNoticeText by remember(lockedMode) { mutableStateOf("") }
+    val openedAtMs = remember(lockedMode) { android.os.SystemClock.elapsedRealtime() }
+
+    LaunchedEffect(sosConfirmPending) {
+        if (sosConfirmPending) {
+            kotlinx.coroutines.delay(5000L)
+            sosConfirmPending = false
+        }
+    }
+
     val appLogoBitmap = remember(context) {
         runCatching {
             val drw = AppCompatResources.getDrawable(context, R.mipmap.ic_launcher_round)
@@ -156,6 +175,7 @@ private fun ChildMinimalGhostScreen(
             drw.toBitmap(256, 256).asImageBitmap()
         }.getOrNull()
     }
+
     Surface(
         color = Color(0xFFF6FBF9),
         modifier = Modifier.fillMaxSize()
@@ -163,27 +183,40 @@ private fun ChildMinimalGhostScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, BorderSubtle),
+                border = BorderStroke(
+                    width = if (lockedMode) 1.5.dp else 1.dp,
+                    color = if (lockedMode) AlertRed.copy(alpha = 0.45f) else BorderSubtle
+                ),
                 shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = 28.dp),
+                        .padding(horizontal = 22.dp, vertical = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
                         color = Color.White,
                         shape = CircleShape,
-                        border = BorderStroke(2.dp, if (protectionOn) SafeGreen.copy(alpha = 0.55f) else AmberGold.copy(alpha = 0.7f)),
+                        border = BorderStroke(
+                            2.5.dp,
+                            when {
+                                lockedMode -> AlertRed.copy(alpha = 0.7f)
+                                protectionOn -> SafeGreen.copy(alpha = 0.6f)
+                                else -> TealSecondary.copy(alpha = 0.6f)
+                            }
+                        ),
                         shadowElevation = 4.dp,
                         modifier = Modifier.size(86.dp)
                     ) {
@@ -201,14 +234,14 @@ private fun ChildMinimalGhostScreen(
                                 Icon(
                                     imageVector = Icons.Default.VerifiedUser,
                                     contentDescription = "EvlatGüvende Logosu",
-                                    tint = if (protectionOn) SafeGreen else AmberGold,
+                                    tint = if (lockedMode) AlertRed else if (protectionOn) SafeGreen else NavyPrimary,
                                     modifier = Modifier.size(42.dp)
                                 )
                             }
                         }
                     }
 
-                    val installedVersion = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.5" } }
+                    val installedVersion = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.6" } }
                     Text(
                         text = "EvlatGüvende • v$installedVersion",
                         fontSize = 19.sp,
@@ -217,29 +250,109 @@ private fun ChildMinimalGhostScreen(
                     )
 
                     StatusPill(
-                        text = if (protectionOn) "🛡️ Koruma Aktif" else "⏸️ Beklemede (Serbest Mod)",
-                        bgColor = if (protectionOn) SafeGreen else AmberGold,
-                        textColor = if (protectionOn) Color.White else Color.Black
+                        text = when {
+                            lockedMode -> "🔒 Ekran Kilitli"
+                            protectionOn -> "🛡️ Koruma Aktif"
+                            else -> "🔓 Serbest Mod (Veli İzni)"
+                        },
+                        bgColor = when {
+                            lockedMode -> AlertRed
+                            protectionOn -> SafeGreen
+                            else -> TealSecondary
+                        },
+                        textColor = Color.White
                     )
 
-                    Text(
-                        text = "Cihaz arka planda sessiz ve güvenli şekilde korunmaktadır. İzin ve aile ayarları yalnızca veli doğrulamasıyla açılır.",
-                        fontSize = 12.sp,
-                        color = MutedText,
-                        textAlign = TextAlign.Center
-                    )
+                    if (lockedMode) {
+                        Surface(
+                            color = Color(0xFFFEF2F2),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = lockReason.ifBlank { "Ekran molası zamanı." },
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NavyPrimary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
+                        }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(6); pinError = false },
+                            label = { Text("Veli PIN veya Kurtarma Kodu") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            isError = pinError,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (pinError) {
+                            Text("Hatalı Veli PIN kodu.", fontSize = 11.5.sp, color = AlertRed, fontWeight = FontWeight.SemiBold)
+                        }
 
-                    Button(
-                        onClick = onRequestParentLogin,
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Veli Girişi (Ayarlar & İzinler)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Button(
+                            onClick = { if (!onUnlockWithPin(pinInput)) pinError = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Veli PIN ile Kilidi Aç", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (android.os.SystemClock.elapsedRealtime() - openedAtMs < 2000L) return@OutlinedButton
+                                if (!sosConfirmPending) {
+                                    sosConfirmPending = true
+                                    sosNoticeText = "Gerçek acil durumsa onaylamak için tekrar dokunun"
+                                } else {
+                                    sosConfirmPending = false
+                                    sosNoticeText = "Acil durum sinyali veliye gönderildi"
+                                    onSos()
+                                }
+                            },
+                            border = BorderStroke(1.dp, if (sosConfirmPending) AmberGold else AlertRed),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (sosConfirmPending) Color(0xFFFEF3C7) else Color.White,
+                                contentColor = if (sosConfirmPending) Color(0xFF92400E) else AlertRed
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Text(
+                                if (sosConfirmPending) "⚠️ Onaylamak İçin Tekrar Dokunun" else "🚨 Acil Durumda Veliye Seslen",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        if (sosNoticeText.isNotBlank()) {
+                            Text(sosNoticeText, fontSize = 11.sp, color = Color(0xFF92400E), textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        Text(
+                            text = "Cihaz arka planda sessiz ve güvenli şekilde korunmaktadır. İzin ve aile ayarları yalnızca veli doğrulamasıyla açılır.",
+                            fontSize = 12.sp,
+                            color = MutedText,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Button(
+                            onClick = onRequestParentLogin,
+                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Veli Girişi (Ayarlar & İzinler)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
                     }
 
                     state.availableUpdate?.let { update ->
@@ -268,6 +381,20 @@ private fun ChildMinimalGhostScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ChildMinimalGhostScreen(
+    state: GuardianUiState,
+    onRequestParentLogin: () -> Unit,
+    onTriggerUpdate: () -> Unit
+) {
+    UnifiedChildProtectionScreen(
+        state = state,
+        lockedMode = false,
+        onRequestParentLogin = onRequestParentLogin,
+        onTriggerUpdate = onTriggerUpdate
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -420,7 +547,7 @@ private fun PermissionWizardDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Veli kodu (${state.familyCode}) ile cihaz aktifleştirildi. BilgePusula'nın tam çalışması ve izinsiz kaldırılamaması için sıradaki ayarları onaylayın:",
+                    "Veli kodu (${state.familyCode}) ile cihaz aktifleştirildi. EvlatGüvende'nin tam çalışması ve izinsiz kaldırılamaması için sıradaki ayarları onaylayın:",
                     fontSize = 12.sp
                 )
                 LinearProgressIndicator(progress = { completedCount / 7f }, modifier = Modifier.fillMaxWidth())

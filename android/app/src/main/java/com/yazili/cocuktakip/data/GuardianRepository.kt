@@ -2249,8 +2249,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 if (st.childId.isBlank() || d.childId == st.childId) {
                     d.copy(
                         isLocked = false,
-                        isManualUnlocked = true,
-                        isProtectionActive = false,
+                        isManualUnlocked = false,
+                        isProtectionActive = true,
                         countdownEndMs = 0L,
                         countdownElapsedDeadlineMs = 0L
                     )
@@ -2261,13 +2261,13 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     isDeviceLocked = false,
                     lockReason = "",
                     autoLockSuppressed = true,
-                    isManualUnlocked = true,
-                    isProtectionActive = false,
+                    isManualUnlocked = false,
+                    isProtectionActive = true,
                     devices = cp.devices.map { d ->
                         d.copy(
                             isLocked = false,
-                            isManualUnlocked = true,
-                            isProtectionActive = false,
+                            isManualUnlocked = false,
+                            isProtectionActive = true,
                             countdownEndMs = 0L,
                             countdownElapsedDeadlineMs = 0L
                         )
@@ -2279,8 +2279,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     isDeviceLocked = false,
                     lockReason = "",
                     autoLockSuppressed = true,
-                    isManualUnlocked = true,
-                    isProtectionActive = false,
+                    isManualUnlocked = false,
+                    isProtectionActive = true,
                     maarifGateRequired = false,
                     countdownEndMs = 0L,
                     countdownElapsedDeadlineMs = 0L,
@@ -2288,7 +2288,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     tamperBypassUntilMs = System.currentTimeMillis() + 5 * 60_000L,
                     childDevices = unlockedDevs,
                     children = updatedChildren,
-                    statusBanner = "Veli PIN doğrulandı: Kilit & kısıtlamalar çevrimdışı olarak açıldı"
+                    statusBanner = "Veli PIN doğrulandı: Ekran kilidi açıldı"
                 )
             )
         }
@@ -2431,8 +2431,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 next = updateDeviceInChildren(next, next.childId, devId) { d ->
                     d.copy(
                         isLocked = lock,
-                        isManualUnlocked = !lock,
-                        isProtectionActive = lock,
+                        isManualUnlocked = false,
+                        isProtectionActive = true,
                         countdownEndMs = if (!lock) 0L else d.countdownEndMs,
                         countdownElapsedDeadlineMs = if (!lock) 0L else d.countdownElapsedDeadlineMs
                     )
@@ -2441,14 +2441,14 @@ class GuardianRepository private constructor(private val appContext: Context) {
             val affectsLocal = isChildRole || targets.any { devId ->
                 resolveActiveDevice(st, devId)?.deviceId == devId
             }
-            val banner = if (lock) "Cihaz kilitlendi: $reason" else "Cihaz kilidi ve kısıtlamalar açıldı (Veli Serbest Modu)"
+            val banner = if (lock) "Ekran kilitlendi: $reason" else "Ekran kilidi açıldı (Koruma aktif)"
             val focusedNext = if (isChildRole || affectsLocal) {
                 next.copy(
                     isDeviceLocked = if (affectsLocal) lock else st.isDeviceLocked,
                     lockReason = if (lock && affectsLocal) reason else if (affectsLocal) "" else st.lockReason,
                     autoLockSuppressed = if (affectsLocal) !lock else st.autoLockSuppressed,
-                    isManualUnlocked = if (affectsLocal) !lock else st.isManualUnlocked,
-                    isProtectionActive = if (affectsLocal) lock else st.isProtectionActive,
+                    isManualUnlocked = if (affectsLocal) false else st.isManualUnlocked,
+                    isProtectionActive = if (affectsLocal) true else st.isProtectionActive,
                     countdownEndMs = if (!lock && affectsLocal) 0L else st.countdownEndMs,
                     countdownElapsedDeadlineMs = if (!lock && affectsLocal) 0L else st.countdownElapsedDeadlineMs,
                     countdownRemainingSeconds = if (!lock && affectsLocal) 0 else st.countdownRemainingSeconds,
@@ -2462,7 +2462,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         }
         appendActivityLog(
             type = ActivityType.SYSTEM,
-            title = if (lock) "Cihaz Kilitlendi" else "Cihaz Kilidi Açıldı (Serbest Mod)",
+            title = if (lock) "Cihaz Kilitlendi" else "Cihaz Kilidi Açıldı",
             detail = reason,
             riskLevel = RiskLevel.SAFE
         )
@@ -5215,8 +5215,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                         updateDeviceInChildren(st, st.childId, st.thisDeviceId) { d ->
                             d.copy(
                                 isLocked = false,
-                                isManualUnlocked = true,
-                                isProtectionActive = false,
+                                isManualUnlocked = false,
+                                isProtectionActive = true,
                                 countdownEndMs = 0L,
                                 countdownElapsedDeadlineMs = 0L
                             )
@@ -5228,8 +5228,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 isDeviceLocked = false,
                                 lockReason = "",
                                 autoLockSuppressed = true,
-                                isManualUnlocked = true,
-                                isProtectionActive = false,
+                                isManualUnlocked = false,
+                                isProtectionActive = true,
                                 maarifGateRequired = false,
                                 countdownEndMs = 0L,
                                 countdownElapsedDeadlineMs = 0L,

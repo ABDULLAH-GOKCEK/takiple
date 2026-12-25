@@ -1307,8 +1307,8 @@ private fun ParentHomePage(
     var showGradePickerDialog by remember { mutableStateOf(false) }
     var showQuickChildSettings by remember { mutableStateOf(false) }
 
-    // İlk Açılış (Kids360 Ana Ekranı): Yalnızca ferah Çocuk Profil Kartları + Günlük/Haftalık Plan
-    if (state.children.isNotEmpty() && detailChildId == null) {
+    // İlk Açılış (Ana Ekran): Çocuk varsa doğrudan tek ekrandan yönetim + planlar gösterilir (ayrı Detaylar sayfası yok)
+    if (state.children.isNotEmpty()) {
         Kids360ParentHomeOverview(
             state = state,
             repo = repo,
@@ -1316,7 +1316,8 @@ private fun ParentHomePage(
             onEditChildAvatar = onEditChildAvatar,
             onAddChild = onAddChild,
             onShowChildQr = onShowChildQr,
-            onOpenPlanTab = onOpenPlanTab
+            onOpenPlanTab = onOpenPlanTab,
+            onOpenAppsTab = onOpenAppsTab
         )
         return
     }
@@ -2023,7 +2024,7 @@ private fun ParentAlertsAndSettingsPage(
     onOpenUpdateCenter: () -> Unit
 ) {
     val context = LocalContext.current
-    var section by remember { mutableIntStateOf(0) } // 0: Risk, 1: Ebeveyn İletişim, 2: Ödev/Koç, 3: Günlük, 4: Ayar & Güncelleme
+    var section by remember { mutableIntStateOf(0) } // 0: Risk, 1: Ebeveyn İletişim, 2: Günlük, 3: Ayar & Güncelleme
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -2033,9 +2034,8 @@ private fun ParentAlertsAndSettingsPage(
             listOf(
                 0 to "🚨 Risk (${state.riskAlerts.size})",
                 1 to "💬 Veliler",
-                2 to "📝 Ödev/Koç",
-                3 to "📋 Günlük",
-                4 to "⚙️ Ayar & Güncelleme"
+                2 to "📋 Günlük",
+                3 to "⚙️ Ayar & Güncelleme"
             ).forEach { (idx, label) ->
                 FilterChip(
                     selected = section == idx,
@@ -2115,43 +2115,6 @@ private fun ParentAlertsAndSettingsPage(
                 }
                 1 -> ParentCoParentPanel(state = state, repo = repo)
                 2 -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(12.dp)) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("💧 Su: ${state.waterGlassesToday}/6 • 📖 Kitap: ${state.readingMinutesToday} dk • 🏅 Rozet: ${state.habitBadges.count { it.unlocked }}", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    Text(state.latestCoachMessage, fontSize = 11.sp, color = MutedText)
-                                }
-                            }
-                        }
-                        items(state.homeworkScans.take(6), key = { "hw_${it.id}" }) { hw ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(12.dp)) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("📝 Ödev (${hw.subject})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        StatusPill(if (hw.netMinutesDelta >= 0) "+${hw.netMinutesDelta} dk" else "${hw.netMinutesDelta} dk", if (hw.netMinutesDelta >= 0) SafeGreen else AlertRed)
-                                    }
-                                    Text(hw.coachMessage, fontSize = 11.sp, color = MutedText)
-                                }
-                            }
-                        }
-                        items(state.speechEvents.take(6), key = { "sp_${it.id}" }) { sp ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = if (sp.isPositive) Color(0xFFF0FDF4) else Color(0xFFFEF2F2)),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("🎙️ “${sp.spokenText}”", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                        Text(sp.feedbackMessage, fontSize = 11.sp, color = MutedText)
-                                    }
-                                    StatusPill(if (sp.minutesDelta >= 0) "+${sp.minutesDelta} dk" else "${sp.minutesDelta} dk", if (sp.isPositive) SafeGreen else AlertRed)
-                                }
-                            }
-                        }
-                    }
-                }
-                3 -> {
                     if (state.activityLogs.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("Henüz aktivite kaydı yok.", color = MutedText, fontSize = 13.sp)
