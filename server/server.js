@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 37,
-    versionName: "1.2.3",
+    versionCode: 38,
+    versionName: "1.2.4",
     downloadUrl: "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-    releaseNotes: "EvlatGüvende v1.2.3: Eğitim görevi kayıt ve anlık senkronizasyon onarımı, Ders Modunda ekran kapalıyken/arka planda sahte uyarı filtresi ve çocuk cihazında minimalist Hayalet Koruma.",
+    releaseNotes: "EvlatGüvende v1.2.4: Çocuk bekleme ekranına uygulama logosu, iptal edilebilir akıllı OTA güncelleme kontrol merkezi ve ayet/özlü söz kaldırılmış sadeleştirilmiş veli paneli.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -2434,8 +2434,8 @@ function renderCheckoutPage(searchParams) {
 // Landing page (GET /) - Modern Turkish promotional & APK download page
 function renderLandingPage() {
   const versionInfo = readVersionInfo();
-  const verName = escapeHtml(versionInfo.versionName || "1.2.3");
-  const verCode = escapeHtml(String(versionInfo.versionCode || 37));
+  const verName = escapeHtml(versionInfo.versionName || "1.2.4");
+  const verCode = escapeHtml(String(versionInfo.versionCode || 38));
   const releaseNotes = escapeHtml(versionInfo.releaseNotes || "");
   const whatsappUrl = buildWhatsappSupportUrl("Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.");
   return `<!DOCTYPE html>

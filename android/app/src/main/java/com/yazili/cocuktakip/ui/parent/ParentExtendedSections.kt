@@ -31,15 +31,9 @@ import java.util.Locale
 
 private val DAY_NAMES = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 
-fun LazyListScope.parentExtendedPlanningItems(
+fun LazyListScope.parentGradeAndBehaviorItems(
     state: GuardianUiState,
     repo: GuardianRepository,
-    selectedClassDay: Int,
-    onSelectClassDay: (Int) -> Unit,
-    classTimeText: String,
-    onClassTimeChange: (String) -> Unit,
-    classSubjectText: String,
-    onClassSubjectChange: (String) -> Unit,
     customBehaviorNote: String,
     onCustomBehaviorNoteChange: (String) -> Unit
 ) {
@@ -168,6 +162,18 @@ fun LazyListScope.parentExtendedPlanningItems(
     }
 
     // 4. Haftalık Zaman Planlayıcı (Pzt-Paz)
+}
+
+fun LazyListScope.parentSchedulePlanningItems(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    selectedClassDay: Int,
+    onSelectClassDay: (Int) -> Unit,
+    classTimeText: String,
+    onClassTimeChange: (String) -> Unit,
+    classSubjectText: String,
+    onClassSubjectChange: (String) -> Unit
+) {
     item {
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         Text("📅 Haftalık Zaman Planlayıcı (Uyku / Ders)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)

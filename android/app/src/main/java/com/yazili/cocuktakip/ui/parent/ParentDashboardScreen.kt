@@ -39,8 +39,6 @@ import com.yazili.cocuktakip.data.EducationalCatalog
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.*
 import com.yazili.cocuktakip.service.GuardianVoiceService
-import com.yazili.cocuktakip.ui.components.DailyAphorismCard
-import com.yazili.cocuktakip.ui.components.DailyAyahCard
 import com.yazili.cocuktakip.ui.components.ProfileAvatarPickerDialog
 import com.yazili.cocuktakip.ui.components.ProfileAvatarView
 import com.yazili.cocuktakip.ui.components.SectionHeader
@@ -87,6 +85,7 @@ fun ParentDashboardScreen(
     var showCreateChildDialog by remember { mutableStateOf(false) }
     var showParentAvatarPicker by remember { mutableStateOf(false) }
     var childForAvatarEdit by remember { mutableStateOf<ChildProfile?>(null) }
+    var showUpdateCenterDialog by remember { mutableStateOf(false) }
 
     val pendingUrgentAlert = remember(state.riskAlerts) {
         state.riskAlerts.firstOrNull {
@@ -118,9 +117,22 @@ fun ParentDashboardScreen(
                     }
                 },
                 actions = {
-                    if (state.availableUpdate != null) {
-                        IconButton(onClick = { repo.checkForAppUpdate(notifyIfAvailable = true) }) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = "Güncelleme", tint = AmberGold)
+                    IconButton(onClick = {
+                        showUpdateCenterDialog = true
+                        repo.checkForAppUpdate(notifyIfAvailable = false, forceManual = true)
+                    }) {
+                        BadgedBox(
+                            badge = {
+                                if (state.availableUpdate != null) {
+                                    Badge(containerColor = AmberGold)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.SystemUpdate,
+                                contentDescription = "Güncelleme Kontrol",
+                                tint = if (state.availableUpdate != null) AmberGold else Color.White
+                            )
                         }
                     }
                     IconButton(onClick = { showQrDialogRole = "PARENT" }) {
@@ -224,11 +236,23 @@ fun ParentDashboardScreen(
                     else -> ParentAlertsAndSettingsPage(
                         state = state,
                         repo = repo,
-                        onShowParentQr = { showQrDialogRole = "PARENT" }
+                        onShowParentQr = { showQrDialogRole = "PARENT" },
+                        onOpenUpdateCenter = {
+                            showUpdateCenterDialog = true
+                            repo.checkForAppUpdate(notifyIfAvailable = false, forceManual = true)
+                        }
                     )
                 }
             }
         }
+    }
+
+    if (showUpdateCenterDialog) {
+        OtaUpdateCenterDialog(
+            state = state,
+            repo = repo,
+            onDismiss = { showUpdateCenterDialog = false }
+        )
     }
 
     showQrDialogRole?.let { qrRole ->
@@ -603,7 +627,7 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                     onClick = {
                         if (state.voiceState.active) repo.stopVoiceCall() else repo.startParentVoiceCall()
                     },
-                    modifier = Modifier.weight(1f).height(36.dp),
+                    modifier = Modifier.weight(0.75f).height(36.dp),
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state.voiceState.active) AlertRed else NavyPrimary
@@ -617,9 +641,22 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(if (state.voiceState.active) "Bitir" else "Seslen", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
+
+                FilledTonalIconButton(
+                    onClick = { showAdvancedControls = !showAdvancedControls },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        if (showAdvancedControls) Icons.Default.ExpandLess else Icons.Default.Tune,
+                        contentDescription = "Hızlı Kontroller",
+                        modifier = Modifier.size(16.dp),
+                        tint = NavyPrimary
+                    )
+                }
             }
 
-            // Satır 2: Ortak Çocuk Süresi (-15 / +15) & Gelişmiş Kontroller Aç/Kapat
+            if (showAdvancedControls) {
+            // Satır 2: Ortak Çocuk Süresi (-15 / +15) & Sayaç
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -677,24 +714,9 @@ private fun StickyParentControlBar(state: GuardianUiState, repo: GuardianReposit
                         ) { Text("+", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp) }
                     }
                 }
-
-                TextButton(
-                    onClick = { showAdvancedControls = !showAdvancedControls },
-                    modifier = Modifier.weight(0.9f).height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp)
-                ) {
-                    Text(
-                        if (showAdvancedControls) "▲ Sadeleştir" else "▼ Hızlı & Puan",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NavyPrimary,
-                        maxLines = 1
-                    )
-                }
             }
 
             // Gelişmiş Kontroller Alt Menüsü (Hızlı Sayaçlar, Ekranı Kapat, Puan)
-            if (showAdvancedControls) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1354,10 +1376,6 @@ private fun ParentHomePage(
             ParentSafeZoneAndMapCard(state = state, repo = repo)
         }
 
-        // Günün Özlü Sözü ve Günün Ayeti (Maarif & manevi içerik ayarlı sade kartlar)
-        DailyAphorismCard(state)
-        DailyAyahCard(state)
-
         if (state.statusBanner.isNotBlank()) {
             Surface(
                 color = TealSecondary.copy(alpha = 0.12f),
@@ -1671,6 +1689,7 @@ private fun ParentHomePage(
 
 @Composable
 private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRepository) {
+    var subTab by remember { mutableIntStateOf(0) } // 0: İstatistik, 1: Plan & Alanlar, 2: Sınıf & Davranış
     var selectedClassDay by remember { mutableIntStateOf(1) }
     var classTimeText by remember { mutableStateOf("09:00 - 09:40") }
     var classSubjectText by remember { mutableStateOf("") }
@@ -1680,68 +1699,135 @@ private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRep
         modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        UsageStatisticsCard(state)
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth()
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item { Text("Saat Planları & Güvenli Alanlar", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary) }
-                items(state.schedules, key = { it.id }) { rule ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(rule.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("%02d:%02d - %02d:%02d".format(rule.startHour, rule.startMinute, rule.endHour, rule.endMinute), fontSize = 11.sp, color = MutedText)
-                        }
-                        Switch(checked = rule.enabled, onCheckedChange = { repo.toggleSchedule(rule.id) })
-                    }
-                }
-                items(state.safeZones, key = { it.id }) { zone ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                0 to "📊 İstatistik",
+                1 to "📅 Plan & Alan",
+                2 to "🎓 Sınıf & Ödül"
+            ).forEach { (idx, title) ->
+                FilterChip(
+                    selected = subTab == idx,
+                    onClick = { subTab = idx },
+                    label = {
                         Text(
-                            "${if (zone.isRiskyZone) "⚠️ [Riskli]" else "📍 [Güvenli]"} ${zone.name} (${zone.radiusMeters.toInt()}m)",
-                            fontSize = 12.sp,
-                            color = if (zone.isRiskyZone) AlertRed else NavyPrimary
+                            title,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        IconButton(onClick = { repo.removeSafeZone(zone.id) }, modifier = Modifier.size(26.dp)) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = AlertRed, modifier = Modifier.size(16.dp))
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        when (subTab) {
+            0 -> {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item { UsageStatisticsCard(state) }
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Günlük Denge Özeti", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyPrimary)
+                                Text(
+                                    "Eğlence: ${state.entertainmentMinutesToday} dk • Eğitim: ${state.eduStudySecondsToday / 60} dk • Yıldız: ⭐ ${state.totalStars}",
+                                    fontSize = 12.sp,
+                                    color = MutedText
+                                )
+                            }
                         }
                     }
                 }
-                val pending = state.rewardRequests.filter { it.status == RewardStatus.PENDING }
-                items(pending, key = { "req_${it.id}" }) { req ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("🎁 ${req.rewardTitle} (${req.costStars}⭐)", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { repo.resolveRewardRequest(req.id, true) }) { Text("Onayla", color = SafeGreen, fontSize = 11.sp) }
-                        TextButton(onClick = { repo.resolveRewardRequest(req.id, false) }) { Text("Reddet", color = AlertRed, fontSize = 11.sp) }
+            }
+            1 -> {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item { Text("Saat Planları & Güvenli Alanlar", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary) }
+                        items(state.schedules, key = { it.id }) { rule ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(rule.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("%02d:%02d - %02d:%02d".format(rule.startHour, rule.startMinute, rule.endHour, rule.endMinute), fontSize = 11.sp, color = MutedText)
+                                }
+                                Switch(checked = rule.enabled, onCheckedChange = { repo.toggleSchedule(rule.id) })
+                            }
+                        }
+                        items(state.safeZones, key = { it.id }) { zone ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${if (zone.isRiskyZone) "⚠️ [Riskli]" else "📍 [Güvenli]"} ${zone.name} (${zone.radiusMeters.toInt()}m)",
+                                    fontSize = 12.sp,
+                                    color = if (zone.isRiskyZone) AlertRed else NavyPrimary
+                                )
+                                IconButton(onClick = { repo.removeSafeZone(zone.id) }, modifier = Modifier.size(26.dp)) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = AlertRed, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                        val pending = state.rewardRequests.filter { it.status == RewardStatus.PENDING }
+                        items(pending, key = { "req_${it.id}" }) { req ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("🎁 ${req.rewardTitle} (${req.costStars}⭐)", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { repo.resolveRewardRequest(req.id, true) }) { Text("Onayla", color = SafeGreen, fontSize = 11.sp) }
+                                TextButton(onClick = { repo.resolveRewardRequest(req.id, false) }) { Text("Reddet", color = AlertRed, fontSize = 11.sp) }
+                            }
+                        }
+                        parentSchedulePlanningItems(
+                            state = state,
+                            repo = repo,
+                            selectedClassDay = selectedClassDay,
+                            onSelectClassDay = { selectedClassDay = it },
+                            classTimeText = classTimeText,
+                            onClassTimeChange = { classTimeText = it },
+                            classSubjectText = classSubjectText,
+                            onClassSubjectChange = { classSubjectText = it }
+                        )
                     }
                 }
-                parentExtendedPlanningItems(
-                    state = state,
-                    repo = repo,
-                    selectedClassDay = selectedClassDay,
-                    onSelectClassDay = { selectedClassDay = it },
-                    classTimeText = classTimeText,
-                    onClassTimeChange = { classTimeText = it },
-                    classSubjectText = classSubjectText,
-                    onClassSubjectChange = { classSubjectText = it },
-                    customBehaviorNote = customBehaviorNote,
-                    onCustomBehaviorNoteChange = { customBehaviorNote = it }
-                )
+            }
+            else -> {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        parentGradeAndBehaviorItems(
+                            state = state,
+                            repo = repo,
+                            customBehaviorNote = customBehaviorNote,
+                            onCustomBehaviorNoteChange = { customBehaviorNote = it }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1750,10 +1836,21 @@ private fun ParentStatsAndSchedulePage(state: GuardianUiState, repo: GuardianRep
 @Composable
 private fun ParentAppsTab(state: GuardianUiState, repo: GuardianRepository) {
     var query by remember { mutableStateOf("") }
-    val filtered = remember(state.appRules, query) {
-        if (query.isBlank()) state.appRules
-        else state.appRules.filter {
-            it.appName.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true)
+    var filterMode by remember { mutableStateOf("ALL") }
+    val filtered = remember(state.appRules, query, filterMode) {
+        state.appRules.filter { app ->
+            val matchesQuery = query.isBlank() ||
+                app.appName.contains(query, ignoreCase = true) ||
+                app.packageName.contains(query, ignoreCase = true)
+            val matchesCategory = when (filterMode) {
+                "BLOCKED" -> app.isBlocked
+                "EDU" -> app.category == AppCategory.EDUCATION
+                "GAME" -> app.category == AppCategory.GAME
+                "SOCIAL" -> app.category == AppCategory.SOCIAL
+                "VIDEO" -> app.category == AppCategory.VIDEO
+                else -> true
+            }
+            matchesQuery && matchesCategory
         }
     }
 
@@ -1769,9 +1866,34 @@ private fun ParentAppsTab(state: GuardianUiState, repo: GuardianRepository) {
             FilledTonalButton(onClick = { repo.scanInstalledApps() }) { Text("Tara") }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                "ALL" to "Tümü (${state.appRules.size})",
+                "BLOCKED" to "Engelli (${state.appRules.count { it.isBlocked }})",
+                "EDU" to "Eğitim",
+                "GAME" to "Oyun",
+                "SOCIAL" to "Sosyal",
+                "VIDEO" to "Video"
+            ).forEach { (key, label) ->
+                FilterChip(
+                    selected = filterMode == key,
+                    onClick = { filterMode = key },
+                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                )
+            }
+        }
+
         if (filtered.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Çocuk cihazı bağlandığında yüklü uygulamalar burada listelenir.", fontSize = 13.sp, color = MutedText)
+                Text(
+                    if (state.appRules.isEmpty()) "Çocuk cihazı bağlandığında yüklü uygulamalar burada listelenir."
+                    else "Seçili filtrede uygulama bulunamadı.",
+                    fontSize = 13.sp,
+                    color = MutedText
+                )
             }
         } else {
             VisualAppUsageList(
@@ -1796,8 +1918,18 @@ private fun ParentWebAndEduTab(
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Web Filtre & Engeller") }, modifier = Modifier.weight(1f))
-            FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Eğitim Portalları & 30dk Kilit") }, modifier = Modifier.weight(1f))
+            FilterChip(
+                selected = subTab == 0,
+                onClick = { subTab = 0 },
+                label = { Text("🛡️ Web Filtre", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = subTab == 1,
+                onClick = { subTab = 1 },
+                label = { Text("🎓 Eğitim & Görev", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
+                modifier = Modifier.weight(1f)
+            )
         }
 
         if (subTab == 0) {
@@ -1886,21 +2018,29 @@ private fun FilterToggleRow(label: String, checked: Boolean, onChange: (Boolean)
 private fun ParentAlertsAndSettingsPage(
     state: GuardianUiState,
     repo: GuardianRepository,
-    onShowParentQr: () -> Unit
+    onShowParentQr: () -> Unit,
+    onOpenUpdateCenter: () -> Unit
 ) {
     val context = LocalContext.current
-    var section by remember { mutableIntStateOf(0) } // 0: Risk, 1: Ebeveyn İletişim, 2: Ödev/Koç, 3: Günlük, 4: Ayarlar
+    var section by remember { mutableIntStateOf(0) } // 0: Risk, 1: Ebeveyn İletişim, 2: Ödev/Koç, 3: Günlük, 4: Ayar & Güncelleme
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = section == 0, onClick = { section = 0 }, label = { Text("🚨 Risk (${state.riskAlerts.size})", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
-                FilterChip(selected = section == 1, onClick = { section = 1 }, label = { Text("💬 Ebeveyn İletişim", fontSize = 11.sp) }, modifier = Modifier.weight(1.2f))
-                FilterChip(selected = section == 2, onClick = { section = 2 }, label = { Text("📝 Ödev & Koç", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = section == 3, onClick = { section = 3 }, label = { Text("📋 Aktivite Günlüğü", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
-                FilterChip(selected = section == 4, onClick = { section = 4 }, label = { Text("⚙️ Ayar & 2. Veli Ekle", fontSize = 11.sp) }, modifier = Modifier.weight(1.2f))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                0 to "🚨 Risk (${state.riskAlerts.size})",
+                1 to "💬 Veliler",
+                2 to "📝 Ödev/Koç",
+                3 to "📋 Günlük",
+                4 to "⚙️ Ayar & Güncelleme"
+            ).forEach { (idx, label) ->
+                FilterChip(
+                    selected = section == idx,
+                    onClick = { section = idx },
+                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                )
             }
         }
 
@@ -2032,7 +2172,55 @@ private fun ParentAlertsAndSettingsPage(
                     }
                 }
                 else -> {
-                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, if (state.availableUpdate != null) AmberGold else BorderSubtle),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("🔄 Uygulama Güncellemesi", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)
+                                    val installedName = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.4" } }
+                                    val installedCode = remember(context) { OtaUpdateManager.currentVersionCode(context) }
+                                    StatusPill(
+                                        text = if (state.availableUpdate != null) "v${state.availableUpdate.versionName} Hazır" else "v$installedName (#$installedCode)",
+                                        bgColor = if (state.availableUpdate != null) AmberGold else SafeGreen,
+                                        textColor = if (state.availableUpdate != null) Color.Black else Color.White
+                                    )
+                                }
+                                if (state.otaCheckMessage.isNotBlank()) {
+                                    Text(state.otaCheckMessage, fontSize = 11.sp, color = MutedText)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = onOpenUpdateCenter,
+                                        colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Güncelleme Kontrol", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { repo.broadcastUpdateToDevices() },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Cihazlara Bildir", fontSize = 11.5.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(14.dp)) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Veli & Aile Bilgileri", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NavyPrimary)
@@ -2059,13 +2247,8 @@ private fun ParentAlertsAndSettingsPage(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("2. Veli Ekle (Karekod & Kod)")
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { repo.connectRelay() }, modifier = Modifier.weight(1f)) {
-                                Text("Bağlan", fontSize = 12.sp)
-                            }
-                            OutlinedButton(onClick = { repo.broadcastUpdateToDevices() }, modifier = Modifier.weight(1f)) {
-                                Text("Güncelle & Bildir", fontSize = 12.sp)
-                            }
+                        OutlinedButton(onClick = { repo.connectRelay() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Sunucuya Yeniden Bağlan", fontSize = 12.sp)
                         }
                         if (state.children.isNotEmpty()) {
                             Button(
@@ -2169,5 +2352,111 @@ private fun AddDeviceOrParentQrDialog(
             }
         },
         confirmButton = { Button(onClick = onDismiss) { Text("Tamam") } }
+    )
+}
+
+@Composable
+private fun OtaUpdateCenterDialog(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val installedName = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.4" } }
+    val installedCode = remember(context) { OtaUpdateManager.currentVersionCode(context) }
+    val update = state.availableUpdate
+    val isChecking = state.otaCheckStatus == OtaCheckStatus.CHECKING
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("🔄 Güncelleme Kontrol Merkezi", fontWeight = FontWeight.Bold, color = NavyPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    color = Color(0xFFF8FAFC),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Kurulu Sürüm: v$installedName (Yapı $installedCode)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyPrimary)
+                        val statusText = state.otaCheckMessage.ifBlank {
+                            if (update != null) "Yeni sürüm hazır: v${update.versionName} (Yapı ${update.versionCode})"
+                            else "Sunucudan en son sürümü kontrol edebilirsiniz."
+                        }
+                        Text(
+                            statusText,
+                            fontSize = 12.sp,
+                            color = when (state.otaCheckStatus) {
+                                OtaCheckStatus.UPDATE_AVAILABLE -> Color(0xFFB45309)
+                                OtaCheckStatus.UP_TO_DATE -> Color(0xFF166534)
+                                OtaCheckStatus.ERROR -> AlertRed
+                                else -> MutedText
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                if (isChecking) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                if (update != null) {
+                    Surface(
+                        color = Color(0xFFFFFBEB),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("🚀 Yeni Sürüm: v${update.versionName} (Yapı ${update.versionCode})", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyPrimary)
+                            Text(update.releaseNotes, fontSize = 11.5.sp, color = MutedText)
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    repo.openAvailableUpdateDialog()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Uygulama İçi İndir & Kur", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("🌐 Tarayıcıdan APK İndir", fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) },
+                    enabled = !isChecking,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isChecking) "Kontrol Ediliyor..." else "🔍 Şimdi Yeniden Kontrol Et", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = { repo.broadcastUpdateToDevices() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("📱 Bağlı Aile Cihazlarına Güncelleme Gönder", fontSize = 11.5.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Kapat") }
+        }
     )
 }

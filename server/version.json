@@ -1,7 +1,7 @@
 {
-  "versionCode": 37,
-  "versionName": "1.2.3",
+  "versionCode": 38,
+  "versionName": "1.2.4",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.2.3: Eğitim görevi kayıt ve anlık senkronizasyon onarımı, Ders Modunda ekran kapalıyken/arka planda sahte uyarı filtresi ve çocuk cihazında minimalist Hayalet Koruma.",
+  "releaseNotes": "EvlatGüvende v1.2.4: Çocuk bekleme ekranına uygulama logosu, iptal edilebilir akıllı OTA güncelleme kontrol merkezi ve ayet/özlü söz kaldırılmış sadeleştirilmiş veli paneli.",
   "mandatory": false
 }

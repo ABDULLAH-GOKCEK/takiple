@@ -1246,11 +1246,11 @@ async function run() {
     eduParent.close();
     eduChild.close();
 
-    const verJsonRes123 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
-    assert.strictEqual(verJsonRes123.status, 200);
-    const verJson123 = JSON.parse(verJsonRes123.body);
-    assert.strictEqual(verJson123.versionCode, 37);
-    assert.strictEqual(verJson123.versionName, "1.2.3");
+    const verJsonRes124 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
+    assert.strictEqual(verJsonRes124.status, 200);
+    const verJson124 = JSON.parse(verJsonRes124.body);
+    assert.strictEqual(verJson124.versionCode, 38);
+    assert.strictEqual(verJson124.versionName, "1.2.4");
 
     qrParent.close();
     qrChild.close();

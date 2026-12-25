@@ -35,6 +35,14 @@ enum class AppCategory(val label: String) {
     OTHER("Diğer")
 }
 
+enum class OtaCheckStatus {
+    IDLE,
+    CHECKING,
+    UPDATE_AVAILABLE,
+    UP_TO_DATE,
+    ERROR
+}
+
 data class AppRule(
     val packageName: String,
     val appName: String,
@@ -714,6 +722,9 @@ data class GuardianUiState(
     val initialSetupPermissionsCompleted: Boolean = false,
     val connectedParents: List<ConnectedParentInfo> = emptyList(),
     val availableUpdate: OtaUpdateInfo? = null,
+    val showOtaDialog: Boolean = false,
+    val otaCheckStatus: OtaCheckStatus = OtaCheckStatus.IDLE,
+    val otaCheckMessage: String = "",
     // v3.2.0 (Madde 8+9): Seçim ekranı ve cihaza özel panel durumu
     val selectedChildId: String = "",
     val selectedDevicePanelId: String = "",

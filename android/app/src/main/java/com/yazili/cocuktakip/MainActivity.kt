@@ -32,6 +32,8 @@ import com.yazili.cocuktakip.ui.setup.SetupAndPairingScreen
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import com.yazili.cocuktakip.ui.theme.*
+import com.yazili.cocuktakip.util.OtaDownloadHandle
+import com.yazili.cocuktakip.util.OtaDownloadProgress
 import com.yazili.cocuktakip.util.OtaUpdateManager
 import com.yazili.cocuktakip.util.LicenseStatus
 
@@ -65,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 var activeBrowserSite by remember { mutableStateOf<EduPortalSite?>(null) }
                 val otaFromNotif by pendingUpdateFromIntent
                 val redeemFromIntent by pendingRedeemCodeFromIntent
-                val updateToShow = otaFromNotif ?: state.availableUpdate
+                val updateToShow = otaFromNotif ?: if (state.showOtaDialog) state.availableUpdate else null
 
                 LaunchedEffect(redeemFromIntent) {
                     if (redeemFromIntent.isNotBlank()) {
@@ -166,9 +168,9 @@ class MainActivity : ComponentActivity() {
                 updateToShow?.let { info ->
                     OtaUpdateDialog(
                         info = info,
-                        onDismiss = {
+                        onDismiss = { installLaunched ->
                             pendingUpdateFromIntent.value = null
-                            repo.dismissAvailableUpdate()
+                            repo.dismissAvailableUpdate(installLaunched = installLaunched)
                         }
                     )
                 }
@@ -565,15 +567,26 @@ private fun EducationRedirectGateScreen(
 @Composable
 private fun OtaUpdateDialog(
     info: OtaUpdateInfo,
-    onDismiss: () -> Unit
+    onDismiss: (installLaunched: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var downloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(0) }
+    var progressState by remember { mutableStateOf<OtaDownloadProgress?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var activeHandle by remember { mutableStateOf<OtaDownloadHandle?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { activeHandle?.cancel() }
+    }
 
     AlertDialog(
-        onDismissRequest = { if (!downloading) onDismiss() },
+        onDismissRequest = {
+            if (downloading) {
+                activeHandle?.cancel()
+                downloading = false
+            }
+            onDismiss(false)
+        },
         title = { Text("🚀 Güncelleme Mevcut (v${info.versionName})", fontWeight = FontWeight.Bold, color = NavyPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -584,14 +597,47 @@ private fun OtaUpdateDialog(
                     color = TealSecondary
                 )
                 if (downloading) {
-                    LinearProgressIndicator(
-                        progress = { (progress / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("İndiriliyor: %$progress", fontSize = 12.sp)
+                    val p = progressState
+                    val pct = p?.percent
+                    if (pct != null && (p.totalBytes > 0L)) {
+                        LinearProgressIndicator(
+                            progress = { (pct / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "İndiriliyor: %$pct (${OtaUpdateManager.formatByteSizeMb(p.downloadedBytes)} / ${OtaUpdateManager.formatByteSizeMb(p.totalBytes)})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NavyPrimary
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        val dlMb = if (p != null && p.downloadedBytes > 0L) {
+                            "${OtaUpdateManager.formatByteSizeMb(p.downloadedBytes)} indirildi..."
+                        } else {
+                            "Bağlanılıyor, lütfen bekleyin..."
+                        }
+                        Text("İndiriliyor: $dlMb", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
+                    }
                 }
                 if (!errorMsg.isNullOrBlank()) {
                     Text(errorMsg!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(
+                    onClick = {
+                        activeHandle?.cancel()
+                        downloading = false
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        onDismiss(false)
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Text("🌐 Tarayıcıdan İndir (Yedek APK Bağlantısı)", fontSize = 11.5.sp, color = NavyPrimary)
                 }
             }
         },
@@ -599,19 +645,26 @@ private fun OtaUpdateDialog(
             Button(
                 onClick = {
                     downloading = true
+                    progressState = null
                     errorMsg = null
-                    OtaUpdateManager.downloadAndInstall(
+                    activeHandle = OtaUpdateManager.downloadAndInstall(
                         context = context,
                         apkUrl = info.downloadUrl,
                         expectedVersionCode = info.versionCode,
-                        onProgress = { pct -> progress = pct },
+                        onProgress = { prog -> progressState = prog },
                         onError = { err ->
                             downloading = false
+                            activeHandle = null
                             errorMsg = err
                         },
                         onCompleted = {
                             downloading = false
-                            onDismiss()
+                            activeHandle = null
+                            onDismiss(true)
+                        },
+                        onCancelled = {
+                            downloading = false
+                            activeHandle = null
                         }
                     )
                 },
@@ -621,8 +674,16 @@ private fun OtaUpdateDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !downloading) {
-                Text("Sonra")
+            TextButton(
+                onClick = {
+                    if (downloading) {
+                        activeHandle?.cancel()
+                        downloading = false
+                    }
+                    onDismiss(false)
+                }
+            ) {
+                Text(if (downloading) "İptal Et" else "Sonra")
             }
         }
     )

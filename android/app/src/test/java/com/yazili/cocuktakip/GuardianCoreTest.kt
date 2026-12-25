@@ -16,6 +16,7 @@ import com.yazili.cocuktakip.service.normalizeTurkishTtsText
 import com.yazili.cocuktakip.util.GeofenceMath
 import com.yazili.cocuktakip.util.LicenseGenerator
 import com.yazili.cocuktakip.util.LicenseManager
+import com.yazili.cocuktakip.util.OtaDownloadHandle
 import com.yazili.cocuktakip.util.OtaUpdateManager
 import com.yazili.cocuktakip.util.QrHelper
 import org.junit.Assert.*
@@ -859,5 +860,42 @@ class GuardianCoreTest {
                 passiveBackgroundSignal = false
             )
         )
+    }
+
+    @Test
+    fun `v124 ota temporary dismiss cooldown and cancellable download handle work`() {
+        val now = 1_798_200_000_000L
+        // Erteleme penceresi (12 saat) icinde otomatik popup bastirilir
+        assertTrue(
+            OtaUpdateManager.shouldSuppressAutoOffer(
+                dismissedCode = 38L,
+                dismissedAtMs = now - 2L * 3_600_000L,
+                remoteCode = 38L,
+                nowMs = now
+            )
+        )
+        // 12 saat gecince otomatik uyari tekrar aktiflesir
+        assertFalse(
+            OtaUpdateManager.shouldSuppressAutoOffer(
+                dismissedCode = 38L,
+                dismissedAtMs = now - 13L * 3_600_000L,
+                remoteCode = 38L,
+                nowMs = now
+            )
+        )
+        // Daha yeni bir surum cikarsa beklemeden sunulur
+        assertFalse(
+            OtaUpdateManager.shouldSuppressAutoOffer(
+                dismissedCode = 38L,
+                dismissedAtMs = now - 1_000L,
+                remoteCode = 39L,
+                nowMs = now
+            )
+        )
+        val handle = OtaDownloadHandle()
+        assertFalse(handle.isCancelled())
+        handle.cancel()
+        assertTrue(handle.isCancelled())
+        assertEquals("23.7 MB", OtaUpdateManager.formatByteSizeMb(24_851_251L))
     }
 }

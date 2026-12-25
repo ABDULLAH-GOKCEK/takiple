@@ -1,7 +1,17 @@
-# EvlatGüvende v1.2.3 — Eğitim Görevi Kayıt/Senkronizasyon Onarımı, Ders Modu Akıllı Filtresi & Çocuk Hayalet Koruma (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.2.4 — Uygulama Logolu Çocuk Bekleme Ekranı, İptal Edilebilir Akıllı OTA Güncelleme Merkezi & Sadeleştirilmiş Veli Paneli (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.2.3` (`versionCode = 37`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.4` (`versionCode = 38`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.4 Yenilikleri:**
+  1. **Çocuk Bekleme Ekranında Gerçek Uygulama Logosu (`ChildDashboardScreen.kt`):**
+     - `ChildMinimalGhostScreen` içinde Material `Icons.Default.VerifiedUser` yerine `R.mipmap.ic_launcher_round` / `ic_launcher` gerçek başlatıcı logosu `86.dp` dairesel çerçevede (`CircleShape` + durum halkası) render edildi.
+  2. **OTA Sonsuz Yükleme Çözümü, Geçici Erteleme & Güncelleme Kontrol Merkezi (`OtaUpdateManager.kt`, `MainActivity.kt`, `GuardianRepository.kt`, `ParentDashboardScreen.kt`):**
+     - `OtaUpdateManager.downloadAndInstall()` artık `callTimeout = 180s`, `readTimeout = 35s`, `OtaDownloadHandle` (anında iptal) ve `OtaDownloadProgress` (yüzde + MB, `Content-Length <= 0` durumunda belirsiz bar + indirilen MB) döndürür; `%0` sonsuz takılma önlendi ve **"Tarayıcıdan İndir"** yedek butonu eklendi.
+     - Kullanıcı indirmeyi iptal edip çıktığında `availableUpdate` silinmez (`showOtaDialog = false`), otomatik erteleme `12 saat` (`AUTO_DISMISS_COOLDOWN_MS`) ile sınırlandı ve Veli Paneli üst çubuğu + Ayarlar sekmesine **"Güncelleme Kontrol"** (`OtaUpdateCenterDialog`) eklendi.
+  3. **Veli Panelinden Ayet & Özlü Söz Kartlarının Kaldırılması (`ParentDashboardScreen.kt`):**
+     - `DailyAphorismCard` ve `DailyAyahCard` Veli panelinden tamamen kaldırıldı.
+  4. **Tüm Veli Sayfalarının Minimalist & Modern UX Optimizasyonu (`ParentDashboardScreen.kt`, `ParentExtendedSections.kt`):**
+     - `StickyParentControlBar` ikincil sekmelerde tek satırlık temiz çubuğa (`Tune` ile isteğe bağlı açılan ek kontroller) indirildi; `ParentStatsAndSchedulePage` **3 temiz alt sekmeye** (`İstatistik`, `Plan & Alan`, `Sınıf & Ödül`), `ParentAppsTab` hızlı **kategori filtre çiplerine** (`Tümü`, `Engelli`, `Eğitim`, `Oyun`, `Sosyal`, `Video`), `ParentAlertsAndSettingsPage` yatay kaydırılabilir çip çubuğu ve **Güncelleme Kontrol + Aile Bilgileri** kartlarına ayrıldı (`GuardianCoreTest`: `39/39 PASS`, `test_server.js`: `ALL MULTI-DEVICE SERVER TESTS PASSED`).
 - **v1.2.3 Yenilikleri:**
   1. **Eğitim Görevi Kayıt & Çoklu Cihaz/Sunucu Senkronizasyon Onarımı (`WellbeingCalculator.kt` `EducationTaskValidation`, `GuardianRepository.kt`, `ParentLocationAndAppsPanels.kt` `EducationTaskConfigCard`, `server/server.js`):**
      - `EducationTaskValidation.normalizeAndValidate()` URL biçimlendirme (`https://` öneği ve host doğrulama), boş başlık/seçimsiz kayıt kontrolü ve net durum mesajı (`"Görev kaydedildi ve çocuk cihazına tanımlandı"` veya açık hata) üretir.

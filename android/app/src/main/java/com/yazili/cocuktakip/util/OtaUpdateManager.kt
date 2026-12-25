@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.OtaUpdateInfo
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -17,6 +18,33 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class OtaDownloadProgress(
+    val percent: Int?,
+    val downloadedBytes: Long,
+    val totalBytes: Long
+)
+
+class OtaDownloadHandle {
+    private val cancelled = AtomicBoolean(false)
+    @Volatile
+    private var activeCall: Call? = null
+
+    fun attachCall(call: Call) {
+        activeCall = call
+        if (cancelled.get()) {
+            runCatching { call.cancel() }
+        }
+    }
+
+    fun isCancelled(): Boolean = cancelled.get()
+
+    fun cancel() {
+        cancelled.set(true)
+        runCatching { activeCall?.cancel() }
+    }
+}
 
 /**
  * Uygulama içi OTA sürüm kontrolü, APK indirme ve kullanıcı verilerini koruyarak
@@ -25,8 +53,18 @@ import java.util.concurrent.TimeUnit
 object OtaUpdateManager {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val downloadClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(35, TimeUnit.SECONDS)
+        .callTimeout(180, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -169,14 +207,74 @@ object OtaUpdateManager {
         return archiveCode > installedCode && (expectedVersionCode <= 0L || archiveCode >= expectedVersionCode)
     }
 
+    const val AUTO_DISMISS_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+
+    fun shouldSuppressAutoOffer(
+        dismissedCode: Long,
+        dismissedAtMs: Long,
+        remoteCode: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        cooldownMs: Long = AUTO_DISMISS_COOLDOWN_MS
+    ): Boolean {
+        if (dismissedCode <= 0L || dismissedCode < remoteCode) return false
+        if (dismissedAtMs <= 0L) return false
+        return (nowMs - dismissedAtMs) in 0L until cooldownMs
+    }
+
+    fun formatByteSizeMb(bytes: Long): String {
+        val mb = bytes.coerceAtLeast(0L) / (1024.0 * 1024.0)
+        return String.format(java.util.Locale.US, "%.1f MB", mb)
+    }
+
+    fun checkForUpdateDetailed(
+        context: Context,
+        serverUrl: String,
+        onResult: (update: OtaUpdateInfo?, networkError: Boolean) -> Unit
+    ) {
+        val baseUrl = wsToHttpBase(serverUrl)
+        val currentCode = currentVersionCode(context)
+        val currentName = currentVersionName(context)
+        val stamp = System.currentTimeMillis()
+        executor.execute {
+            try {
+                val endpoints = listOf(
+                    "$baseUrl/version?t=$stamp",
+                    "$baseUrl/api/version?t=$stamp",
+                    "$baseUrl/health?t=$stamp"
+                )
+                var found: OtaUpdateInfo? = null
+                var anyHttpSuccess = false
+                for (endpoint in endpoints) {
+                    val req = Request.Builder()
+                        .url(endpoint)
+                        .header("Cache-Control", "no-cache, no-store")
+                        .build()
+                    val ok = client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use false
+                        val body = resp.body?.string() ?: return@use false
+                        anyHttpSuccess = true
+                        found = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
+                        true
+                    }
+                    if (ok) break
+                }
+                mainHandler.post { onResult(found, !anyHttpSuccess) }
+            } catch (_: Exception) {
+                mainHandler.post { onResult(null, true) }
+            }
+        }
+    }
+
     fun downloadAndInstall(
         context: Context,
         apkUrl: String,
         expectedVersionCode: Long = 0L,
-        onProgress: (Int) -> Unit,
+        onProgress: (OtaDownloadProgress) -> Unit,
         onError: (String) -> Unit,
-        onCompleted: () -> Unit
-    ) {
+        onCompleted: () -> Unit,
+        onCancelled: () -> Unit = {}
+    ): OtaDownloadHandle {
+        val handle = OtaDownloadHandle()
         val installedCode = currentVersionCode(context)
         executor.execute {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -186,9 +284,16 @@ object OtaUpdateManager {
                 val bustedUrl = if (apkUrl.contains("github.com", ignoreCase = true)) apkUrl else "$apkUrl${sep}t=${System.currentTimeMillis()}"
                 val req = Request.Builder()
                     .url(bustedUrl)
-                    .header("Cache-Control", "no-cache")
+                    .header("Cache-Control", "no-cache, no-store")
                     .build()
-                client.newCall(req).execute().use { resp ->
+                val call = downloadClient.newCall(req)
+                handle.attachCall(call)
+                call.execute().use { resp ->
+                    if (handle.isCancelled()) {
+                        runCatching { outFile.delete() }
+                        mainHandler.post { onCancelled() }
+                        return@execute
+                    }
                     if (!resp.isSuccessful) {
                         mainHandler.post { onError("APK indirilemedi (HTTP ${resp.code})") }
                         return@execute
@@ -205,24 +310,44 @@ object OtaUpdateManager {
                     val total = body.contentLength()
                     var downloaded = 0L
                     var lastPct = -1
+                    var lastUiBytes = 0L
                     body.byteStream().use { input ->
                         FileOutputStream(outFile).use { output ->
                             val buf = ByteArray(16 * 1024)
                             while (true) {
+                                if (handle.isCancelled()) {
+                                    throw java.io.InterruptedIOException("İndirme kullanıcı tarafından iptal edildi.")
+                                }
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 output.write(buf, 0, read)
                                 downloaded += read
-                                if (total > 0) {
-                                    val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
-                                    if (pct != lastPct) {
+                                if (total > 0L) {
+                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct || downloaded - lastUiBytes >= 512 * 1024L) {
                                         lastPct = pct
-                                        mainHandler.post { onProgress(pct) }
+                                        lastUiBytes = downloaded
+                                        val snap = OtaDownloadProgress(pct, downloaded, total)
+                                        mainHandler.post { onProgress(snap) }
                                     }
+                                } else if (downloaded - lastUiBytes >= 256 * 1024L) {
+                                    lastUiBytes = downloaded
+                                    val snap = OtaDownloadProgress(null, downloaded, -1L)
+                                    mainHandler.post { onProgress(snap) }
                                 }
                             }
                         }
                     }
+                    if (total <= 0L && downloaded > 0L) {
+                        val snap = OtaDownloadProgress(100, downloaded, downloaded)
+                        mainHandler.post { onProgress(snap) }
+                    }
+                }
+
+                if (handle.isCancelled()) {
+                    runCatching { outFile.delete() }
+                    mainHandler.post { onCancelled() }
+                    return@execute
                 }
 
                 // İndirilen APK içindeki gerçek versionCode değerini kontrol et (sonsuz yeniden kurulum döngüsü koruması)
@@ -256,9 +381,14 @@ object OtaUpdateManager {
                 }
             } catch (e: Exception) {
                 runCatching { outFile.delete() }
-                mainHandler.post { onError("İndirme hatası: ${e.localizedMessage ?: "Bağlantı hatası"}") }
+                if (handle.isCancelled()) {
+                    mainHandler.post { onCancelled() }
+                } else {
+                    mainHandler.post { onError("İndirme zaman aşımına uğradı veya kesildi (${e.localizedMessage ?: "Bağlantı hatası"}). İsterseniz 'Tarayıcıdan İndir' butonunu kullanabilirsiniz.") }
+                }
             }
         }
+        return handle
     }
 
     private fun launchApkInstaller(

@@ -462,28 +462,64 @@ class GuardianRepository private constructor(private val appContext: Context) {
         }
     }
 
-    private fun handleDiscoveredUpdate(info: OtaUpdateInfo?, notifyIfAvailable: Boolean, forceManual: Boolean = false) {
+    private fun handleDiscoveredUpdate(
+        info: OtaUpdateInfo?,
+        notifyIfAvailable: Boolean,
+        forceManual: Boolean = false,
+        networkError: Boolean = false
+    ) {
         if (info == null) {
-            if (!forceManual) {
+            if (!networkError) {
                 NotificationHelper.cancelUpdateNotification(appContext)
+            }
+            val currentName = OtaUpdateManager.currentVersionName(appContext).ifBlank { "1.2.4" }
+            val currentCode = OtaUpdateManager.currentVersionCode(appContext)
+            _state.update {
+                it.copy(
+                    availableUpdate = null,
+                    showOtaDialog = false,
+                    otaCheckStatus = if (networkError) OtaCheckStatus.ERROR else OtaCheckStatus.UP_TO_DATE,
+                    otaCheckMessage = if (networkError) {
+                        "Güncelleme sunucusuna ulaşılamadı; internet bağlantınızı kontrol edin."
+                    } else {
+                        "Uygulamanız güncel (v$currentName • Yapı $currentCode)"
+                    },
+                    statusBanner = if (forceManual) {
+                        if (networkError) "Güncelleme kontrol edilemedi" else "Uygulama güncel (v$currentName)"
+                    } else {
+                        it.statusBanner
+                    }
+                )
             }
             return
         }
         val dismissedCode = prefs.getLong("ota_dismissed_code", 0L)
-        if (!forceManual && dismissedCode >= info.versionCode) {
-            return
-        }
+        val dismissedAtMs = prefs.getLong("ota_dismissed_at_ms", 0L)
+        val suppressedAuto = !forceManual && OtaUpdateManager.shouldSuppressAutoOffer(
+            dismissedCode = dismissedCode,
+            dismissedAtMs = dismissedAtMs,
+            remoteCode = info.versionCode
+        )
         if (forceManual) {
-            prefs.edit().remove("ota_dismissed_code").apply()
+            prefs.edit()
+                .remove("ota_dismissed_code")
+                .remove("ota_dismissed_at_ms")
+                .remove("ota_last_notified_code")
+                .apply()
         }
+        // availableUpdate her zaman korunur; böylece kullanıcı çıkıp geri dönse dahi güncelleme rozeti ve Kontrol sayfası aktif kalır.
         _state.update {
             it.copy(
                 availableUpdate = info,
+                showOtaDialog = forceManual || !suppressedAuto,
+                otaCheckStatus = OtaCheckStatus.UPDATE_AVAILABLE,
+                otaCheckMessage = "Yeni sürüm hazır: v${info.versionName} (Yapı ${info.versionCode})",
                 statusBanner = "Yeni sürüm hazır: v${info.versionName}"
             )
         }
         val lastNotified = prefs.getLong("ota_last_notified_code", 0L)
-        if (notifyIfAvailable && (forceManual || lastNotified != info.versionCode)) {
+        val shouldNotify = notifyIfAvailable && (forceManual || (!suppressedAuto && lastNotified != info.versionCode))
+        if (shouldNotify) {
             prefs.edit().putLong("ota_last_notified_code", info.versionCode).apply()
             NotificationHelper.showUpdateNotification(
                 appContext,
@@ -498,8 +534,25 @@ class GuardianRepository private constructor(private val appContext: Context) {
     fun checkForAppUpdate(notifyIfAvailable: Boolean = true, forceManual: Boolean = false) {
         val url = _state.value.serverUrl
         if (url.isBlank()) return
-        OtaUpdateManager.checkForUpdate(appContext, url) { info ->
-            handleDiscoveredUpdate(info, notifyIfAvailable, forceManual)
+        if (forceManual) {
+            _state.update {
+                it.copy(
+                    otaCheckStatus = OtaCheckStatus.CHECKING,
+                    otaCheckMessage = "Sunucudan son sürüm kontrol ediliyor..."
+                )
+            }
+        }
+        OtaUpdateManager.checkForUpdateDetailed(appContext, url) { info, networkError ->
+            handleDiscoveredUpdate(info, notifyIfAvailable, forceManual, networkError)
+        }
+    }
+
+    fun openAvailableUpdateDialog() {
+        val existing = _state.value.availableUpdate
+        if (existing != null) {
+            _state.update { it.copy(showOtaDialog = true) }
+        } else {
+            checkForAppUpdate(notifyIfAvailable = true, forceManual = true)
         }
     }
 
@@ -698,13 +751,19 @@ class GuardianRepository private constructor(private val appContext: Context) {
         }
     }
 
-    fun dismissAvailableUpdate() {
+    fun dismissAvailableUpdate(installLaunched: Boolean = false) {
         val currentCode = _state.value.availableUpdate?.versionCode ?: 0L
         if (currentCode > 0L) {
-            prefs.edit().putLong("ota_dismissed_code", currentCode).apply()
+            prefs.edit()
+                .putLong("ota_dismissed_code", currentCode)
+                .putLong("ota_dismissed_at_ms", System.currentTimeMillis())
+                .apply()
         }
-        NotificationHelper.cancelUpdateNotification(appContext)
-        _state.update { it.copy(availableUpdate = null) }
+        if (installLaunched) {
+            NotificationHelper.cancelUpdateNotification(appContext)
+        }
+        // showOtaDialog kapatılır ancak availableUpdate korunur; böylece rozet & Güncelleme Kontrol sayfası erişilebilir kalır.
+        _state.update { it.copy(showOtaDialog = false) }
     }
 
     fun removeChildDevice(deviceId: String) {
