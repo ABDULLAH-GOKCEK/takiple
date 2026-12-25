@@ -203,6 +203,16 @@ async function run() {
     const installPage = await httpGetText(`http://127.0.0.1:${port}/install?code=${familyUuid}&childName=Elif`);
     assert.strictEqual(installPage.status, 200);
     assert(installPage.body.includes(familyUuid));
+    assert(installPage.body.includes("/kilavuz"));
+
+    const landingPage = await httpGetText(`http://127.0.0.1:${port}/`);
+    assert.strictEqual(landingPage.status, 200);
+    assert(landingPage.body.includes("/kilavuz"));
+
+    const guidePage = await httpGetText(`http://127.0.0.1:${port}/kilavuz`);
+    assert.strictEqual(guidePage.status, 200);
+    assert(guidePage.body.includes("01-apk-yukleme/video.mp4"));
+    assert(guidePage.body.includes("07-odeme-ve-lisans/step4.png"));
 
     // Aynı çocuk için 2 ayrı cihaz (dev-phone, dev-tablet)
     const childPhone = await connectTestWs(port);

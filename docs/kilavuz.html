@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EvlatGüvende v1.2.7 — Videolu ve Resimli Kullanım Kılavuzu</title>
+  <style>
+    :root { --navy:#0b1f3a; --navy-2:#102a4e; --teal:#14b8a6; --teal-d:#0d9488; --amber:#f59e0b; --green:#16a34a; --bg:#f1f5f9; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+    .hero { background:linear-gradient(135deg,var(--navy) 0%,#133964 60%,var(--teal-d) 100%); color:#fff; padding:2.4rem 1.25rem 2rem; text-align:center; }
+    .hero h1 { margin:.35rem 0 .45rem; font-size:1.9rem; font-weight:900; letter-spacing:-.02em; }
+    .hero p { max-width:740px; margin:.35rem auto 1.2rem; color:#dbeafe; font-size:1rem; }
+    .badge { display:inline-block; background:rgba(20,184,166,.22); border:1px solid rgba(45,212,191,.5); color:#99f6e4; padding:.28rem .85rem; border-radius:999px; font-size:.82rem; font-weight:700; }
+    .top-actions { display:flex; gap:.65rem; justify-content:center; flex-wrap:wrap; margin-top:.75rem; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:.4rem; padding:.7rem 1.15rem; border-radius:12px; font-weight:800; text-decoration:none; font-size:.9rem; border:0; cursor:pointer; }
+    .btn-teal { background:var(--teal); color:#fff; }
+    .btn-navy { background:var(--navy); color:#fff; }
+    .btn-outline { background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.35); }
+    .toc { position:sticky; top:0; z-index:40; background:#fff; border-bottom:1px solid var(--border); padding:.65rem 1rem; overflow-x:auto; white-space:nowrap; box-shadow:0 2px 10px rgba(15,23,42,.05); }
+    .toc-inner { max-width:1080px; margin:0 auto; display:flex; gap:.45rem; align-items:center; }
+    .toc a { text-decoration:none; color:var(--navy); background:#f8fafc; border:1px solid var(--border); padding:.38rem .75rem; border-radius:999px; font-size:.82rem; font-weight:700; }
+    .toc a:hover { background:var(--navy); color:#fff; border-color:var(--navy); }
+    .wrap { max-width:1080px; margin:1.6rem auto 3rem; padding:0 1rem; }
+    .summary-box { background:#fff; border:1px solid var(--border); border-left:5px solid var(--teal); border-radius:16px; padding:1.15rem 1.3rem; margin-bottom:1.5rem; box-shadow:0 6px 20px rgba(15,23,42,.04); }
+    .summary-box h2 { margin:0 0 .45rem; font-size:1.15rem; color:var(--navy); }
+    .summary-box ul { margin:.35rem 0 0; padding-left:1.2rem; color:var(--muted); font-size:.93rem; }
+    .module { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:1.35rem; margin-bottom:1.6rem; box-shadow:0 8px 24px rgba(15,23,42,.05); scroll-margin-top:64px; }
+    .mod-head { display:flex; justify-content:space-between; align-items:center; gap:.75rem; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:.85rem; margin-bottom:1.1rem; }
+    .mod-num { display:inline-block; background:var(--navy); color:#fff; padding:.22rem .65rem; border-radius:8px; font-size:.78rem; font-weight:800; margin-right:.45rem; }
+    .mod-head h2 { margin:0; font-size:1.24rem; color:var(--navy); }
+    .mod-grid { display:grid; grid-template-columns:280px 1fr; gap:1.25rem; align-items:start; }
+    .video-card { background:#0b1f3a; border-radius:16px; padding:.7rem; text-align:center; color:#e2e8f0; }
+    .video-card video { width:100%; max-height:460px; border-radius:12px; background:#020617; display:block; }
+    .video-meta { display:flex; justify-content:space-between; align-items:center; margin-top:.55rem; font-size:.78rem; color:#cbd5e1; gap:.5rem; }
+    .video-meta a { color:#5eead4; font-weight:700; text-decoration:none; }
+    .steps-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.85rem; }
+    .step-card { border:1px solid var(--border); border-radius:14px; overflow:hidden; background:#f8fafc; display:flex; flex-direction:column; }
+    .step-card img { width:100%; height:240px; object-fit:cover; object-position:center top; cursor:zoom-in; background:#e2e8f0; border-bottom:1px solid var(--border); }
+    .step-body { padding:.7rem .8rem; }
+    .step-body h3 { margin:0 0 .25rem; font-size:.94rem; color:var(--navy); }
+    .step-body p { margin:0; font-size:.84rem; color:var(--muted); }
+    .callout { margin-top:1rem; background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:.75rem .95rem; font-size:.86rem; color:#78350f; }
+    .callout strong { color:#92400e; }
+    .modal { display:none; position:fixed; inset:0; background:rgba(2,6,23,.88); z-index:100; align-items:center; justify-content:center; padding:1rem; }
+    .modal.open { display:flex; }
+    .modal img { max-width:95vw; max-height:92vh; border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+    .modal-close { position:fixed; top:16px; right:20px; background:#fff; color:#0f172a; border:0; border-radius:999px; width:40px; height:40px; font-size:1.25rem; font-weight:900; cursor:pointer; }
+    @media (max-width:860px) { .mod-grid { grid-template-columns:1fr; } .video-card video { max-height:520px; margin:0 auto; } }
+    @media (max-width:580px) { .steps-grid { grid-template-columns:1fr; } .step-card img { height:320px; } }
+    @media print { .toc, .video-card, .top-actions, .modal { display:none !important; } .mod-grid { grid-template-columns:1fr; } .module { break-inside:avoid; box-shadow:none; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <span class="badge">EvlatGüvende v1.2.7 • İlk Kurulum &amp; Kullanım Rehberi</span>
+    <h1>Videolu ve Resimli Kullanım Kılavuzu</h1>
+    <p>Uygulamayı ilk kez kuracak anne, baba ve çocuk cihazları için 7 kısa video bölüm (16 sn) ve 28 adım adım açıklamalı ekran kartı. Tüm cihazlara tek APK kurulur; kurulum 5 dakikada tamamlanır.</p>
+    <div class="top-actions">
+      <a class="btn btn-teal" href="https://github.com/ABDULLAH-GOKCEK/takiple/releases/download/v1.2.7/EvlatGuvende-v1.2.7.apk">⬇ Android APK İndir (v1.2.7)</a>
+      <a class="btn btn-outline" href="https://gokcekag-evlatguvende.hf.space/checkout">💳 Ödeme &amp; Hediye Kodu</a>
+      <a class="btn btn-outline" href="index.html">← Ana Tanıtım Sayfası</a>
+      <button class="btn btn-outline" onclick="window.print()">🖨️ Yazdır / PDF Kaydet</button>
+    </div>
+  </header>
+
+  <nav class="toc">
+    <div class="toc-inner">
+      <a href="#m1">1. APK &amp; İzin</a>
+      <a href="#m2">2. Play Protect</a>
+      <a href="#m3">3. Veli Kurulum</a>
+      <a href="#m4">4. Çocuk Kurulum</a>
+      <a href="#m5">5. 7 Zorunlu İzin</a>
+      <a href="#m6">6. Panel Butonları</a>
+      <a href="#m7">7. Ödeme &amp; Lisans</a>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <div class="summary-box">
+      <h2>Başlamadan Önce Bilmeniz Gereken 3 Altın Kural</h2>
+      <ul>
+        <li><strong>Tek APK Dosyası:</strong> Hem Veli (Anne/Baba) telefonuna hem Çocuk telefon/tabletine aynı <code>EvlatGuvende-v1.2.7.apk</code> yüklenir; rol uygulama açılırken seçilir.</li>
+        <li><strong>Önce Veli, Sonra Çocuk:</strong> Önce Anne veya Baba cihazını kurun ve 7 günlük ücretsiz Pro deneme ile Aile Kodunuzu/Karekodunuzu (QR) oluşturun; ardından çocuk cihazından okutun.</li>
+        <li><strong>Görsellere Tıklayın:</strong> Aşağıdaki herhangi bir ekran kartına dokunarak tam boy büyütebilir, kısa videoları izleyip WhatsApp üzerinden diğer ebeveynle paylaşabilirsiniz.</li>
+      </ul>
+    </div>
+
+    <section class="module" id="m1">
+      <div class="mod-head">
+        <h2><span class="mod-num">BÖLÜM 1</span>APK İndirme ve Bilinmeyen Kaynak İzni</h2>
+        <span style="color:var(--muted);font-size:.86rem">Süre: ~16 sn • Hem Veli hem Çocuk Cihazı</span>
+      </div>
+      <div class="mod-grid">
+        <div class="video-card">
+          <video controls playsinline preload="metadata" poster="kilavuz/01-apk-yukleme/step1.png">
+            <source src="kilavuz/01-apk-yukleme/video.mp4" type="video/mp4" />
+          </video>
+          <div class="video-meta">
+            <span>Bölüm 1 Videosu (MP4)</span>
+            <a href="kilavuz/01-apk-yukleme/video.mp4" download>Videoyu İndir ⬇</a>
+          </div>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card"><img src="kilavuz/01-apk-yukleme/step1.png" alt="APK İndir" onclick="openModal(this.src)" /><div class="step-body"><h3>1. APK Dosyasını İndirin</h3><p>Tanıtım veya indirme sayfasından <code>EvlatGuvende-v1.2.7.apk</code> dosyasını cihaza indirin.</p></div></div>
+          <div class="step-card"><img src="kilavuz/01-apk-yukleme/step2.png" alt="Ayarlar" onclick="openModal(this.src)" /><div class="step-body"><h3>2. Bilinmeyen Uygulama Uyarısı</h3><p>Dosyaya dokunduğunuzda güvenlik penceresi açılırsa <strong>Ayarlar</strong> butonuna basın.</p></div></div>
+          <div class="step-card"><img src="kilavuz/01-apk-yukleme/step3.png" alt="İzin Ver" onclick="openModal(this.src)" /><div class="step-body"><h3>3. Kaynağa İzin Verin</h3><p><strong>Bu kaynaktan izin ver</strong> anahtarını açın. Xiaomi/Redmi'de 10 sn geri sayımını onaylayın.</p></div></div>
+          <div class="step-card"><img src="kilavuz/01-apk-yukleme/step4.png" alt="Yükle" onclick="openModal(this.src)" /><div class="step-body"><h3>4. Yükle Butonuna Basın</h3><p>Geri dönüp <strong>Yükle</strong> deyin. Güncellemelerde mevcut verileriniz silinmez.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="module" id="m2">
+      <div class="mod-head">
+        <h2><span class="mod-num">BÖLÜM 2</span>Google Play Protect Nasıl Duraklatılır &amp; Yüklenir?</h2>
+        <span style="color:var(--muted);font-size:.86rem">Süre: ~16 sn • Play Store Hesap Ayarı</span>
+      </div>
+      <div class="mod-grid">
+        <div class="video-card">
+          <video controls playsinline preload="metadata" poster="kilavuz/02-play-protect/step1.png">
+            <source src="kilavuz/02-play-protect/video.mp4" type="video/mp4" />
+          </video>
+          <div class="video-meta">
+            <span>Bölüm 2 Videosu (MP4)</span>
+            <a href="kilavuz/02-play-protect/video.mp4" download>Videoyu İndir ⬇</a>
+          </div>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card"><img src="kilavuz/02-play-protect/step1.png" alt="Yine de yükle" onclick="openModal(this.src)" /><div class="step-body"><h3>1. "Diğer ayrıntılar → Yine de yükle"</h3><p>APK kurarken Play Protect uyarısı çıkarsa <strong>Diğer ayrıntılar</strong> ardından <strong>Yine de yükle</strong> seçin.</p></div></div>
+          <div class="step-card"><img src="kilavuz/02-play-protect/step2.png" alt="Play Store Profil" onclick="openModal(this.src)" /><div class="step-body"><h3>2. Play Store &gt; Profil</h3><p>Engelleme devam ederse <strong>Google Play Store</strong>'u açın, sağ üstteki <strong>Profil</strong> simgesinden <strong>Play Protect</strong>'e girin.</p></div></div>
+          <div class="step-card"><img src="kilavuz/02-play-protect/step3.png" alt="Play Protect Ayarlar" onclick="openModal(this.src)" /><div class="step-body"><h3>3. Taramayı Geçici Kapatın</h3><p>Sağ üst dişli (Ayarlar) simgesine basıp <strong>Uygulamaları Play Protect ile tara</strong> seçeneğini kapatın.</p></div></div>
+          <div class="step-card"><img src="kilavuz/02-play-protect/step4.png" alt="Kurulum Sonrası" onclick="openModal(this.src)" /><div class="step-body"><h3>4. Yükle ve Geri Açın</h3><p>EvlatGüvende kurulduktan sonra Play Store'a dönüp Play Protect taramasını güvenle yeniden açabilirsiniz.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="module" id="m3">
+      <div class="mod-head">
+        <h2><span class="mod-num">BÖLÜM 3</span>Veli Cihazı Kurulumu ve 2. Veli (Anne/Baba) Ekleme</h2>
+        <span style="color:var(--muted);font-size:.86rem">Süre: ~16 sn • Anne &amp; Baba Tek Kumanda</span>
+      </div>
+      <div class="mod-grid">
+        <div class="video-card">
+          <video controls playsinline preload="metadata" poster="kilavuz/03-veli-kurulum/step1.png">
+            <source src="kilavuz/03-veli-kurulum/video.mp4" type="video/mp4" />
+          </video>
+          <div class="video-meta">
+            <span>Bölüm 3 Videosu (MP4)</span>
+            <a href="kilavuz/03-veli-kurulum/video.mp4" download>Videoyu İndir ⬇</a>
+          </div>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card"><img src="kilavuz/03-veli-kurulum/step1.png" alt="Veli Seçimi" onclick="openModal(this.src)" /><div class="step-body"><h3>1. "Veli (Anne / Baba)" Seçin</h3><p>Açılışta Veli rolünü seçin. <strong>7 Günlük Ücretsiz Pro Deneme</strong> otomatik başlar.</p></div></div>
+          <div class="step-card"><img src="kilavuz/03-veli-kurulum/step2.png" alt="Veli PIN" onclick="openModal(this.src)" /><div class="step-body"><h3>2. Ünvan ve 4–6 Haneli PIN</h3><p>Anne veya Baba seçip kimsenin bilmeyeceği PIN belirleyin. Aile Kodunuz (<code>FAM-...</code>) oluşur.</p></div></div>
+          <div class="step-card"><img src="kilavuz/03-veli-kurulum/step3.png" alt="Aile QR" onclick="openModal(this.src)" /><div class="step-body"><h3>3. Aile Karekodunu Açın</h3><p>Üst bardaki <strong>QR</strong> düğmesine basarak çocuk cihazına okutacağınız karekodu ekranda açın.</p></div></div>
+          <div class="step-card"><img src="kilavuz/03-veli-kurulum/step4.png" alt="2. Veli" onclick="openModal(this.src)" /><div class="step-body"><h3>4. İkinci Veliyi Bağlayın</h3><p>Sağ üstteki <strong>+V (Veli Davet)</strong> simgesiyle eşinizin telefonunu bağlayın; ikiniz de anlık yönetirsiniz.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="module" id="m4">
+      <div class="mod-head">
+        <h2><span class="mod-num">BÖLÜM 4</span>Çocuk Cihazı Kurulumu ve Karekod Eşleştirme</h2>
+        <span style="color:var(--muted);font-size:.86rem">Süre: ~16 sn • Çocuk Telefon/Tableti</span>
+      </div>
+      <div class="mod-grid">
+        <div class="video-card">
+          <video controls playsinline preload="metadata" poster="kilavuz/04-cocuk-kurulum/step1.png">
+            <source src="kilavuz/04-cocuk-kurulum/video.mp4" type="video/mp4" />
+          </video>
+          <div class="video-meta">
+            <span>Bölüm 4 Videosu (MP4)</span>
+            <a href="kilavuz/04-cocuk-kurulum/video.mp4" download>Videoyu İndir ⬇</a>
+          </div>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card"><img src="kilavuz/04-cocuk-kurulum/step1.png" alt="Çocuk Rolü" onclick="openModal(this.src)" /><div class="step-body"><h3>1. "Çocuk Cihazı" Seçin</h3><p>Çocuğun telefonunda veya tabletinde uygulamayı açıp Çocuk Cihazı rolüne dokunun.</p></div></div>
+          <div class="step-card"><img src="kilavuz/04-cocuk-kurulum/step2.png" alt="QR Okutma" onclick="openModal(this.src)" /><div class="step-body"><h3>2. Veli Karekodunu Tara</h3><p><strong>Veli Karekodunu Tara</strong> ile Veli ekranındaki QR'ı okutun. Aile Kodu otomatik kilitlenir.</p></div></div>
+          <div class="step-card"><img src="kilavuz/04-cocuk-kurulum/step3.png" alt="Çocuk İsim Sınıf" onclick="openModal(this.src)" /><div class="step-body"><h3>3. İsim, Sınıf ve Koruma</h3><p>İsim alanı boş gelir; çocuğun adını yazın, sınıfını (1–12) ve koruma seviyesini (Dengeli/Sıkı/Esnek) seçin.</p></div></div>
+          <div class="step-card"><img src="kilavuz/04-cocuk-kurulum/step4.png" alt="Kaydet ve İzinler" onclick="openModal(this.src)" /><div class="step-body"><h3>4. Aileye Kayıt Tamam</h3><p>Kaydedildiğinde çocuk hemen Veli paneline düşer. Şimdi 7 koruma iznini verin.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="module" id="m5">
+      <div class="mod-head">
+        <h2><span class="mod-num">BÖLÜM 5</span>Çocuk Cihazına Verilecek 7 İzin (Android 13+ Kısıtlı Ayar Dahil)</h2>
+        <span style="color:var(--muted);font-size:.86rem">Süre: ~16 sn • Kurulumda Bir Defa Verilir</span>
+      </div>
+      <div class="mod-grid">
+        <div class="video-card">
+          <video controls playsinline preload="metadata" poster="kilavuz/05-cocuk-izinleri/step1.png">
+            <source src="kilavuz/05-cocuk-izinleri/video.mp4" type="video/mp4" />
+          </video>
+          <div class="video-meta">
+            <span>Bölüm 5 Videosu (MP4)</span>
+            <a href="kilavuz/05-cocuk-izinleri/video.mp4" download>Videoyu İndir ⬇</a>
+          </div>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card"><img src="kilavuz/05-cocuk-izinleri/step1.png" alt="İlk 5 İzin" onclick="openModal(this.src)" /><div class="step-body"><h3>1. İlk 5 Temel İzni Açın</h3><p>Kullanım Erişimi, Üstte Gösterme, Pil Kısıtlamasız, Konum (Her Zaman) ve Cihaz Yöneticisi izinlerini verin.</p></div></div>
+          <div class="step-card"><img src="kilavuz/05-cocuk-izinleri/step2.png" alt="Android 13+ Kısıtlı Ayar" onclick="openModal(this.src)" /><div class="step-body"><h3>2. Android 13/14/15 Kısıtlı Ayar</h3><p>Erişilebilirlik anahtarı gri ise: <strong>Ayarlar &gt; Uygulamalar &gt; EvlatGüvende &gt; Sağ Üst ⋮ &gt; Kısıtlı ayarlara izin ver</strong> yapın!</p></div></div>
+          <div class="step-card"><img src="kilavuz/05-cocuk-izinleri/step3.png" alt="Erişilebilirlik Bildirim" onclick="openModal(this.src)" /><div class="step-body"><h3>3. Erişilebilirlik &amp; Bildirim</h3><p><strong>Erişilebilirlik &gt; İndirilen Uygulamalar &gt; EvlatGüvende</strong> ve Bildirim Erişimi'ni açın.</p></div></div>
+          <div class="step-card"><img src="kilavuz/05-cocuk-izinleri/step4.png" alt="Hazır" onclick="openModal(this.src)" /><div class="step-body"><h3>4. Sade Koruma Aktif</h3><p>7/7 izin tamamlanınca çocuk cihazı sessiz arka plan korumasına geçer. Ayarlar Veli PIN'i olmadan açılmaz.</p></div></div>
+        </div>
+      </div>
+      <div class="callout">
+        <strong>Samsung &amp; Xiaomi Ek İpucu:</strong> Xiaomi/Redmi telefonlarda "Otomatik Başlatma" (Autostart) iznini açmanız; Samsung cihazlarda ise Ayarlar &gt; Pil &gt; Arka Plan Kullanım Sınırları altından EvlatGüvende'yi "Hiçbir zaman uyutulmayan uygulamalar"a eklemeniz önerilir.
+      </div>
+    </section>
+
+    <section class="module" id="m6">
+      <div class="mod-head">
+        <h2><span class="mod-num">BÖLÜM 6</span>Veli ve Çocuk Panelindeki Tüm Butonların Kullanımı</h2>
+        <span style="color:var(--muted);font-size:.86rem">Süre: ~16 sn • v1.2.7 Güncel Arayüz</span>
+      </div>
+      <div class="mod-grid">
+        <div class="video-card">
+          <video controls playsinline preload="metadata" poster="kilavuz/06-panel-butonlari/step1.png">
+            <source src="kilavuz/06-panel-butonlari/video.mp4" type="video/mp4" />
+          </video>
+          <div class="video-meta">
+            <span>Bölüm 6 Videosu (MP4)</span>
+            <a href="kilavuz/06-panel-butonlari/video.mp4" download>Videoyu İndir ⬇</a>
+          </div>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card"><img src="kilavuz/06-panel-butonlari/step1.png" alt="Çocuk Seçici ve GPS" onclick="openModal(this.src)" /><div class="step-body"><h3>1. Çocuk Seçimi, GPS &amp; Güncelleme</h3><p>Üstten çocuğu seçin. <strong>Haritada Aç ↗</strong> Google Haritalar'ı açar; üst bardaki <strong>↓</strong> simgesi yeni sürümü kontrol eder.</p></div></div>
+          <div class="step-card"><img src="kilavuz/06-panel-butonlari/step2.png" alt="Hızlı Komutlar" onclick="openModal(this.src)" /><div class="step-body"><h3>2. Tek Tık Kilit, Süre &amp; Seslen</h3><p><strong>Kilidi Aç / Kilitle</strong> tek dokunuştur. <strong>Süre &amp; Sayaç</strong> bitince çocuğa yazılı ve sesli uyarı gider. <strong>Seslen / Süper Sinyal</strong> sessiz modda bile uyarır.</p></div></div>
+          <div class="step-card"><img src="kilavuz/06-panel-butonlari/step3.png" alt="2 Sütunlu Kartlar" onclick="openModal(this.src)" /><div class="step-body"><h3>3. 2 Sütunlu Yönetim Kartları</h3><p><strong>Sınıf &amp; Ders</strong> (okul/uyku rutini), <strong>Eğitim Kilidi</strong> (MEBİ/EBA/Kitap okuma), <strong>Uygulamalar</strong>, <strong>Harita &amp; Alan</strong> ve <strong>Cihazlar</strong> büyük kartlardadır.</p></div></div>
+          <div class="step-card"><img src="kilavuz/06-panel-butonlari/step4.png" alt="Çocuk Sade Ekran" onclick="openModal(this.src)" /><div class="step-body"><h3>4. Sade Çocuk Ekranı &amp; Tek PIN</h3><p>Veli cihazı açtığında çocuk <strong>Ana Ekrana Geç (Cihazı Kullan)</strong> ile hemen tabletine döner; ekstra PIN sormaz.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="module" id="m7">
+      <div class="mod-head">
+        <h2><span class="mod-num">BÖLÜM 7</span>Satın Alma, Ödeme (Kart / IBAN), Hediye Kodu ve Lisans</h2>
+        <span style="color:var(--muted);font-size:.86rem">Süre: ~16 sn • Tüm Aile Otomatik Senkron</span>
+      </div>
+      <div class="mod-grid">
+        <div class="video-card">
+          <video controls playsinline preload="metadata" poster="kilavuz/07-odeme-ve-lisans/step1.png">
+            <source src="kilavuz/07-odeme-ve-lisans/video.mp4" type="video/mp4" />
+          </video>
+          <div class="video-meta">
+            <span>Bölüm 7 Videosu (MP4)</span>
+            <a href="kilavuz/07-odeme-ve-lisans/video.mp4" download>Videoyu İndir ⬇</a>
+          </div>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card"><img src="kilavuz/07-odeme-ve-lisans/step1.png" alt="Paketler" onclick="openModal(this.src)" /><div class="step-body"><h3>1. Uygun Paketi Seçin</h3><p>Bitime 3 gün kala uyarı çıkar. <strong>Pro Aylık (₺25)</strong>, <strong>Pro Yıllık (₺150)</strong> veya <strong>Okul &amp; Destekçi (₺500)</strong> seçin.</p></div></div>
+          <div class="step-card"><img src="kilavuz/07-odeme-ve-lisans/step2.png" alt="Kart veya IBAN" onclick="openModal(this.src)" /><div class="step-body"><h3>2. Kart (Shopier) veya IBAN Öde</h3><p>Kartla ödeyince sipariş otomatik işlenir; IBAN/FAST'te ise açıklamaya Aile Kodunuzu yazmanız yeterlidir.</p></div></div>
+          <div class="step-card"><img src="kilavuz/07-odeme-ve-lisans/step3.png" alt="Kodumu Getir" onclick="openModal(this.src)" /><div class="step-body"><h3>3. Kodunu Getir veya Hediye Kodu</h3><p>Ödeme sonrası <code>checkout</code> sayfasından E-posta veya Sipariş No ile <code>EG-GIFT-...</code> kodunuzu tek tıkla cihaza uygulayın.</p></div></div>
+          <div class="step-card"><img src="kilavuz/07-odeme-ve-lisans/step4.png" alt="Aile Senkron" onclick="openModal(this.src)" /><div class="step-body"><h3>4. Aile Boyu Otomatik Senkron</h3><p>Lisans Anne, Baba ve tüm çocuk cihazlarına otomatik dağıtılır. Süre dolmadan yenilerseniz kalan günler eklenir.</p></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="imgModal" class="modal" onclick="this.classList.remove('open')">
+    <button class="modal-close" aria-label="Kapat">×</button>
+    <img id="modalImg" src="" alt="Adım Büyütme" />
+  </div>
+  <script>
+    function openModal(src) {
+      document.getElementById('modalImg').src = src;
+      document.getElementById('imgModal').classList.add('open');
+    }
+  </script>
+</body>
+</html>

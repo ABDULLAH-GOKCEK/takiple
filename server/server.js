@@ -1906,6 +1906,7 @@ function renderInstallPage(query) {
         <li>Butona dokunup APK dosyasını indirin ve mevcut uygulamanın üzerine yükleyin (veriler korunur).</li>
         <li>İlk kurulumsa rolünüzü seçip karekodu okutun veya aile kimliğini girin.</li>
       </ol>
+      <div style="margin-top:10px"><a href="/kilavuz" style="color:#0d9488;font-weight:700;text-decoration:none">🎬 Play Protect &amp; 7 İzin Videolu Kurulum Kılavuzunu Aç →</a></div>
     </div>
   </div>
 </body>
@@ -2479,6 +2480,7 @@ function renderLandingPage() {
     <p>Çocuklarınızın ekran süresini pedagojik görevlerle dengeleyin, anlık konum ve güvenli bölgelerle güvende tutun; tek kumandadan hem anne hem baba aynı anda yönetsin.</p>
     <div class="hero-actions">
       <a href="/download/kalkanrehber.apk" class="btn-primary">⬇ Android APK İndir (v${verName})</a>
+      <a href="/kilavuz" class="btn-outline" style="background:rgba(245,158,11,.24);border-color:#fbbf24">🎬 Videolu Kullanım Kılavuzu</a>
       <a href="/checkout" class="btn-outline">💳 Lisans Yenile / 🎁 Hediye Kodu Kullan</a>
       ${whatsappUrl ? `<a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-outline" style="background:#16a34a;border-color:#22c55e">💬 WhatsApp Destek &amp; Danışma</a>` : ""}
     </div>
@@ -2510,14 +2512,69 @@ function renderLandingPage() {
       <div class="price-card"><div style="font-weight:700;color:var(--navy)">Okul &amp; VIP Hediye</div><div class="price">₺500<small>/yıl</small></div><p style="font-size:.82rem;color:var(--muted)">Okul toplu lisans veya yakınlar &amp; çekiliş için tek kullanımlık hediye kodları</p><a href="/checkout?plan=SCHOOL" class="btn-primary" style="margin-top:.75rem;padding:.55rem 1rem;font-size:.85rem">Okul Paketi Seç</a></div>
     </div>
     <div style="text-align:center;display:flex;gap:.75rem;justify-content:center;flex-wrap:wrap">
+      <a href="/kilavuz" class="btn-primary" style="background:var(--amber);color:#0f172a">🎬 Videolu &amp; Resimli Kurulum Kılavuzu (7 Bölüm)</a>
       <a href="/checkout" class="btn-primary" style="background:var(--navy)">💳 Kredi Kartı / IBAN ile Öde veya 🎁 Hediye Kodu Kullan</a>
       ${whatsappUrl ? `<a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-primary" style="background:#16a34a">💬 WhatsApp Destek &amp; Danışma Hattı</a>` : ""}
     </div>
   </main>
 
   <footer class="footer">
-    © 2026 EvlatGüvende · Canlı OTA Kaynağı: <a href="${GITHUB_RELEASE_URL}" rel="noopener">GitHub Releases v${verName}</a> · <a href="/version">Sürüm JSON</a> · <a href="/health">Durum</a>
+    © 2026 EvlatGüvende · Canlı OTA Kaynağı: <a href="${GITHUB_RELEASE_URL}" rel="noopener">GitHub Releases v${verName}</a> · <a href="/kilavuz">Kullanım Kılavuzu</a> · <a href="/version">Sürüm JSON</a> · <a href="/health">Durum</a>
   </footer>
+</body>
+</html>`;
+}
+
+function renderGuidePage() {
+  const rawBase = "https://raw.githubusercontent.com/ABDULLAH-GOKCEK/takiple/main/docs/kilavuz";
+  const githubPagesGuide = "https://abdullah-gokcek.github.io/takiple/kilavuz.html";
+  const modules = [
+    ["01-apk-yukleme", "1. APK İndirme ve Bilinmeyen Kaynak İzni", "Hem veli hem çocuk cihazına tek APK indirip bilinmeyen uygulama kurulum izni verme."],
+    ["02-play-protect", "2. Google Play Protect Uyarısı ve Kurulum", "'Diğer ayrıntılar -> Yine de yükle' ve Play Store Profil > Play Protect tarama ayarı."],
+    ["03-veli-kurulum", "3. Veli Cihazı Kurulum ve 2. Veli Ekleme", "Veli rolü, 4-6 haneli PIN, 7 gün deneme, QR kodu ve '+V' ile anne/baba ekleme."],
+    ["04-cocuk-kurulum", "4. Çocuk Cihazı Kurulum ve Karekod", "Çocuk rolü, Veli QR tarama (Aile Kodu kilitli), çocuk adı, sınıf (1-12) ve seviye."],
+    ["05-cocuk-izinleri", "5. Çocuk Cihazı 7 İzin (Android 13+ Kısıtlı Ayar)", "7 zorunlu izin ve Uygulama Bilgisi > Sağ Üst '...' > Kısıtlı ayarlara izin ver."],
+    ["06-panel-butonlari", "6. Veli ve Çocuk Paneli Butonları (v1.2.7)", "Canlı GPS, Süre & Sayaç sesli bitiş mesajı, Tek Tık Kilit, 2 sütun kartlar ve sade çocuk ekranı."],
+    ["07-odeme-ve-lisans", "7. Satın Alma, IBAN/Shopier ve Hediye Kodu", "Paketler (₺25/₺150/₺500), Siparişimden Kodumu Getir ve tüm aileye otomatik lisans senkronu."],
+  ];
+  const cardsHtml = modules.map(([slug, title, desc]) => `
+    <section style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:1.2rem;margin-bottom:1.2rem;box-shadow:0 6px 20px rgba(15,23,42,.05)">
+      <h2 style="margin:0 0 .35rem;font-size:1.15rem;color:#0b1f3a">${escapeHtml(title)}</h2>
+      <p style="margin:0 0 .9rem;color:#475569;font-size:.9rem">${escapeHtml(desc)}</p>
+      <div style="display:grid;grid-template-columns:minmax(220px,260px) 1fr;gap:1rem;align-items:start">
+        <div style="background:#0b1f3a;border-radius:14px;padding:.55rem;text-align:center">
+          <video controls playsinline preload="metadata" poster="${rawBase}/${slug}/step1.png" style="width:100%;border-radius:10px;display:block;background:#020617">
+            <source src="${rawBase}/${slug}/video.mp4" type="video/mp4" />
+          </video>
+          <a href="${rawBase}/${slug}/video.mp4" download style="display:inline-block;margin-top:.45rem;color:#5eead4;font-size:.8rem;font-weight:700;text-decoration:none">Videoyu İndir (MP4) ⬇</a>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem">
+          ${[1, 2, 3, 4].map((s) => `<a href="${rawBase}/${slug}/step${s}.png" target="_blank" rel="noopener" style="display:block;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;text-decoration:none;color:#0b1f3a;font-size:.78rem;font-weight:700;text-align:center;background:#f8fafc"><img src="${rawBase}/${slug}/step${s}.png" alt="${escapeHtml(title)} Adım ${s}" style="width:100%;height:190px;object-fit:cover;object-position:top;display:block" /><div style="padding:.3rem">Adım ${s}/4</div></a>`).join("")}
+        </div>
+      </div>
+    </section>
+  `).join("");
+  return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EvlatGüvende — Videolu ve Resimli Kullanım Kılavuzu</title>
+</head>
+<body style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f1f5f9;color:#0f172a;line-height:1.55">
+  <header style="background:linear-gradient(135deg,#0b1f3a 0%,#0d9488 100%);color:#fff;padding:2rem 1rem;text-align:center">
+    <h1 style="margin:0 0 .4rem;font-size:1.75rem">🎬 EvlatGüvende Kullanım &amp; Kurulum Kılavuzu</h1>
+    <p style="margin:0 auto 1rem;max-width:680px;color:#dbeafe;font-size:.95rem">İlk kez kuracak veliler ve çocuklar için 7 kısa videolu (16 sn) ve 28 adım kartlı rehber.</p>
+    <div style="display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap">
+      <a href="/download/kalkanrehber.apk" style="background:#14b8a6;color:#fff;padding:.65rem 1.1rem;border-radius:10px;font-weight:800;text-decoration:none;font-size:.88rem">⬇ APK İndir</a>
+      <a href="/checkout" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);padding:.65rem 1.1rem;border-radius:10px;font-weight:700;text-decoration:none;font-size:.88rem">💳 Ödeme &amp; Hediye Kodu</a>
+      <a href="${githubPagesGuide}" target="_blank" rel="noopener" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);padding:.65rem 1.1rem;border-radius:10px;font-weight:700;text-decoration:none;font-size:.88rem">📖 Tam Sayfa Kılavuz</a>
+      <a href="/" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);padding:.65rem 1.1rem;border-radius:10px;font-weight:700;text-decoration:none;font-size:.88rem">← Ana Sayfa</a>
+    </div>
+  </header>
+  <main style="max-width:1040px;margin:1.5rem auto 2.5rem;padding:0 1rem">
+    ${cardsHtml}
+  </main>
 </body>
 </html>`;
 }
@@ -3065,6 +3122,12 @@ function createServer() {
           res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: false, error: err.message || "Invalid request" }));
         });
+      return;
+    }
+
+    if (parsedUrl.pathname === "/kilavuz" || parsedUrl.pathname === "/guide") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(renderGuidePage());
       return;
     }
 
