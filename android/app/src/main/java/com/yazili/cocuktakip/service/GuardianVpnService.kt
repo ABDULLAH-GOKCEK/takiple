@@ -115,20 +115,25 @@ class GuardianVpnService : VpnService() {
         }
 
         if (blocked) {
-            repo.recordBlockedDomain(req.domainName, reason ?: "Web Filtresi")
+            val userInForeground = repo.isScreenActivelyInUse() &&
+                (!repo.isStudyOrSchoolModeActive(st) || repo.isBrowserPackage(repo.currentForegroundPackageHint))
+            if (userInForeground) {
+                repo.recordBlockedDomain(req.domainName, reason ?: "Web Filtresi", fromForegroundUser = true)
+            }
             val blockedDns = DnsPacketHelper.buildBlockedDnsPayload(req.dnsPayload)
             val respPacket = DnsPacketHelper.buildUdpResponse(req, blockedDns)
             writeToTunnel(tunOut, respPacket)
             return
         }
 
-        // Güvenli siteler için log (gürültüyü önlemek adına kök domainler)
-        if (!req.domainName.endsWith(".arpa") && !req.domainName.contains("connectivitycheck")) {
+        // Güvenli siteler için log (ekran kapalı veya arka plan sürecindeyken gereksiz trafik kaydetme)
+        if (repo.isScreenActivelyInUse() && !req.domainName.endsWith(".arpa") && !req.domainName.contains("connectivitycheck")) {
             repo.recordObservedContent(
                 ActivityType.WEBSITE,
                 "Site Ziyareti: ${req.domainName}",
                 req.domainName,
-                "vpn.dns"
+                "vpn.dns",
+                fromForegroundUser = repo.isBrowserPackage(repo.currentForegroundPackageHint)
             )
         }
 

@@ -1,7 +1,7 @@
 {
-  "versionCode": 36,
-  "versionName": "1.2.2",
+  "versionCode": 37,
+  "versionName": "1.2.3",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.2.2: Süre bitimine 3 gün kala akıllı yenileme uyarısı & günlük bildirim, kümülatif lisans süre ekleme ve kalıcı OTA döngüsü koruması.",
+  "releaseNotes": "EvlatGüvende v1.2.3: Eğitim görevi kayıt ve anlık senkronizasyon onarımı, Ders Modunda ekran kapalıyken/arka planda sahte uyarı filtresi ve çocuk cihazında minimalist Hayalet Koruma.",
   "mandatory": false
 }

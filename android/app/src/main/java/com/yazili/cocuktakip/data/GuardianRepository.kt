@@ -1,6 +1,7 @@
 package com.yazili.cocuktakip.data
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -11,6 +12,7 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import java.io.File
 import androidx.core.content.ContextCompat
@@ -1878,23 +1880,33 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
     // --- v1.0.0: Akıllı Eğitim Yönlendirmesi & 30 Dk Otomatik / Veli Onaylı Görev Motoru ---
 
-    fun updateEducationTaskConfig(config: EducationTaskConfig) {
-        val clean = config.copy(
-            entertainmentThresholdMinutes = config.entertainmentThresholdMinutes.coerceIn(10, 360),
-            requiredEduMinutes = config.requiredEduMinutes.coerceIn(5, 120),
-            customEduUrl = config.customEduUrl.trim(),
-            physicalTaskTitle = config.physicalTaskTitle.trim()
-        )
+    fun updateEducationTaskConfig(config: EducationTaskConfig): Pair<Boolean, String> {
+        val currentState = _state.value
+        if (currentState.role == DeviceRole.PARENT && currentState.childId.isBlank()) {
+            val errMsg = "Önce bir çocuk profili seçin veya ekleyin."
+            _state.update { it.copy(statusBanner = "⚠️ $errMsg") }
+            return false to errMsg
+        }
+
+        val validation = EducationTaskValidation.normalizeAndValidate(config)
+        if (!validation.ok) {
+            _state.update { it.copy(statusBanner = "⚠️ ${validation.message}") }
+            return false to validation.message
+        }
+
+        val clean = validation.normalized
+        val successMsg = "Görev kaydedildi ve çocuk cihazına tanımlandı"
         _state.update { st ->
             syncActiveIntoChildren(
                 st.copy(
                     educationTask = clean,
-                    statusBanner = "Eğitim & görev yönlendirme ayarları güncellendi"
+                    statusBanner = "✅ $successMsg"
                 )
             )
         }
-        persistConfig()
+        persistConfig(immediate = true)
         pushPolicyToChild()
+        return true to successMsg
     }
 
     fun triggerEducationRedirectForChild(targetChildId: String = _state.value.childId) {
@@ -3078,8 +3090,21 @@ class GuardianRepository private constructor(private val appContext: Context) {
         type: ActivityType,
         title: String,
         contentText: String,
-        sourcePackage: String = ""
+        sourcePackage: String = "",
+        fromForegroundUser: Boolean = true
     ) {
+        val stNow = _state.value
+        if (stNow.role == DeviceRole.CHILD) {
+            val allowed = StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = isScreenInteractiveRaw(),
+                keyguardLocked = isKeyguardLockedRaw(),
+                packageName = sourcePackage,
+                isEssentialSystem = isEssentialSystemPackage(sourcePackage),
+                studyModeActive = isStudyOrSchoolModeActive(stNow),
+                passiveBackgroundSignal = !fromForegroundUser
+            )
+            if (!allowed) return
+        }
         val assessment = RiskAnalyzer.analyzeText("$title $contentText", type.label)
         appendActivityLog(
             type = type,
@@ -3116,7 +3141,19 @@ class GuardianRepository private constructor(private val appContext: Context) {
         }
     }
 
-    fun recordBlockedDomain(domain: String, reason: String) {
+    fun recordBlockedDomain(domain: String, reason: String, fromForegroundUser: Boolean = true) {
+        val stNow = _state.value
+        if (stNow.role == DeviceRole.CHILD) {
+            val allowed = StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = isScreenInteractiveRaw(),
+                keyguardLocked = isKeyguardLockedRaw(),
+                packageName = currentForegroundPackageHint,
+                isEssentialSystem = isEssentialSystemPackage(currentForegroundPackageHint),
+                studyModeActive = isStudyOrSchoolModeActive(stNow),
+                passiveBackgroundSignal = !fromForegroundUser
+            )
+            if (!allowed) return
+        }
         val title = "Engellenen Site: $domain"
         appendActivityLog(ActivityType.WEBSITE, title, reason, RiskLevel.HIGH)
         val alert = RiskAlert(
@@ -3374,10 +3411,11 @@ class GuardianRepository private constructor(private val appContext: Context) {
         relayClient.sendJson(alertToJson(alert))
     }
 
-    /** v3.6.0: Yasaklı oyun/uygulama açma girişimini veliye yüksek öncelikli uyarıyla bildirir. */
+    /** v3.6.0 & v1.2.3: Yalnızca ekran aktifken gerçek kullanıcı ön plan girişimlerini bildirir. */
     fun reportBlockedAppAttempt(packageName: String, reason: String) {
         val s = _state.value
         if (s.role != DeviceRole.CHILD || !s.childActivated) return
+        if (!isScreenActivelyInUse() || isEssentialSystemPackage(packageName) || isStudyOrSchoolModeActive(s)) return
         val now = System.currentTimeMillis()
         val prev = blockedAppAlertThrottle[packageName] ?: 0L
         if (now - prev < 60_000L) return
@@ -3495,17 +3533,76 @@ class GuardianRepository private constructor(private val appContext: Context) {
         sendChildSnapshot()
     }
 
+    @Volatile
+    var currentForegroundPackageHint: String = ""
+        private set
+
+    @Volatile
+    private var cachedLauncherPkg: String? = null
+    private var cachedLauncherCheckedAtMs: Long = 0L
+
+    fun updateForegroundAppHint(packageName: String) {
+        if (packageName.isNotBlank() && !isEssentialSystemPackage(packageName)) {
+            currentForegroundPackageHint = packageName
+        }
+    }
+
+    fun isBrowserPackage(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        val lower = packageName.lowercase()
+        return lower == "com.android.chrome" ||
+            lower == "org.mozilla.firefox" ||
+            lower == "com.sec.android.app.sbrowser" ||
+            lower == "com.microsoft.emmx" ||
+            lower == "com.opera.browser" ||
+            lower == "com.brave.browser" ||
+            lower.contains("browser")
+    }
+
+    private fun isScreenInteractiveRaw(): Boolean {
+        return runCatching {
+            val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isInteractive ?: true
+        }.getOrDefault(true)
+    }
+
+    private fun isKeyguardLockedRaw(): Boolean {
+        return runCatching {
+            val km = appContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            km?.isKeyguardLocked ?: false
+        }.getOrDefault(false)
+    }
+
+    fun isScreenActivelyInUse(): Boolean = isScreenInteractiveRaw() && !isKeyguardLockedRaw()
+
+    fun isStudyOrSchoolModeActive(state: GuardianUiState = _state.value): Boolean {
+        return state.studyModeActive ||
+            state.webFilter.studyModeWhitelistOnly ||
+            isScheduleBlockingNow(state.schedules, ScheduleMode.STUDY_MODE) ||
+            isWeeklyScheduleBlockingNow(state.weeklySchedules, ScheduleMode.STUDY_MODE) ||
+            state.activeSchoolRoutine
+    }
+
+    private fun resolveDefaultLauncherPackage(): String {
+        val now = System.currentTimeMillis()
+        val existing = cachedLauncherPkg
+        if (existing != null && now - cachedLauncherCheckedAtMs < 60_000L) return existing
+        val resolved = runCatching {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            appContext.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName.orEmpty()
+        }.getOrDefault("")
+        val safe = if (resolved == appContext.packageName || resolved == "android") "" else resolved
+        cachedLauncherPkg = safe
+        cachedLauncherCheckedAtMs = now
+        return safe
+    }
+
     fun isEssentialSystemPackage(packageName: String): Boolean {
         if (packageName.isBlank()) return false
-        if (packageName == appContext.packageName) return true
-        return packageName == "android" ||
-            packageName == "com.android.systemui" ||
-            packageName.contains("globalactions") ||
-            packageName.contains("powerkeeper") ||
-            packageName.contains("launcher") ||
-            packageName.contains("dialer") ||
-            packageName.contains("incallui") ||
-            packageName == "com.android.phone"
+        if (StudyModeAlertFilter.isSystemOrBackgroundPackage(packageName, appContext.packageName)) return true
+        val launcher = resolveDefaultLauncherPackage()
+        return launcher.isNotBlank() && packageName == launcher
     }
 
     fun isAppCurrentlyBlocked(packageName: String): Pair<Boolean, String?> {
@@ -3539,10 +3636,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
         // Okul / Ders Modu Aktifse: Yalnızca beyaz listedeki eğitim uygulamalarına izin verilir;
         // sosyal medya, video/eğlence ve eğitim dışındaki tüm oyunlar (appRules'ta olmasa bile) anında engellenir.
-        val studyActiveNow = s.studyModeActive ||
-            isScheduleBlockingNow(s.schedules, ScheduleMode.STUDY_MODE) ||
-            isWeeklyScheduleBlockingNow(s.weeklySchedules, ScheduleMode.STUDY_MODE) ||
-            s.activeSchoolRoutine
+        val studyActiveNow = isStudyOrSchoolModeActive(s)
         if (studyActiveNow && !isSchoolAllowedPackage(packageName)) {
             return true to "Okul / Ders Saati Aktif: Yalnızca MEBİ, EBA, Derslig, Okulistik, Morpa, sözlük/hesap makinesi ve izinli eğitim uygulamaları açıktır."
         }
@@ -3730,37 +3824,47 @@ class GuardianRepository private constructor(private val appContext: Context) {
         val s = _state.value
         val nowTs = System.currentTimeMillis()
         if (s.role != DeviceRole.PARENT || s.childId.isBlank()) return
-        // v3.3.0: Politika yalnızca bileşik hedef (childId + odak deviceId) ile gönderilir; "ALL" yayını yok.
-        val targetDevice = resolveActiveDevice(s, explicitDeviceId ?: s.selectedDeviceId) ?: return
-        lwwTimestamps["${s.childId}|${targetDevice.deviceId}|POLICY_UPDATE"] = nowTs
-        relayClient.sendJson(JSONObject().apply {
-            put("type", "POLICY_UPDATE")
-            put("senderParentId", s.thisDeviceId)
-            put("actorTitle", s.parentTitle)
-            put("childName", s.childName)
-            put("updatedAt", nowTs)
-            put("targetChildId", s.childId)
-            put("targetDeviceId", targetDevice.deviceId)
-            put("dailyLimitMinutes", s.dailyLimitMinutes)
-            put("studyModeActive", s.studyModeActive)
-            put("gradeLevel", s.gradeLevel)
-            put("maarifRewardMinutes", s.maarifRewardMinutes)
-            put("countdownEndMessage", s.countdownEndMessage)
-            put("securityLevel", s.securityLevel.name)
-            put("parentPin", s.parentPin)
-            put("cmdSeq", nextCommandSequence())
-            put("dailyRoutine", dailyRoutineToJson(s.dailyRoutine))
-            put("routineOverrideDateKey", s.routineOverrideDateKey)
-            put("activeBedtimeRoutine", s.activeBedtimeRoutine)
-            put("activeSchoolRoutine", s.activeSchoolRoutine)
-            put("webFilter", webFilterToJson(s.webFilter))
-            put("appRules", appRulesToJson(s.appRules))
-            put("safeZones", safeZonesToJson(s.safeZones))
-            put("weeklySchedules", weeklySchedulesToJson(s.weeklySchedules))
-            put("schoolTimetable", schoolTimetableToJson(s.schoolTimetable))
-            put("rewardApps", rewardAppsToJson(s.rewardApps))
-            put("educationTask", educationTaskToJson(s.educationTask))
-        })
+
+        val pool = devicePoolForChild(s, s.childId)
+        val targets: List<String> = when {
+            !explicitDeviceId.isNullOrBlank() && explicitDeviceId != "ALL" -> {
+                listOfNotNull(resolveActiveDevice(s, explicitDeviceId)?.deviceId)
+            }
+            pool.isNotEmpty() -> pool.map { it.deviceId }.distinct()
+            else -> listOf("")
+        }
+        targets.forEach { targetDevId ->
+            val lwwDevKey = targetDevId.ifBlank { "ALL" }
+            lwwTimestamps["${s.childId}|$lwwDevKey|POLICY_UPDATE"] = nowTs
+            relayClient.sendJson(JSONObject().apply {
+                put("type", "POLICY_UPDATE")
+                put("senderParentId", s.thisDeviceId)
+                put("actorTitle", s.parentTitle)
+                put("childName", s.childName)
+                put("updatedAt", nowTs)
+                put("targetChildId", s.childId)
+                put("targetDeviceId", targetDevId)
+                put("dailyLimitMinutes", s.dailyLimitMinutes)
+                put("studyModeActive", s.studyModeActive)
+                put("gradeLevel", s.gradeLevel)
+                put("maarifRewardMinutes", s.maarifRewardMinutes)
+                put("countdownEndMessage", s.countdownEndMessage)
+                put("securityLevel", s.securityLevel.name)
+                put("parentPin", s.parentPin)
+                put("cmdSeq", nextCommandSequence())
+                put("dailyRoutine", dailyRoutineToJson(s.dailyRoutine))
+                put("routineOverrideDateKey", s.routineOverrideDateKey)
+                put("activeBedtimeRoutine", s.activeBedtimeRoutine)
+                put("activeSchoolRoutine", s.activeSchoolRoutine)
+                put("webFilter", webFilterToJson(s.webFilter))
+                put("appRules", appRulesToJson(s.appRules))
+                put("safeZones", safeZonesToJson(s.safeZones))
+                put("weeklySchedules", weeklySchedulesToJson(s.weeklySchedules))
+                put("schoolTimetable", schoolTimetableToJson(s.schoolTimetable))
+                put("rewardApps", rewardAppsToJson(s.rewardApps))
+                put("educationTask", educationTaskToJson(s.educationTask))
+            })
+        }
     }
 
     fun sendChildSnapshot(force: Boolean = false) {
@@ -5248,7 +5352,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 )
             )
         }
-        persistConfig()
+        persistConfig(immediate = true)
     }
 
     private fun handleSnapshotFromChild(msg: JSONObject) {

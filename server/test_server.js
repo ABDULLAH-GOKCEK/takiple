@@ -1199,6 +1199,59 @@ async function run() {
     assert.strictEqual(adminHtml.status, 200);
     assert(adminHtml.body.includes("PAYMENT_IBAN"));
 
+    // v1.2.3: Veli egitim gorevi (POLICY_UPDATE) kaydi sunucuda tutulur ve sonradan baglanan cocuk cihazina otomatik iletilir
+    const eduFam = "FAM-EDU-123";
+    const eduParent = await connectTestWs(port);
+    eduParent.sendJson({
+      type: "REGISTER",
+      role: "PARENT",
+      familyCode: eduFam,
+      deviceId: "p-edu-1",
+      deviceName: "Veli Tel",
+      parentTitle: "Anne",
+    });
+    await waitForType(eduParent, (m) => m.data && m.data.type === "REGISTERED");
+    eduParent.sendJson({
+      type: "POLICY_UPDATE",
+      targetChildId: "child-edu-1",
+      targetDeviceId: "",
+      dailyLimitMinutes: 90,
+      educationTask: {
+        enabled: true,
+        entertainmentThresholdMinutes: 30,
+        requiredEduMinutes: 30,
+        selectedPlatformIds: ["mebi", "eba"],
+        customEduUrl: "https://derslig.com",
+        physicalTaskEnabled: true,
+        physicalTaskTitle: "Kitap okuma",
+      },
+      updatedAt: Date.now(),
+    });
+    await new Promise((r) => setTimeout(r, 120));
+    const eduChild = await connectTestWs(port);
+    eduChild.sendJson({
+      type: "REGISTER",
+      role: "CHILD",
+      familyCode: eduFam,
+      deviceId: "c-edu-dev-1",
+      childId: "child-edu-1",
+      childName: "Deniz",
+      deviceName: "Deniz Tablet",
+    });
+    await waitForType(eduChild, (m) => m.data && m.data.type === "REGISTERED");
+    const replayedPolicy = await waitForType(eduChild, (m) => m.data && m.data.type === "POLICY_UPDATE");
+    assert.strictEqual(replayedPolicy.data.targetChildId, "child-edu-1");
+    assert.strictEqual(replayedPolicy.data.educationTask.customEduUrl, "https://derslig.com");
+    assert.strictEqual(replayedPolicy.data.educationTask.physicalTaskTitle, "Kitap okuma");
+    eduParent.close();
+    eduChild.close();
+
+    const verJsonRes123 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
+    assert.strictEqual(verJsonRes123.status, 200);
+    const verJson123 = JSON.parse(verJsonRes123.body);
+    assert.strictEqual(verJson123.versionCode, 37);
+    assert.strictEqual(verJson123.versionName, "1.2.3");
+
     qrParent.close();
     qrChild.close();
     childPhoneUpgraded.close();

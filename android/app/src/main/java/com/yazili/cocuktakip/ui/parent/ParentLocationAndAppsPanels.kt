@@ -2089,14 +2089,15 @@ fun EducationTaskConfigCard(
     repo: GuardianRepository
 ) {
     val cfg = state.educationTask
-    var enabled by remember(cfg) { mutableStateOf(cfg.enabled) }
-    var thresholdMin by remember(cfg) { mutableIntStateOf(cfg.entertainmentThresholdMinutes) }
-    var selectedPlatforms by remember(cfg) { mutableStateOf(cfg.selectedPlatformIds.toSet()) }
-    var allowedPackages by remember(cfg) { mutableStateOf(cfg.allowedEduPackages.toSet()) }
-    var customUrl by remember(cfg) { mutableStateOf(cfg.customEduUrl) }
-    var physicalEnabled by remember(cfg) { mutableStateOf(cfg.physicalTaskEnabled) }
-    var physicalTitle by remember(cfg) { mutableStateOf(cfg.physicalTaskTitle) }
+    var enabled by remember(state.childId, cfg) { mutableStateOf(cfg.enabled) }
+    var thresholdMin by remember(state.childId, cfg) { mutableIntStateOf(cfg.entertainmentThresholdMinutes) }
+    var selectedPlatforms by remember(state.childId, cfg) { mutableStateOf(cfg.selectedPlatformIds.toSet()) }
+    var allowedPackages by remember(state.childId, cfg) { mutableStateOf(cfg.allowedEduPackages.toSet()) }
+    var customUrl by remember(state.childId, cfg) { mutableStateOf(cfg.customEduUrl) }
+    var physicalEnabled by remember(state.childId, cfg) { mutableStateOf(cfg.physicalTaskEnabled) }
+    var physicalTitle by remember(state.childId, cfg) { mutableStateOf(cfg.physicalTaskTitle) }
     var showInstalledAppsPicker by remember { mutableStateOf(false) }
+    var saveFeedback by remember(state.childId) { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -2213,7 +2214,7 @@ fun EducationTaskConfigCard(
 
             Button(
                 onClick = {
-                    repo.updateEducationTaskConfig(
+                    val result = repo.updateEducationTaskConfig(
                         EducationTaskConfig(
                             enabled = enabled,
                             entertainmentThresholdMinutes = thresholdMin,
@@ -2225,11 +2226,29 @@ fun EducationTaskConfigCard(
                             physicalTaskTitle = physicalTitle.trim()
                         )
                     )
+                    saveFeedback = result
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Eğitim & Görev Planını Kaydet", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+
+            saveFeedback?.let { (ok, feedbackText) ->
+                Surface(
+                    color = if (ok) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (ok) SafeGreen.copy(alpha = 0.5f) else AlertRed.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (ok) "✅ $feedbackText" else "⚠️ $feedbackText",
+                        color = if (ok) Color(0xFF166534) else AlertRed,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }

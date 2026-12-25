@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 36,
-    versionName: "1.2.2",
+    versionCode: 37,
+    versionName: "1.2.3",
     downloadUrl: "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-    releaseNotes: "EvlatGüvende v1.2.2: Süre bitimine 3 gün kala akıllı yenileme uyarısı & günlük bildirim, kümülatif lisans süre ekleme ve kalıcı OTA döngüsü koruması.",
+    releaseNotes: "EvlatGüvende v1.2.3: Eğitim görevi kayıt ve anlık senkronizasyon onarımı, Ders Modunda ekran kapalıyken/arka planda sahte uyarı filtresi ve çocuk cihazında minimalist Hayalet Koruma.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -808,6 +808,7 @@ function getOrCreateRoom(code) {
       parentLocations: new Map(),
       childPools: new Map(),
       childProfiles: new Map(),
+      childPolicies: new Map(),
       profileAvatars: {
         parents: new Map(),
         children: new Map(),
@@ -1290,6 +1291,9 @@ class WsClient {
         for (const profileSyncJson of room.childProfiles.values()) {
           this.sendText(profileSyncJson);
         }
+        for (const policyJson of room.childPolicies.values()) {
+          this.sendText(policyJson);
+        }
 
         for (const locJson of room.parentLocations.values()) {
           this.sendText(locJson);
@@ -1404,6 +1408,9 @@ class WsClient {
         const queue = room.pendingForChild.get(this.deviceId) || [];
         while (queue.length > 0) {
           this.sendText(queue.shift());
+        }
+        if (this.childId && room.childPolicies.has(this.childId)) {
+          this.sendText(room.childPolicies.get(this.childId));
         }
         if (this.childId && room.profileAvatars.children.has(this.childId)) {
           const av = room.profileAvatars.children.get(this.childId);
@@ -1556,6 +1563,9 @@ class WsClient {
     } else {
       if (msg.type === "REQUEST_SYNC") {
         this.sendText(buildDeviceListPayload(room));
+        for (const policyJson of room.childPolicies.values()) {
+          this.sendText(policyJson);
+        }
         for (const info of room.children.values()) {
           if (info.lastSnapshot) {
             this.sendText(info.lastSnapshot);
@@ -1734,6 +1744,14 @@ class WsClient {
         ...msg,
         updatedAt: effectiveUpdatedAt,
       });
+      if (msg.type === "POLICY_UPDATE" && targetChildId && targetChildId !== "ALL") {
+        const cachedPolicyPayload = JSON.stringify({
+          ...msg,
+          targetDeviceId: "",
+          updatedAt: effectiveUpdatedAt,
+        });
+        room.childPolicies.set(String(targetChildId), cachedPolicyPayload);
+      }
       for (const [devId, info] of targets) {
         deliverOrQueueToChild(room, devId, info, childPayload);
       }
@@ -2416,8 +2434,8 @@ function renderCheckoutPage(searchParams) {
 // Landing page (GET /) - Modern Turkish promotional & APK download page
 function renderLandingPage() {
   const versionInfo = readVersionInfo();
-  const verName = escapeHtml(versionInfo.versionName || "1.2.2");
-  const verCode = escapeHtml(String(versionInfo.versionCode || 36));
+  const verName = escapeHtml(versionInfo.versionName || "1.2.3");
+  const verCode = escapeHtml(String(versionInfo.versionCode || 37));
   const releaseNotes = escapeHtml(versionInfo.releaseNotes || "");
   const whatsappUrl = buildWhatsappSupportUrl("Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.");
   return `<!DOCTYPE html>

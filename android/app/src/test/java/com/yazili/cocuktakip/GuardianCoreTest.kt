@@ -3,10 +3,12 @@ package com.yazili.cocuktakip
 import com.yazili.cocuktakip.data.BehaviorAnalyzer
 import com.yazili.cocuktakip.data.CloudHomeworkAnalyzer
 import com.yazili.cocuktakip.data.DailyContentPool
+import com.yazili.cocuktakip.data.EducationTaskValidation
 import com.yazili.cocuktakip.data.EducationalCatalog
 import com.yazili.cocuktakip.data.HomeworkEvaluator
 import com.yazili.cocuktakip.data.MaarifCurriculumEngine
 import com.yazili.cocuktakip.data.RiskAnalyzer
+import com.yazili.cocuktakip.data.StudyModeAlertFilter
 import com.yazili.cocuktakip.data.WellbeingCalculator
 import com.yazili.cocuktakip.model.*
 import com.yazili.cocuktakip.service.DnsPacketHelper
@@ -745,5 +747,117 @@ class GuardianCoreTest {
         assertFalse(OtaUpdateManager.isDownloadedApkNewer(archiveCode = 36L, installedCode = 36L, expectedVersionCode = 36L))
         assertFalse(OtaUpdateManager.isDownloadedApkNewer(archiveCode = 35L, installedCode = 34L, expectedVersionCode = 36L))
         assertTrue(OtaUpdateManager.isDownloadedApkNewer(archiveCode = 36L, installedCode = 35L, expectedVersionCode = 36L))
+    }
+
+    @Test
+    fun `v123 education task validation normalizes url and catches invalid inputs`() {
+        val valid = EducationTaskValidation.normalizeAndValidate(
+            EducationTaskConfig(
+                enabled = true,
+                entertainmentThresholdMinutes = 30,
+                selectedPlatformIds = listOf("mebi", "eba"),
+                customEduUrl = "derslig.com/ogrenci",
+                physicalTaskEnabled = true,
+                physicalTaskTitle = "  Kitap okuma  "
+            )
+        )
+        assertTrue(valid.ok)
+        assertEquals("Görev kaydedildi ve çocuk cihazına tanımlandı", valid.message)
+        assertEquals("https://derslig.com/ogrenci", valid.normalized.customEduUrl)
+        assertEquals("Kitap okuma", valid.normalized.physicalTaskTitle)
+
+        val badUrl = EducationTaskValidation.normalizeAndValidate(
+            EducationTaskConfig(
+                enabled = true,
+                selectedPlatformIds = listOf("mebi"),
+                customEduUrl = "gecersiz link adresi"
+            )
+        )
+        assertFalse(badUrl.ok)
+
+        val blankPhysical = EducationTaskValidation.normalizeAndValidate(
+            EducationTaskConfig(
+                enabled = true,
+                selectedPlatformIds = emptyList(),
+                physicalTaskEnabled = true,
+                physicalTaskTitle = "   "
+            )
+        )
+        assertFalse(blankPhysical.ok)
+
+        val emptySelection = EducationTaskValidation.normalizeAndValidate(
+            EducationTaskConfig(
+                enabled = true,
+                selectedPlatformIds = emptyList(),
+                allowedEduPackages = emptyList(),
+                customEduUrl = "",
+                physicalTaskEnabled = false
+            )
+        )
+        assertFalse(emptySelection.ok)
+    }
+
+    @Test
+    fun `v123 study mode alert filter suppresses screen-off locked and system packages`() {
+        assertTrue(StudyModeAlertFilter.isSystemOrBackgroundPackage("com.android.systemui"))
+        assertTrue(StudyModeAlertFilter.isSystemOrBackgroundPackage("com.sec.android.app.launcher"))
+        assertTrue(StudyModeAlertFilter.isSystemOrBackgroundPackage("com.google.android.inputmethod.latin"))
+        assertTrue(StudyModeAlertFilter.isSystemOrBackgroundPackage("com.android.keyguard"))
+        assertFalse(StudyModeAlertFilter.isSystemOrBackgroundPackage("com.roblox.client"))
+        assertFalse(StudyModeAlertFilter.isSystemOrBackgroundPackage("com.android.chrome"))
+
+        // Ekran kapaliyken veya kilit ekraninda uyari uretilmez
+        assertFalse(
+            StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = false,
+                keyguardLocked = false,
+                packageName = "com.roblox.client",
+                isEssentialSystem = false,
+                studyModeActive = true,
+                passiveBackgroundSignal = false
+            )
+        )
+        assertFalse(
+            StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = true,
+                keyguardLocked = true,
+                packageName = "com.roblox.client",
+                isEssentialSystem = false,
+                studyModeActive = true,
+                passiveBackgroundSignal = false
+            )
+        )
+        // Sistem paketi veya ders modunda arka plan sinyali asla uyari uretmez
+        assertFalse(
+            StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = true,
+                keyguardLocked = false,
+                packageName = "com.android.systemui",
+                isEssentialSystem = true,
+                studyModeActive = true,
+                passiveBackgroundSignal = false
+            )
+        )
+        assertFalse(
+            StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = true,
+                keyguardLocked = false,
+                packageName = "vpn.dns",
+                isEssentialSystem = false,
+                studyModeActive = true,
+                passiveBackgroundSignal = true
+            )
+        )
+        // Yalnizca ekran acik + kilit acik + gercek kullanici on plan paketi izinli
+        assertTrue(
+            StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = true,
+                keyguardLocked = false,
+                packageName = "com.roblox.client",
+                isEssentialSystem = false,
+                studyModeActive = false,
+                passiveBackgroundSignal = false
+            )
+        )
     }
 }

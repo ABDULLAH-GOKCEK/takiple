@@ -27,9 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.yazili.cocuktakip.data.EducationalCatalog
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.*
@@ -52,132 +56,64 @@ fun ChildDashboardScreen(
     repo: GuardianRepository,
     onOpenPortal: (EduPortalSite) -> Unit
 ) {
-    var activeTab by remember { mutableIntStateOf(0) }
-    var showMaarifReadingModal by remember { mutableStateOf(false) }
+    var parentAdminUnlocked by remember { mutableStateOf(false) }
+    var showParentPinDialog by remember { mutableStateOf(false) }
     var showChildAvatarPicker by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    if (showMaarifReadingModal) {
-        MaarifAndReadingGateScreen(
+    // Çocuk uygulamayı arka plana atıp geri döndüğünde Veli Yönetim Konsolu otomatik kilitlenir
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                parentAdminUnlocked = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (!parentAdminUnlocked) {
+        ChildMinimalGhostScreen(
+            state = state,
+            onRequestParentLogin = { showParentPinDialog = true },
+            onTriggerUpdate = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) }
+        )
+    } else {
+        ChildParentAdminConsole(
             state = state,
             repo = repo,
-            isModalOverlay = false,
-            onCloseIfOptional = { showMaarifReadingModal = false }
+            onOpenAvatarPicker = { showChildAvatarPicker = true },
+            onOpenPortal = onOpenPortal,
+            onTriggerUpdate = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) },
+            onLockConsole = { parentAdminUnlocked = false }
         )
-        return
     }
 
-    Scaffold(
-        containerColor = Color(0xFFF6FBF9),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.clickable { showChildAvatarPicker = true }
-                    ) {
-                        ProfileAvatarView(
-                            emoji = state.avatarEmoji,
-                            imageUri = state.avatarImageUri,
-                            size = 38.dp,
-                            borderColor = Color.White
-                        )
-                        Column {
-                            Text(
-                                "Merhaba ${state.childName.ifBlank { "Öğrenci" }} 👋",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp
-                            )
-                            val liveBarSec = if (state.countdownEndMs > 0L) state.countdownRemainingSeconds else state.liveRemainingSeconds
-                            val liveBarFormatted = if (liveBarSec >= 3600) "%d:%02d:%02d".format(liveBarSec / 3600, (liveBarSec % 3600) / 60, liveBarSec % 60) else "%02d:%02d".format(liveBarSec / 60, liveBarSec % 60)
-                            Text(
-                                "${state.gradeLevel}. Sınıf • ⏳ $liveBarFormatted • ⭐ ${state.totalStars}",
-                                fontSize = 11.sp,
-                                color = Color(0xFFCBD5E1)
-                            )
-                            LicenseStatusBanner(
-                                repo = repo,
-                                onClick = { /* bilgi chipsi; anahtar yönetimi paywall üzerinden */ }
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (state.availableUpdate != null) {
-                        IconButton(onClick = { repo.checkForAppUpdate(notifyIfAvailable = true) }) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = "Güncelleme", tint = AmberGold)
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = TealSecondary,
-                    titleContentColor = Color.White
-                )
-            )
-        },
-        bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                val navItems = listOf(
-                    Triple(0, Icons.Default.Home, "Ana Sayfa"),
-                    Triple(1, Icons.Default.CameraAlt, "Ödev Lens"),
-                    Triple(2, Icons.Default.School, "Eğitim"),
-                    Triple(3, Icons.Default.EmojiEvents, "Hedefler"),
-                    Triple(4, Icons.Default.Security, "Koruma")
-                )
-                navItems.forEach { (idx, icon, label) ->
-                    NavigationBarItem(
-                        selected = activeTab == idx,
-                        onClick = { activeTab = idx },
-                        icon = { Icon(icon, contentDescription = null) },
-                        label = {
-                            Text(
-                                label,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    )
-                }
+    if (showParentPinDialog) {
+        PinVerificationDialog(
+            title = "Veli Girişi (Ayarlar & İzinler)",
+            expectedPin = state.parentPin,
+            onDismiss = { showParentPinDialog = false },
+            onVerified = {
+                showParentPinDialog = false
+                parentAdminUnlocked = true
             }
-        }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            when (activeTab) {
-                0 -> ChildHomeTab(
-                    state = state,
-                    repo = repo,
-                    onGoToDevelopment = { activeTab = 2 },
-                    onGoToHomeworkCoach = { activeTab = 1 },
-                    onGoToGoals = { activeTab = 3 },
-                    onOpenMaarifReading = { showMaarifReadingModal = true }
-                )
-                1 -> HomeworkAndBehaviorTab(state, repo)
-                2 -> ChildDevelopmentTab(state, repo, onOpenPortal)
-                3 -> ChildRewardsTab(state, repo)
-                else -> ChildProtectionTab(state, repo)
-            }
-        }
+        )
     }
 
-    if (state.pendingPermissionWizard) {
+    if (state.pendingPermissionWizard && !state.initialSetupPermissionsCompleted) {
         PermissionWizardDialog(
             state = state,
             repo = repo,
             onGoToProtectionTab = {
-                activeTab = 4
                 repo.dismissPermissionWizard()
+                showParentPinDialog = true
             },
             onDismiss = { repo.dismissPermissionWizard() }
         )
     }
 
-    if (showChildAvatarPicker) {
+    if (showChildAvatarPicker && parentAdminUnlocked) {
         ProfileAvatarPickerDialog(
             title = "Profil Görselimi Seç",
             currentEmoji = state.avatarEmoji,
@@ -191,6 +127,221 @@ fun ChildDashboardScreen(
             },
             onDismiss = { showChildAvatarPicker = false }
         )
+    }
+}
+
+@Composable
+private fun ChildMinimalGhostScreen(
+    state: GuardianUiState,
+    onRequestParentLogin: () -> Unit,
+    onTriggerUpdate: () -> Unit
+) {
+    val protectionOn = state.isProtectionActive && !state.isManualUnlocked
+    Surface(
+        color = Color(0xFFF6FBF9),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Surface(
+                        color = if (protectionOn) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = "Koruma Durumu",
+                                tint = if (protectionOn) Color(0xFF166534) else Color(0xFF92400E),
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "EvlatGüvende",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NavyPrimary
+                    )
+
+                    StatusPill(
+                        text = if (protectionOn) "🛡️ Koruma Aktif" else "⏸️ Beklemede (Serbest Mod)",
+                        bgColor = if (protectionOn) SafeGreen else AmberGold,
+                        textColor = if (protectionOn) Color.White else Color.Black
+                    )
+
+                    Text(
+                        text = "Cihaz arka planda sessiz ve güvenli şekilde korunmaktadır. İzin ve aile ayarları yalnızca veli doğrulamasıyla açılır.",
+                        fontSize = 12.sp,
+                        color = MutedText,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Button(
+                        onClick = onRequestParentLogin,
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Veli Girişi (Ayarlar & İzinler)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    state.availableUpdate?.let { update ->
+                        OutlinedButton(
+                            onClick = onTriggerUpdate,
+                            border = BorderStroke(1.dp, AmberGold),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = Color(0xFFB45309),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Güncelleme Mevcut (v${update.versionName})",
+                                color = Color(0xFFB45309),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChildParentAdminConsole(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    onOpenAvatarPicker: () -> Unit,
+    onOpenPortal: (EduPortalSite) -> Unit,
+    onTriggerUpdate: () -> Unit,
+    onLockConsole: () -> Unit
+) {
+    var showPortals by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = Color(0xFFF6FBF9),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.clickable { onOpenAvatarPicker() }
+                    ) {
+                        ProfileAvatarView(
+                            emoji = state.avatarEmoji,
+                            imageUri = state.avatarImageUri,
+                            size = 34.dp,
+                            borderColor = Color.White
+                        )
+                        Column {
+                            Text(
+                                "Veli Ayar & İzin Konsolu",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${state.childName.ifBlank { "Öğrenci" }} • Aile: ${state.familyCode}",
+                                fontSize = 11.sp,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (state.availableUpdate != null) {
+                        IconButton(onClick = onTriggerUpdate) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = "Güncelleme", tint = AmberGold)
+                        }
+                    }
+                    TextButton(onClick = onLockConsole) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Gizle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = NavyPrimary,
+                    titleContentColor = Color.White
+                )
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            Surface(
+                color = Color.White,
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        LicenseStatusBanner(repo = repo, onClick = {})
+                        Text(
+                            text = if (state.serverConnected) "Bağlantı: Sunucuya Bağlı • Cihaz: ${state.thisDeviceName}" else "Bağlantı: Bekleniyor • Cihaz: ${state.thisDeviceName}",
+                            fontSize = 11.sp,
+                            color = MutedText
+                        )
+                    }
+                    TextButton(onClick = { showPortals = !showPortals }) {
+                        Text(if (showPortals) "İzinler" else "Eğitim Test", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (showPortals) {
+                ChildDevelopmentTab(state, repo, onOpenPortal)
+            } else {
+                ChildProtectionTab(state, repo)
+            }
+        }
     }
 }
 

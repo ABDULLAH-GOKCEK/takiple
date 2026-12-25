@@ -32,7 +32,10 @@ class GuardianNotificationService : NotificationListenerService() {
         if (pkg == packageName) return
 
         val repo = GuardianRepository.get(this)
-        if (repo.state.value.role != DeviceRole.CHILD) return
+        val st = repo.state.value
+        if (st.role != DeviceRole.CHILD) return
+        // Ekran kapalı/kilitliyken veya Ders Odaklanma Modundayken arka plan bildirimlerinden sahte veli uyarısı üretme
+        if (!repo.isScreenActivelyInUse() || repo.isStudyOrSchoolModeActive(st) || repo.isEssentialSystemPackage(pkg)) return
 
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()

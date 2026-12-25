@@ -112,29 +112,33 @@ class GuardianMonitorService : Service() {
                 }
             } else {
                 // 4. Günlük süre takibi, periyodik yüzen sayaç (10 dk'da bir 5 sn) ve son 60 sn sürekli sayaç
-                if (!countdownActive) {
-                    val dailyRemSec = repo.noteUsageSecondTick(tickCounter)
-                    val latestSt = repo.state.value
-                    if (latestSt.isProtectionActive && !latestSt.isManualUnlocked && !latestSt.isDeviceLocked) {
-                        updateFloatingTimerPill(dailyRemSec)
-                    } else {
+                val screenInUse = repo.isScreenActivelyInUse()
+                if (!screenInUse) {
+                    if (!countdownActive) {
                         OverlayLockManager.hideCountdownPill(this@GuardianMonitorService)
                     }
-                }
+                } else {
+                    if (!countdownActive) {
+                        val dailyRemSec = repo.noteUsageSecondTick(tickCounter)
+                        val latestSt = repo.state.value
+                        if (latestSt.isProtectionActive && !latestSt.isManualUnlocked && !latestSt.isDeviceLocked) {
+                            updateFloatingTimerPill(dailyRemSec)
+                        } else {
+                            OverlayLockManager.hideCountdownPill(this@GuardianMonitorService)
+                        }
+                    }
 
-                // 5. Aktif uygulama kara liste ve tam ekran kilit kontrolü
-                checkForegroundApp(repo)
+                    // 5. Aktif uygulama kara liste ve tam ekran kilit kontrolü (yalnızca ekran aktifken)
+                    checkForegroundApp(repo)
 
-                // 6. Ödül kapsamındaki uygulama saniyesi + Akıllı Eğitim Yönlendirme (30 dk) takibi
-                lastForegroundPkg?.let { activePkg ->
-                    repo.recordRewardAppSeconds(activePkg, 1)
-                    if (curAfterReset.eduRedirectGateActive &&
-                        !repo.activeInAppEduPortal &&
-                        !repo.isEssentialSystemPackage(activePkg) &&
-                        repo.isEducationWhitelistedPackage(activePkg)
-                    ) {
-                        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                        if (pm.isInteractive) {
+                    // 6. Ödül kapsamındaki uygulama saniyesi + Akıllı Eğitim Yönlendirme (30 dk) takibi
+                    lastForegroundPkg?.let { activePkg ->
+                        repo.recordRewardAppSeconds(activePkg, 1)
+                        if (curAfterReset.eduRedirectGateActive &&
+                            !repo.activeInAppEduPortal &&
+                            !repo.isEssentialSystemPackage(activePkg) &&
+                            repo.isEducationWhitelistedPackage(activePkg)
+                        ) {
                             repo.recordEduRedirectSecondTick(1, activePkg)
                         }
                     }
@@ -153,11 +157,11 @@ class GuardianMonitorService : Service() {
             }
 
             if (tickCounter % 60 == 0) {
-                // Her 60 saniyede bir (1s * 60) ekran kullanımını artır + hareketsiz GPS tasarruf kontrolü
+                // Her 60 saniyede bir (1s * 60) rutin değerlendir + yalnızca ekran aktifken kullanım dakikasını artır
                 repo.evaluateDailyRoutines()
                 adjustGpsPowerModeIfStationary()
                 val stNow = repo.state.value
-                if (stNow.isProtectionActive && !stNow.isManualUnlocked) {
+                if (stNow.isProtectionActive && !stNow.isManualUnlocked && repo.isScreenActivelyInUse()) {
                     repo.incrementUsageMinute(lastForegroundPkg)
                     val curState = repo.state.value
                     if (curState.isDeviceLocked && !curState.autoLockSuppressed && !curState.isManualUnlocked && !OverlayLockManager.isPowerMenuSuppressed()) {
@@ -265,6 +269,7 @@ class GuardianMonitorService : Service() {
     }
 
     private fun checkForegroundApp(repo: GuardianRepository) {
+        if (!repo.isScreenActivelyInUse()) return
         if (!PermissionHelper.hasUsageStatsPermission(this)) return
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
@@ -280,10 +285,11 @@ class GuardianMonitorService : Service() {
         }
 
         if (currentPkg != null) {
-            lastForegroundPkg = currentPkg
             if (repo.isEssentialSystemPackage(currentPkg) || OverlayLockManager.isPowerMenuSuppressed()) {
                 return
             }
+            lastForegroundPkg = currentPkg
+            repo.updateForegroundAppHint(currentPkg)
             val curState = repo.state.value
             val (blocked, reason) = repo.isAppCurrentlyBlocked(currentPkg)
             if (blocked) {
@@ -307,7 +313,7 @@ class GuardianMonitorService : Service() {
                         }
                         startActivity(redirectIntent)
                     } else {
-                        val isSchoolBlock = curState.activeSchoolRoutine || curState.studyModeActive || (reason?.startsWith("Okul") == true)
+                        val isSchoolBlock = repo.isStudyOrSchoolModeActive(curState) || (reason?.startsWith("Okul") == true)
                         if (!isSchoolBlock) {
                             repo.reportBlockedAppAttempt(currentPkg, reason ?: "Yasaklı uygulama")
                         }

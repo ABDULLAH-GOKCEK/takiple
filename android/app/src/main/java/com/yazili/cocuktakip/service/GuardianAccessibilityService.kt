@@ -132,7 +132,7 @@ class GuardianAccessibilityService : AccessibilityService() {
         val repo = GuardianRepository.get(this)
         val cur = repo.state.value
         if (cur.role != DeviceRole.CHILD || !cur.isProtectionActive || cur.isManualUnlocked) return
-        if (pkg in essentialSystemPackages || repo.isEssentialSystemPackage(pkg)) return
+        if (!repo.isScreenActivelyInUse()) return
 
         // 0. Kaldırma, Durdurma, İzin Kapatma & VPN Değişikliği Ekranlarında Anında Veli PIN Kilidi
         // (Veliye gereksiz uyarı bildirimi göndermez; doğrudan tam ekran PIN ister.)
@@ -170,6 +170,11 @@ class GuardianAccessibilityService : AccessibilityService() {
             }
         }
 
+        if (pkg in essentialSystemPackages || repo.isEssentialSystemPackage(pkg)) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            repo.updateForegroundAppHint(pkg)
+        }
+
         // 1. Anlık uygulama engelleme & Okul Modu / Kilit kontrolü
         val nowMs = System.currentTimeMillis()
         val shouldCheckBlock = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -201,13 +206,14 @@ class GuardianAccessibilityService : AccessibilityService() {
                         }
                         startActivity(redirectIntent)
                     } else {
-                        if (!curAfter.activeSchoolRoutine && !curAfter.studyModeActive) {
+                        val studyActive = repo.isStudyOrSchoolModeActive(curAfter) || (reason?.startsWith("Okul") == true)
+                        if (!studyActive) {
                             repo.reportBlockedAppAttempt(pkg, reason ?: "Yasaklı uygulama")
                         }
                         performGlobalAction(GLOBAL_ACTION_HOME)
                         OverlayLockManager.showSmartAppWarning(
                             this,
-                            if (curAfter.activeSchoolRoutine || curAfter.studyModeActive) "🏫 Okul / Ders Modu Aktif" else "Uygulama Kısıtlaması",
+                            if (studyActive) "🏫 Okul / Ders Modu Aktif" else "Uygulama Kısıtlaması",
                             reason ?: "Bu uygulama erişimi veliniz tarafından yasaklanmıştır."
                         )
                     }

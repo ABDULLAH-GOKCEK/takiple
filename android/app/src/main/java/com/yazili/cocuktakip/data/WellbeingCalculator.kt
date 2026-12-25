@@ -204,3 +204,145 @@ object WellbeingCalculator {
         return WellbeingReport(finalScore, badge, tip)
     }
 }
+
+/**
+ * Eğitim ve görev yapılandırmasını normalize eder ve veliye net hata/onay geri bildirimi üretir.
+ */
+object EducationTaskValidation {
+
+    data class ValidationResult(
+        val ok: Boolean,
+        val message: String,
+        val normalized: EducationTaskConfig
+    )
+
+    fun normalizeAndValidate(config: EducationTaskConfig): ValidationResult {
+        val trimmedUrl = config.customEduUrl.trim()
+        val normalizedUrl = when {
+            trimmedUrl.isBlank() -> ""
+            trimmedUrl.startsWith("http://", ignoreCase = true) ||
+                trimmedUrl.startsWith("https://", ignoreCase = true) -> trimmedUrl
+            else -> "https://$trimmedUrl"
+        }
+        val clean = config.copy(
+            entertainmentThresholdMinutes = config.entertainmentThresholdMinutes.coerceIn(10, 360),
+            requiredEduMinutes = config.requiredEduMinutes.coerceIn(5, 120),
+            selectedPlatformIds = config.selectedPlatformIds.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct(),
+            allowedEduPackages = config.allowedEduPackages.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
+            customEduUrl = normalizedUrl,
+            physicalTaskTitle = config.physicalTaskTitle.trim()
+        )
+
+        if (normalizedUrl.isNotBlank()) {
+            val hostPart = normalizedUrl
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore("/")
+            if (normalizedUrl.any { it.isWhitespace() } || !hostPart.contains(".") || hostPart.length < 4) {
+                return ValidationResult(
+                    ok = false,
+                    message = "Geçersiz eğitim web bağlantısı. Örnek: https://mebi.eba.gov.tr",
+                    normalized = clean
+                )
+            }
+        }
+
+        if (clean.enabled && clean.physicalTaskEnabled && clean.physicalTaskTitle.isBlank()) {
+            return ValidationResult(
+                ok = false,
+                message = "Fiziksel / aile içi görev seçiliyken görev başlığı boş bırakılamaz.",
+                normalized = clean
+            )
+        }
+
+        if (clean.enabled &&
+            clean.selectedPlatformIds.isEmpty() &&
+            clean.allowedEduPackages.isEmpty() &&
+            clean.customEduUrl.isBlank() &&
+            !clean.physicalTaskEnabled
+        ) {
+            return ValidationResult(
+                ok = false,
+                message = "En az bir dijital eğitim platformu, uygulama, link veya fiziksel görev seçin.",
+                normalized = clean
+            )
+        }
+
+        return ValidationResult(
+            ok = true,
+            message = "Görev kaydedildi ve çocuk cihazına tanımlandı",
+            normalized = clean
+        )
+    }
+}
+
+/**
+ * Ders Odaklanma Modunda veya ekran kapalı/kilitliyken arka plan sistem süreçlerinden
+ * veliye sahte uyarı düşmesini engelleyen saf filtre kuralları.
+ */
+object StudyModeAlertFilter {
+
+    private val backgroundSystemTokens = listOf(
+        "com.android.systemui",
+        "globalactions",
+        "powerkeeper",
+        "aodservice",
+        "keyguard",
+        "inputmethod",
+        "gboard",
+        "honeyboard",
+        "swiftkey",
+        "com.google.android.inputmethod",
+        "launcher",
+        "trebuchet",
+        "com.miui.home",
+        "com.huawei.android.launcher",
+        "com.sec.android.app.launcher",
+        "com.oppo.launcher",
+        "com.oneplus.launcher",
+        "dialer",
+        "incallui",
+        "com.android.phone",
+        "com.samsung.android.telecom",
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.bluetooth",
+        "com.android.nfc",
+        "com.android.wellbeing",
+        "com.google.android.apps.wellbeing",
+        "com.android.dreams",
+        "com.android.wallpaper",
+        "com.samsung.android.wallpaper"
+    )
+
+    fun isSystemOrBackgroundPackage(packageName: String, ownPackageName: String = ""): Boolean {
+        val pkg = packageName.trim().lowercase()
+        if (pkg.isBlank()) return false
+        if (ownPackageName.isNotBlank() && pkg == ownPackageName.lowercase()) return true
+        if (pkg == "android" || pkg == "vpn.dns") return pkg == "android"
+        if (pkg.endsWith(".home")) return true
+        return backgroundSystemTokens.any { token ->
+            pkg == token || pkg.contains(token)
+        }
+    }
+
+    /**
+     * Yalnızca ekran açık ve kilit açıkken (aktif kullanım) kullanıcı ön planda yasaklı bir eylem
+     * yaptığında veliye uyarı üretilmesine izin verir.
+     */
+    fun shouldAllowParentAlert(
+        screenInteractive: Boolean,
+        keyguardLocked: Boolean,
+        packageName: String,
+        isEssentialSystem: Boolean,
+        studyModeActive: Boolean,
+        passiveBackgroundSignal: Boolean
+    ): Boolean {
+        if (!screenInteractive || keyguardLocked) return false
+        if (isEssentialSystem || isSystemOrBackgroundPackage(packageName)) return false
+        if (studyModeActive && passiveBackgroundSignal) return false
+        return true
+    }
+}
