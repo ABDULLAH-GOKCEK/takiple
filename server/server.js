@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 38,
-    versionName: "1.2.4",
-    downloadUrl: "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-    releaseNotes: "EvlatGüvende v1.2.4: Çocuk bekleme ekranına uygulama logosu, iptal edilebilir akıllı OTA güncelleme kontrol merkezi ve ayet/özlü söz kaldırılmış sadeleştirilmiş veli paneli.",
+    versionCode: 39,
+    versionName: "1.2.5",
+    downloadUrl: "https://github.com/ABDULLAH-GOKCEK/takiple/releases/download/v1.2.5/EvlatGuvende-v1.2.5.apk",
+    releaseNotes: "EvlatGüvende v1.2.5: Çocuk cihazında çift ekran koruması & iki kez PIN hatası çözüldü, PackageInstaller ve sürüm bazlı APK ile kesin OTA güncelleme kurulumu sağlandı.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -1867,7 +1867,7 @@ function renderInstallPage(query) {
   const roleHint = escapeHtml(query.get("role") || "CHILD");
   const versionInfo = readVersionInfo();
   const localApkPresent = Boolean(findApkPath());
-  const downloadHref = localApkPresent ? "/download/kalkanrehber.apk" : GITHUB_RELEASE_URL;
+  const downloadHref = localApkPresent ? "/download/kalkanrehber.apk" : (versionInfo.downloadUrl || GITHUB_RELEASE_URL);
   const roleLabel = roleHint === "PARENT" ? "İkinci Veli Cihazı" : `${childName} Cihazı`;
 
   return `<!DOCTYPE html>
@@ -1898,7 +1898,7 @@ function renderInstallPage(query) {
     ${
       localApkPresent
         ? `<a class="btn" href="/download/kalkanrehber.apk">⬇️ Uygulamayı İndir / Güncelle (APK)</a>`
-        : `<a class="btn" href="${GITHUB_RELEASE_URL}" rel="noopener">⬇️ Uygulamayı İndir / Güncelle (GitHub Releases)</a>`
+        : `<a class="btn" href="${escapeHtml(versionInfo.downloadUrl || GITHUB_RELEASE_URL)}" rel="noopener">⬇️ Uygulamayı İndir / Güncelle (v${escapeHtml(versionInfo.versionName)} APK)</a>`
     }
     <div class="note">
       <strong>Kurulum / Güncelleme Adımları:</strong>
@@ -2434,8 +2434,8 @@ function renderCheckoutPage(searchParams) {
 // Landing page (GET /) - Modern Turkish promotional & APK download page
 function renderLandingPage() {
   const versionInfo = readVersionInfo();
-  const verName = escapeHtml(versionInfo.versionName || "1.2.4");
-  const verCode = escapeHtml(String(versionInfo.versionCode || 38));
+  const verName = escapeHtml(versionInfo.versionName || "1.2.5");
+  const verCode = escapeHtml(String(versionInfo.versionCode || 39));
   const releaseNotes = escapeHtml(versionInfo.releaseNotes || "");
   const whatsappUrl = buildWhatsappSupportUrl("Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.");
   return `<!DOCTYPE html>
@@ -3091,8 +3091,9 @@ function createServer() {
           // okuma hatasında aşağıdaki GitHub yönlendirmesine düş
         }
       }
-      // Yerel APK yoksa sabitlenmiş GitHub Releases varlığına yönlendir.
-      res.writeHead(302, { Location: GITHUB_RELEASE_URL });
+      // Yerel APK yoksa sürüm bazlı GitHub Releases varlığına yönlendir.
+      const vInfo = readVersionInfo();
+      res.writeHead(302, { Location: vInfo.downloadUrl || GITHUB_RELEASE_URL });
       res.end();
       return;
     }

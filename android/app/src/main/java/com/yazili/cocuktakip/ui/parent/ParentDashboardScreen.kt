@@ -109,10 +109,11 @@ fun ParentDashboardScreen(
                             borderColor = Color.White
                         )
                         Column {
+                            val installedVer = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.5" } }
                             Text("EvlatGüvende • ${state.parentTitle}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                             val connDot = if (state.peerOnline) "🟢 Çocuk Çevrimiçi" else if (state.serverConnected) "🟡 Hazır" else "⚪ Bağlanıyor"
                             val pCount = state.connectedParents.size.coerceAtLeast(1)
-                            Text("$connDot • ${state.familyCode} • $pCount Veli", fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                            Text("$connDot • ${state.familyCode} • $pCount Veli • v$installedVer", fontSize = 10.sp, color = Color(0xFFCBD5E1))
                         }
                     }
                 },

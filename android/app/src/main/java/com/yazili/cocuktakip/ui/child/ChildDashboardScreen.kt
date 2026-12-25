@@ -55,6 +55,7 @@ import com.yazili.cocuktakip.ui.components.UsageStatisticsCard
 import com.yazili.cocuktakip.ui.components.formatTime
 import com.yazili.cocuktakip.ui.license.LicenseStatusBanner
 import com.yazili.cocuktakip.ui.theme.*
+import com.yazili.cocuktakip.util.OtaUpdateManager
 import com.yazili.cocuktakip.util.PermissionHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,6 +106,7 @@ fun ChildDashboardScreen(
             onVerified = {
                 showParentPinDialog = false
                 parentAdminUnlocked = true
+                repo.grantSetupPermissionGraceWindow(2 * 60_000L)
             }
         )
     }
@@ -206,9 +208,10 @@ private fun ChildMinimalGhostScreen(
                         }
                     }
 
+                    val installedVersion = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.5" } }
                     Text(
-                        text = "EvlatGüvende",
-                        fontSize = 20.sp,
+                        text = "EvlatGüvende • v$installedVersion",
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = NavyPrimary
                     )

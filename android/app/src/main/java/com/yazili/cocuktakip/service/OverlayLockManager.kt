@@ -62,6 +62,9 @@ object OverlayLockManager {
     private var isTamperPinMode: Boolean = false
 
     @Volatile
+    private var renderedTamperPinMode: Boolean? = null
+
+    @Volatile
     private var tamperCancelAction: (() -> Unit)? = null
 
     private const val HOME_REDIRECT_COOLDOWN_MS = 2200L
@@ -101,6 +104,46 @@ object OverlayLockManager {
         showLock(context, reason, tamperPinMode = true, onCancelToHome = onCancelToHome)
     }
 
+    /**
+     * Uygulama ön plandaysa Compose `DeviceLockedScreen` gösterilir ve çift overlay bindirilmez;
+     * arka planda başka uygulama açıksa tek bir birleşik overlay kilidi (izin yoksa Activity) açılır.
+     */
+    fun presentUnifiedLock(context: Context, reason: String, repo: GuardianRepository) {
+        if (isPowerMenuSuppressed()) return
+        if (repo.isAppInForeground) {
+            hideIfNotTamper(context)
+            return
+        }
+        if (Settings.canDrawOverlays(context)) {
+            showLock(context, reason, tamperPinMode = false)
+        } else if (!wasRecentHomeRedirect() && shouldSuppressLockReshow().not()) {
+            markLockShown()
+            val lockIntent = Intent(context, com.yazili.cocuktakip.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            }
+            runCatching { context.startActivity(lockIntent) }
+        }
+    }
+
+    fun hideIfNotTamper(context: Context) {
+        mainHandler.post {
+            val existing = lockView ?: return@post
+            if (isTamperPinMode) return@post
+            runCatching {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                pinEditText?.windowToken?.let { imm.hideSoftInputFromWindow(it, 0) }
+                val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                wm.removeView(existing)
+            }
+            lockView = null
+            reasonTextView = null
+            pinEditText = null
+            renderedTamperPinMode = null
+            isTamperPinMode = false
+            tamperCancelAction = null
+        }
+    }
+
     fun showLock(
         context: Context,
         reason: String,
@@ -108,14 +151,9 @@ object OverlayLockManager {
         onCancelToHome: (() -> Unit)? = null
     ) {
         if (isPowerMenuSuppressed()) return
-        // Madde 4: Sonsuz döngü koruması — kısa süre önce HOME'a dönüldüyse veya
-        // kilit çok yeni gösterildiyse tekrar gösterim bastırılır. MonitorService'in
-        // periyodik kontrolü cooldown sonrasında kilidi gerektiğinde tekrar gösterir.
         if (!tamperPinMode && wasRecentHomeRedirect() && isShowing()) return
-        if (isShowing() && isTamperPinMode == tamperPinMode && shouldSuppressLockReshow()) return
+        if (isShowing() && renderedTamperPinMode == tamperPinMode && shouldSuppressLockReshow()) return
         markLockShown()
-        isTamperPinMode = tamperPinMode
-        tamperCancelAction = onCancelToHome
         val displayReason = reason.ifBlank {
             if (tamperPinMode) {
                 "Kaldırma, durdurma veya izin değişikliği için Veli PIN kodunu girin."
@@ -128,11 +166,25 @@ object OverlayLockManager {
             if (!Settings.canDrawOverlays(context)) return@post
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
-            // Pencere zaten ekrandaysa ve mod değiştiyse yenile; aynı moddaysa metni güncelle
-            if (lockView != null && lockView?.isAttachedToWindow == true) {
+            val currentAttached = lockView?.isAttachedToWindow == true
+            if (currentAttached && renderedTamperPinMode == tamperPinMode) {
+                tamperCancelAction = onCancelToHome
                 reasonTextView?.text = displayReason
                 return@post
             }
+            if (lockView != null) {
+                runCatching {
+                    val immPrev = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    pinEditText?.windowToken?.let { immPrev.hideSoftInputFromWindow(it, 0) }
+                    wm.removeView(lockView)
+                }
+                lockView = null
+                reasonTextView = null
+                pinEditText = null
+            }
+            isTamperPinMode = tamperPinMode
+            renderedTamperPinMode = tamperPinMode
+            tamperCancelAction = onCancelToHome
             val overlayShownElapsedMs = MonotonicClock.elapsedRealtimeMs()
             var sosArmedUntilMs = 0L
 
@@ -523,6 +575,7 @@ object OverlayLockManager {
             lockView = null
             reasonTextView = null
             pinEditText = null
+            renderedTamperPinMode = null
             isTamperPinMode = false
             tamperCancelAction = null
         }

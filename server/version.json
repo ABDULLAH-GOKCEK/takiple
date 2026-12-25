@@ -1,7 +1,7 @@
 {
-  "versionCode": 38,
-  "versionName": "1.2.4",
-  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.2.4: Çocuk bekleme ekranına uygulama logosu, iptal edilebilir akıllı OTA güncelleme kontrol merkezi ve ayet/özlü söz kaldırılmış sadeleştirilmiş veli paneli.",
+  "versionCode": 39,
+  "versionName": "1.2.5",
+  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/download/v1.2.5/EvlatGuvende-v1.2.5.apk",
+  "releaseNotes": "EvlatGüvende v1.2.5: Çocuk cihazında çift ekran koruması & iki kez PIN hatası çözüldü, PackageInstaller ve sürüm bazlı APK ile kesin OTA güncelleme kurulumu sağlandı.",
   "mandatory": false
 }

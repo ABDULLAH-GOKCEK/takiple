@@ -162,6 +162,10 @@
             android:name=".service.MidnightResetReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".util.OtaInstallReceiver"
+            android:exported="false" />
+
         <!-- Fiziki Ödev Kamera Çekimleri için FileProvider -->
         <provider
             android:name="androidx.core.content.FileProvider"

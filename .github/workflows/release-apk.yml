@@ -37,13 +37,17 @@ jobs:
         id: meta
         run: |
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$APK_PATH" EvlatGuvende-Release.apk
           VERSION=$(node -p "require('fs').readFileSync('android/app/build.gradle.kts','utf8').match(/versionName\s*=\s*\x22([^\x22]+)\x22/)[1]")
+          cp "$APK_PATH" EvlatGuvende-Release.apk
+          cp "$APK_PATH" "EvlatGuvende-v$VERSION.apk"
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Upload to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: EvlatGüvende ${{ steps.meta.outputs.tag }}
-          files: EvlatGuvende-Release.apk
+          files: |
+            EvlatGuvende-v${{ steps.meta.outputs.version }}.apk
+            EvlatGuvende-Release.apk

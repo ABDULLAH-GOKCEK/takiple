@@ -142,6 +142,16 @@ class GuardianAccessibilityService : AccessibilityService() {
                 val sb = StringBuilder()
                 collectVisibleTexts(rootCheck, sb, maxNodes = 80, maxChars = 900)
                 val screenText = sb.toString().lowercase()
+                val isInstallerPkg = pkg.contains("packageinstaller")
+                val hasUninstallWord = screenText.contains("kaldır") ||
+                    screenText.contains("kaldir") ||
+                    screenText.contains("uninstall") ||
+                    screenText.contains("devre dışı") ||
+                    screenText.contains("devre disi") ||
+                    screenText.contains("disable")
+                if (isInstallerPkg && repo.isOtaInstallBypassActive() && !hasUninstallWord) {
+                    return
+                }
                 val touchesApp = screenText.contains("evlatgüvende") ||
                     screenText.contains("evlatguvende") ||
                     screenText.contains("kalkanrehber") ||
@@ -193,11 +203,11 @@ class GuardianAccessibilityService : AccessibilityService() {
                 val curAfter = repo.state.value
                 if (curAfter.isDeviceLocked && !OverlayLockManager.isPowerMenuSuppressed()) {
                     OverlayLockManager.noteHomeRedirect(pkg)
-                    val lockIntent = Intent(this, com.yazili.cocuktakip.MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                    }
-                    startActivity(lockIntent)
-                    OverlayLockManager.showLock(this, reason ?: "Bu uygulama engellendi")
+                    OverlayLockManager.presentUnifiedLock(
+                        this,
+                        reason ?: curAfter.lockReason,
+                        repo
+                    )
                 } else if (!curAfter.isDeviceLocked) {
                     OverlayLockManager.noteHomeRedirect(pkg)
                     if (curAfter.eduRedirectGateActive) {

@@ -1,7 +1,18 @@
-# EvlatGüvende v1.2.4 — Uygulama Logolu Çocuk Bekleme Ekranı, İptal Edilebilir Akıllı OTA Güncelleme Merkezi & Sadeleştirilmiş Veli Paneli (Proje Hafızası & Mimari Rehberi)
+# EvlatGüvende v1.2.5 — Tekleşmiş Ekran Koruması & Gerçek PackageInstaller OTA Kurulumu (Proje Hafızası & Mimari Rehberi)
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Nihai Sürüm:** `1.2.4` (`versionCode = 38`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.5` (`versionCode = 39`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk` ve GitHub Releases `EvlatGuvende-v1.2.5.apk` + `EvlatGuvende-Release.apk` OTA yolları korundu; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.5 Yenilikleri:**
+  1. **Çift Ekran Koruması & İki Kez Veli PIN Hatasının Kökten Çözümü (`OverlayLockManager.kt`, `GuardianRepository.kt`, `GuardianAccessibilityService.kt`, `GuardianMonitorService.kt`, `MainActivity.kt`, `ChildDashboardScreen.kt`):**
+     - `GuardianRepository.isAppInForeground` ve `OverlayLockManager.presentUnifiedLock()` ile uygulama ön plandayken yalnızca Compose `DeviceLockedScreen` gösterilir (`hideIfNotTamper`), başka uygulama ön plandayken ise tek bir birleşik `OverlayLockManager` penceresi açılır (arka planda ikinci bir kilit `MainActivity` penceresi başlatılmaz).
+     - `OverlayLockManager` içinde `renderedTamperPinMode` kontrolü düzeltilerek tamper vs normal kilit geçişinde eski pencerenin kalıp yanlış handler çalıştırması önlendi; `isTamperProtectedNow()` cihaz zaten normal kilitliyken veya OTA kurulum penceresi açıkken ek tamper PIN penceresi açmaz.
+     - `unlockTamperWithPin` esnek PIN eşlemesiyle birleştirildi; `ChildDashboardScreen` üzerinden *"Veli Girişi"* geçildiğinde `2 dakikalık` bakım penceresi otomatik açılır ve `unlockByParentPin` `persistConfig(immediate = true)` ile diske anlık yazar.
+  2. **Gerçek Android `PackageInstaller.Session` OTA Kurulumu & Sürüm Bazlı APK (`OtaUpdateManager.kt`, `AndroidManifest.xml`, `MainActivity.kt`, `.github/workflows/release-apk.yml`, `server/version.json`, `server/server.js`, `docs/index.html`):**
+     - `OtaUpdateManager.downloadAndInstall()` sürüm bazlı dosya (`EvlatGuvende-v39.apk`) indirip eski `.apk` kalıntılarını siler; kurulumu `PackageInstaller.Session` + `OtaInstallReceiver` üzerinden başlatır ve `STATUS_SUCCESS` gelmeden `availableUpdate`/bildirimi silmez.
+     - `allowTemporaryOtaBypass()` süresi 180 sn'ye çıkarıldı ve aktif OTA kurulumunda `PackageInstaller` paketleri bloklanmaz/tamper'a takılmaz.
+     - GitHub Releases hem `EvlatGuvende-v1.2.5.apk` hem geriye dönük `EvlatGuvende-Release.apk` varlıklarını yükler; `version.json` ve `/download/kalkanrehber.apk` sürüm bazlı benzersiz APK linkine (`EvlatGuvende-v1.2.5.apk`) yönlenir.
+  3. **Ekranda Doğrudan Sürüm Doğrulaması (`ParentDashboardScreen.kt`, `ChildDashboardScreen.kt`):**
+     - Veli `TopAppBar` alt satırında (`... • v1.2.5`) ve Çocuk `ChildMinimalGhostScreen` başlığında (`EvlatGüvende • v1.2.5`) cihazda aktif çalışan sürüm doğrudan gösterilir (`GuardianCoreTest`: `40/40 PASS`, `test_server.js`: `ALL MULTI-DEVICE SERVER TESTS PASSED`).
 - **v1.2.4 Yenilikleri:**
   1. **Çocuk Bekleme Ekranında Gerçek Uygulama Logosu (`ChildDashboardScreen.kt`):**
      - `ChildMinimalGhostScreen` içinde Material `Icons.Default.VerifiedUser` yerine `R.mipmap.ic_launcher_round` / `ic_launcher` gerçek başlatıcı logosu `86.dp` dairesel çerçevede (`CircleShape` + durum halkası) render edildi.

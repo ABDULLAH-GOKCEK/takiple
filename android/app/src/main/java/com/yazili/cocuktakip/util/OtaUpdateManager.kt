@@ -1,13 +1,17 @@
 package com.yazili.cocuktakip.util
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.model.OtaUpdateInfo
 import okhttp3.Call
@@ -43,6 +47,27 @@ class OtaDownloadHandle {
     fun cancel() {
         cancelled.set(true)
         runCatching { activeCall?.cancel() }
+    }
+}
+
+interface OtaInstallCallback {
+    fun onStatusMessage(message: String)
+    fun onInstalled()
+    fun onAwaitingExternalInstaller(message: String)
+    fun onFailed(errorMessage: String)
+}
+
+/**
+ * Android PackageInstaller.Session sonucunu (onay isteği / başarı / iptal / hata)
+ * yakalayarak gerçek kurulum durumunu OtaUpdateManager'a iletir.
+ */
+class OtaInstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        if (context == null || intent == null) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val statusMsg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        val confirmIntent = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+        OtaUpdateManager.dispatchInstallResult(context, status, statusMsg, confirmIntent)
     }
 }
 
@@ -265,23 +290,95 @@ object OtaUpdateManager {
         }
     }
 
+    fun versionedApkFileName(versionCode: Long): String {
+        val tag = if (versionCode > 0L) "v$versionCode" else "latest"
+        return "EvlatGuvende-$tag.apk"
+    }
+
+    fun mapInstallFailureMessage(status: Int, rawMessage: String?): String {
+        val detail = rawMessage?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        return when (status) {
+            PackageInstaller.STATUS_FAILURE_ABORTED ->
+                "Kurulum kullanıcı tarafından iptal edildi. Güncelleme Kontrol üzerinden tekrar kurabilirsiniz."
+            PackageInstaller.STATUS_FAILURE_BLOCKED ->
+                "Cihaz politikası veya bilinmeyen kaynak kısıtı kurulumu engelledi$detail."
+            PackageInstaller.STATUS_FAILURE_CONFLICT ->
+                "İmza veya paket çakışması nedeniyle kurulum yapılamadı$detail."
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+                "APK paketi bu cihazla uyumlu değil$detail."
+            PackageInstaller.STATUS_FAILURE_INVALID ->
+                "İndirilen APK paketi bozuk veya geçersiz$detail."
+            PackageInstaller.STATUS_FAILURE_STORAGE ->
+                "Cihazda güncelleme kurulumu için yeterli depolama alanı yok$detail."
+            else ->
+                "Kurulum tamamlanamadı$detail. 'Tarayıcıdan İndir' seçeneğini deneyebilirsiniz."
+        }
+    }
+
+    @Volatile
+    private var activeInstallCallback: OtaInstallCallback? = null
+
+    fun clearInstallCallback() {
+        activeInstallCallback = null
+    }
+
+    internal fun dispatchInstallResult(
+        context: Context,
+        status: Int,
+        rawMessage: String?,
+        confirmIntent: Intent?
+    ) {
+        val cb = activeInstallCallback
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                GuardianRepository.get(context).allowTemporaryOtaBypass()
+                if (confirmIntent != null) {
+                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    mainHandler.post {
+                        cb?.onStatusMessage("Sistem kurulum onayı açıldı; lütfen ekranda 'Yükle / Güncelle'ye dokunun.")
+                        runCatching { context.startActivity(confirmIntent) }.onFailure { err ->
+                            cb?.onFailed("Kurulum onay penceresi açılamadı: ${err.localizedMessage ?: "Hata"}")
+                        }
+                    }
+                } else {
+                    mainHandler.post { cb?.onFailed("Sistem kurulum onayı başlatılamadı.") }
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                GuardianRepository.get(context).dismissAvailableUpdate(installLaunched = true)
+                activeInstallCallback = null
+                mainHandler.post { cb?.onInstalled() }
+            }
+            else -> {
+                val errMsg = mapInstallFailureMessage(status, rawMessage)
+                activeInstallCallback = null
+                mainHandler.post { cb?.onFailed(errMsg) }
+            }
+        }
+    }
+
     fun downloadAndInstall(
         context: Context,
         apkUrl: String,
         expectedVersionCode: Long = 0L,
         onProgress: (OtaDownloadProgress) -> Unit,
-        onError: (String) -> Unit,
-        onCompleted: () -> Unit,
+        installCallback: OtaInstallCallback,
         onCancelled: () -> Unit = {}
     ): OtaDownloadHandle {
         val handle = OtaDownloadHandle()
         val installedCode = currentVersionCode(context)
         executor.execute {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "KalkanRehber-update.apk")
+            val targetName = versionedApkFileName(expectedVersionCode)
+            updatesDir.listFiles()?.forEach { oldFile ->
+                if (oldFile.name != targetName && oldFile.name.endsWith(".apk", ignoreCase = true)) {
+                    runCatching { oldFile.delete() }
+                }
+            }
+            val outFile = File(updatesDir, targetName)
             try {
                 val sep = if (apkUrl.contains("?")) "&" else "?"
-                val bustedUrl = if (apkUrl.contains("github.com", ignoreCase = true)) apkUrl else "$apkUrl${sep}t=${System.currentTimeMillis()}"
+                val bustedUrl = "$apkUrl${sep}v=${expectedVersionCode.coerceAtLeast(1L)}&t=${System.currentTimeMillis()}"
                 val req = Request.Builder()
                     .url(bustedUrl)
                     .header("Cache-Control", "no-cache, no-store")
@@ -295,16 +392,16 @@ object OtaUpdateManager {
                         return@execute
                     }
                     if (!resp.isSuccessful) {
-                        mainHandler.post { onError("APK indirilemedi (HTTP ${resp.code})") }
+                        mainHandler.post { installCallback.onFailed("APK indirilemedi (HTTP ${resp.code})") }
                         return@execute
                     }
                     val cType = resp.header("Content-Type").orEmpty().lowercase()
                     if (cType.contains("text/html")) {
-                        mainHandler.post { onError("Sunucudan geçersiz APK yanıtı alındı; biraz sonra tekrar deneyin.") }
+                        mainHandler.post { installCallback.onFailed("Sunucudan geçersiz APK yanıtı alındı; biraz sonra tekrar deneyin.") }
                         return@execute
                     }
                     val body = resp.body ?: run {
-                        mainHandler.post { onError("Boş güncelleme dosyası") }
+                        mainHandler.post { installCallback.onFailed("Boş güncelleme dosyası") }
                         return@execute
                     }
                     val total = body.contentLength()
@@ -358,7 +455,7 @@ object OtaUpdateManager {
                 }
                 if (pkgInfo == null || pkgInfo.packageName != context.packageName) {
                     runCatching { outFile.delete() }
-                    mainHandler.post { onError("İndirilen dosya geçerli bir EvlatGüvende APK paketi değil.") }
+                    mainHandler.post { installCallback.onFailed("İndirilen dosya geçerli bir EvlatGüvende APK paketi değil.") }
                     return@execute
                 }
                 val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -370,21 +467,24 @@ object OtaUpdateManager {
                     val archiveName = pkgInfo.versionName ?: archiveCode.toString()
                     runCatching { outFile.delete() }
                     mainHandler.post {
-                        onError("Yeni sürüm APK derlemesi henüz hazırlanıyor (sunucudaki: v$archiveName #$archiveCode, cihazdaki: #$installedCode). Birkaç dakika sonra tekrar deneyin.")
+                        installCallback.onFailed("Yeni sürüm APK derlemesi henüz hazırlanıyor (sunucudaki: v$archiveName #$archiveCode, cihazdaki: #$installedCode). Birkaç dakika sonra tekrar deneyin.")
                     }
                     return@execute
                 }
 
                 mainHandler.post {
                     GuardianRepository.get(context).allowTemporaryOtaBypass()
-                    launchApkInstaller(context, outFile, onError, onCompleted)
+                    installCallback.onStatusMessage("v${pkgInfo.versionName ?: archiveCode} paketi hazırlanıyor...")
                 }
+                launchApkInstaller(context, outFile, installCallback)
             } catch (e: Exception) {
                 runCatching { outFile.delete() }
                 if (handle.isCancelled()) {
                     mainHandler.post { onCancelled() }
                 } else {
-                    mainHandler.post { onError("İndirme zaman aşımına uğradı veya kesildi (${e.localizedMessage ?: "Bağlantı hatası"}). İsterseniz 'Tarayıcıdan İndir' butonunu kullanabilirsiniz.") }
+                    mainHandler.post {
+                        installCallback.onFailed("İndirme zaman aşımına uğradı veya kesildi (${e.localizedMessage ?: "Bağlantı hatası"}). İsterseniz 'Tarayıcıdan İndir' butonunu kullanabilirsiniz.")
+                    }
                 }
             }
         }
@@ -394,35 +494,82 @@ object OtaUpdateManager {
     private fun launchApkInstaller(
         context: Context,
         apkFile: File,
-        onError: (String) -> Unit,
-        onCompleted: () -> Unit
+        installCallback: OtaInstallCallback
     ) {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-                val permIntent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(permIntent)
-                onError("Önce 'Bilinmeyen uygulamaları yükle' iznini açıp 'İndir ve Güncelle'ye tekrar dokunun.")
-                return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            mainHandler.post {
+                runCatching { context.startActivity(permIntent) }
+                installCallback.onFailed("Önce 'Bilinmeyen uygulamaları yükle' iznini açıp 'İndir ve Güncelle'ye tekrar dokunun.")
+            }
+            return
+        }
 
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        activeInstallCallback = installCallback
+        var session: PackageInstaller.Session? = null
+        try {
+            val packageInstaller = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
             }
-            context.startActivity(installIntent)
-            onCompleted()
-        } catch (e: Exception) {
-            onError("Kurulum başlatılamadı: ${e.localizedMessage ?: "Hata"}")
+            val sessionId = packageInstaller.createSession(params)
+            session = packageInstaller.openSession(sessionId)
+            session.openWrite("evlatguvende_ota", 0L, apkFile.length()).use { out ->
+                apkFile.inputStream().use { input ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        out.write(buf, 0, read)
+                    }
+                }
+                session.fsync(out)
+            }
+            val callbackIntent = Intent(context, OtaInstallReceiver::class.java)
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val statusPendingIntent = PendingIntent.getBroadcast(context, sessionId, callbackIntent, piFlags)
+            session.commit(statusPendingIntent.intentSender)
+            session.close()
+            session = null
+            mainHandler.post {
+                installCallback.onStatusMessage("Kurulum başlatıldı; sistem penceresinde 'Güncelle / Yükle'yi onaylayın.")
+            }
+        } catch (_: Exception) {
+            runCatching { session?.abandon() }
+            activeInstallCallback = null
+            try {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                mainHandler.post {
+                    context.startActivity(installIntent)
+                    installCallback.onAwaitingExternalInstaller(
+                        "Sistem yükleyicisi açıldı. Ekranda 'Güncelle'yi onayladıktan sonra uygulama yeni sürüme geçecektir."
+                    )
+                }
+            } catch (e2: Exception) {
+                mainHandler.post {
+                    installCallback.onFailed("Kurulum başlatılamadı: ${e2.localizedMessage ?: "Hata"}")
+                }
+            }
         }
     }
 }

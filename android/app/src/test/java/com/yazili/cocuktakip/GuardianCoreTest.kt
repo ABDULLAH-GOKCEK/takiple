@@ -898,4 +898,23 @@ class GuardianCoreTest {
         assertTrue(handle.isCancelled())
         assertEquals("23.7 MB", OtaUpdateManager.formatByteSizeMb(24_851_251L))
     }
+
+    @Test
+    fun `v125 versioned apk filename and PackageInstaller status mapping work`() {
+        assertEquals("EvlatGuvende-v39.apk", OtaUpdateManager.versionedApkFileName(39L))
+        assertEquals("EvlatGuvende-latest.apk", OtaUpdateManager.versionedApkFileName(0L))
+
+        val aborted = OtaUpdateManager.mapInstallFailureMessage(
+            android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED,
+            null
+        )
+        assertTrue(aborted.contains("iptal", ignoreCase = true))
+
+        val conflict = OtaUpdateManager.mapInstallFailureMessage(
+            android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT,
+            "INSTALL_FAILED_VERSION_DOWNGRADE"
+        )
+        assertTrue(conflict.contains("çakışma", ignoreCase = true))
+        assertTrue(conflict.contains("INSTALL_FAILED_VERSION_DOWNGRADE"))
+    }
 }

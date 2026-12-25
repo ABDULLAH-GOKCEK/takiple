@@ -31,9 +31,11 @@ import com.yazili.cocuktakip.ui.parent.ParentDashboardScreen
 import com.yazili.cocuktakip.ui.setup.SetupAndPairingScreen
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
+import com.yazili.cocuktakip.service.OverlayLockManager
 import com.yazili.cocuktakip.ui.theme.*
 import com.yazili.cocuktakip.util.OtaDownloadHandle
 import com.yazili.cocuktakip.util.OtaDownloadProgress
+import com.yazili.cocuktakip.util.OtaInstallCallback
 import com.yazili.cocuktakip.util.OtaUpdateManager
 import com.yazili.cocuktakip.util.LicenseStatus
 
@@ -222,8 +224,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        runCatching { repo.refreshPermissions() }
-        runCatching { repo.checkDailyLicenseRenewalNotification() }
+        if (::repo.isInitialized) {
+            repo.isAppInForeground = true
+            OverlayLockManager.hideIfNotTamper(this)
+            runCatching { repo.refreshPermissions() }
+            runCatching { repo.checkDailyLicenseRenewalNotification() }
+        }
+    }
+
+    override fun onPause() {
+        if (::repo.isInitialized) {
+            repo.isAppInForeground = false
+        }
+        super.onPause()
     }
 }
 
@@ -572,11 +585,15 @@ private fun OtaUpdateDialog(
     val context = LocalContext.current
     var downloading by remember { mutableStateOf(false) }
     var progressState by remember { mutableStateOf<OtaDownloadProgress?>(null) }
+    var installStatusMsg by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var activeHandle by remember { mutableStateOf<OtaDownloadHandle?>(null) }
 
     DisposableEffect(Unit) {
-        onDispose { activeHandle?.cancel() }
+        onDispose {
+            activeHandle?.cancel()
+            OtaUpdateManager.clearInstallCallback()
+        }
     }
 
     AlertDialog(
@@ -585,6 +602,7 @@ private fun OtaUpdateDialog(
                 activeHandle?.cancel()
                 downloading = false
             }
+            OtaUpdateManager.clearInstallCallback()
             onDismiss(false)
         },
         title = { Text("🚀 Güncelleme Mevcut (v${info.versionName})", fontWeight = FontWeight.Bold, color = NavyPrimary) },
@@ -620,6 +638,9 @@ private fun OtaUpdateDialog(
                         Text("İndiriliyor: $dlMb", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
                     }
                 }
+                if (!installStatusMsg.isNullOrBlank()) {
+                    Text(installStatusMsg!!, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SafeGreen)
+                }
                 if (!errorMsg.isNullOrBlank()) {
                     Text(errorMsg!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
@@ -627,6 +648,7 @@ private fun OtaUpdateDialog(
                     onClick = {
                         activeHandle?.cancel()
                         downloading = false
+                        OtaUpdateManager.clearInstallCallback()
                         runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
@@ -637,7 +659,7 @@ private fun OtaUpdateDialog(
                     },
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                 ) {
-                    Text("🌐 Tarayıcıdan İndir (Yedek APK Bağlantısı)", fontSize = 11.5.sp, color = NavyPrimary)
+                    Text("🌐 Tarayıcıdan İndir (v${info.versionName} APK)", fontSize = 11.5.sp, color = NavyPrimary)
                 }
             }
         },
@@ -646,25 +668,43 @@ private fun OtaUpdateDialog(
                 onClick = {
                     downloading = true
                     progressState = null
+                    installStatusMsg = null
                     errorMsg = null
                     activeHandle = OtaUpdateManager.downloadAndInstall(
                         context = context,
                         apkUrl = info.downloadUrl,
                         expectedVersionCode = info.versionCode,
                         onProgress = { prog -> progressState = prog },
-                        onError = { err ->
-                            downloading = false
-                            activeHandle = null
-                            errorMsg = err
-                        },
-                        onCompleted = {
-                            downloading = false
-                            activeHandle = null
-                            onDismiss(true)
+                        installCallback = object : OtaInstallCallback {
+                            override fun onStatusMessage(message: String) {
+                                downloading = false
+                                installStatusMsg = message
+                            }
+
+                            override fun onInstalled() {
+                                downloading = false
+                                activeHandle = null
+                                installStatusMsg = "✅ Güncelleme kuruldu (v${info.versionName})."
+                                onDismiss(true)
+                            }
+
+                            override fun onAwaitingExternalInstaller(message: String) {
+                                downloading = false
+                                activeHandle = null
+                                installStatusMsg = message
+                            }
+
+                            override fun onFailed(errorMessage: String) {
+                                downloading = false
+                                activeHandle = null
+                                installStatusMsg = null
+                                errorMsg = errorMessage
+                            }
                         },
                         onCancelled = {
                             downloading = false
                             activeHandle = null
+                            installStatusMsg = null
                         }
                     )
                 },
@@ -680,6 +720,7 @@ private fun OtaUpdateDialog(
                         activeHandle?.cancel()
                         downloading = false
                     }
+                    OtaUpdateManager.clearInstallCallback()
                     onDismiss(false)
                 }
             ) {

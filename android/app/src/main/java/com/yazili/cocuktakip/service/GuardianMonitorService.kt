@@ -165,7 +165,7 @@ class GuardianMonitorService : Service() {
                     repo.incrementUsageMinute(lastForegroundPkg)
                     val curState = repo.state.value
                     if (curState.isDeviceLocked && !curState.autoLockSuppressed && !curState.isManualUnlocked && !OverlayLockManager.isPowerMenuSuppressed()) {
-                        OverlayLockManager.showLock(this@GuardianMonitorService, curState.lockReason)
+                        OverlayLockManager.presentUnifiedLock(this@GuardianMonitorService, curState.lockReason, repo)
                     }
                 }
             }
@@ -295,15 +295,7 @@ class GuardianMonitorService : Service() {
             if (blocked) {
                 if (curState.isDeviceLocked) {
                     val lockMsg = reason ?: curState.lockReason.ifBlank { "Cihaz veli tarafından kilitlendi" }
-                    OverlayLockManager.showLock(this, lockMsg)
-                    if (!OverlayLockManager.isShowing() && !OverlayLockManager.isPowerMenuSuppressed() && (currentPkg != lastWarnedPkg || now - lastWarnedMs > 2500L)) {
-                        lastWarnedPkg = currentPkg
-                        lastWarnedMs = now
-                        val lockIntent = Intent(this, com.yazili.cocuktakip.MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                        }
-                        startActivity(lockIntent)
-                    }
+                    OverlayLockManager.presentUnifiedLock(this, lockMsg, repo)
                 } else if (currentPkg != lastWarnedPkg || now - lastWarnedMs > 4000L) {
                     lastWarnedPkg = currentPkg
                     lastWarnedMs = now
