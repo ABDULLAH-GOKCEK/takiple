@@ -462,15 +462,18 @@ class GuardianRepository private constructor(private val appContext: Context) {
     @Volatile
     private var otaInstallBypassUntilMs: Long = 0L
 
-    fun allowTemporaryOtaBypass(durationMs: Long = 180_000L) {
+    fun allowTemporaryOtaBypass(durationMs: Long = 300_000L) {
         val until = System.currentTimeMillis() + durationMs
         otaInstallBypassUntilMs = maxOf(otaInstallBypassUntilMs, until)
         _state.update {
             it.copy(tamperBypassUntilMs = maxOf(it.tamperBypassUntilMs, until))
         }
+        runCatching { OverlayLockManager.hideIfNotTamper(appContext) }
+        runCatching { OverlayLockManager.hideSmartAppWarning(appContext) }
     }
 
-    fun isOtaInstallBypassActive(): Boolean = System.currentTimeMillis() < otaInstallBypassUntilMs
+    fun isOtaInstallBypassActive(): Boolean =
+        System.currentTimeMillis() < maxOf(otaInstallBypassUntilMs, _state.value.tamperBypassUntilMs)
 
     private fun handleDiscoveredUpdate(
         info: OtaUpdateInfo?,
@@ -3945,8 +3948,16 @@ class GuardianRepository private constructor(private val appContext: Context) {
             return false to null
         }
 
-        // Aktif OTA güncelleme kurulumu sırasında sistem paket yükleyici engellenmez
-        if (isOtaInstallBypassActive() && (packageName.contains("packageinstaller") || packageName == "com.android.vending")) {
+        // Aktif OTA güncelleme kurulumu sırasında sistem paket yükleyici, Play Protect, Ayarlar ve tarayıcı engellenmez
+        if (isOtaInstallBypassActive() && (
+                packageName.contains("packageinstaller") ||
+                    packageName == "com.android.vending" ||
+                    packageName == "com.android.settings" ||
+                    packageName == "com.miui.securitycenter" ||
+                    packageName == "com.samsung.android.lool" ||
+                    isBrowserPackage(packageName)
+                )
+        ) {
             return false to null
         }
 

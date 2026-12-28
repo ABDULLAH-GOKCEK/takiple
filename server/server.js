@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 42,
-    versionName: "1.2.8",
+    versionCode: 43,
+    versionName: "1.2.9",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.0.0 Resmi Lansman (Yapı 42): Yeni Nesil Dinamik Veli Paneli ve 6 Alt Ekran, Sade Çocuk Ekranı, Ders Modunda Sahte Bildirim Engelleme ve KVKK Gizlilik Politikası.",
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 43): Çocuk ve Veli cihazlarında doğrudan sistem yükleyicisi ve kurulum izni düzeltmesi ile tek dokunuşta OTA güncellemesi.",
     mandatory: false,
   };
   let merged = { ...fallback };

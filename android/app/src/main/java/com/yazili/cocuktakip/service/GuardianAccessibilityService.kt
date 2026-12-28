@@ -142,14 +142,18 @@ class GuardianAccessibilityService : AccessibilityService() {
                 val sb = StringBuilder()
                 collectVisibleTexts(rootCheck, sb, maxNodes = 80, maxChars = 900)
                 val screenText = sb.toString().lowercase()
-                val isInstallerPkg = pkg.contains("packageinstaller")
+                val isOtaAllowedPkg = pkg.contains("packageinstaller") ||
+                    pkg == "com.android.vending" ||
+                    pkg == "com.android.settings" ||
+                    pkg == "com.miui.securitycenter" ||
+                    pkg == "com.samsung.android.lool"
                 val hasUninstallWord = screenText.contains("kaldır") ||
                     screenText.contains("kaldir") ||
                     screenText.contains("uninstall") ||
                     screenText.contains("devre dışı") ||
                     screenText.contains("devre disi") ||
                     screenText.contains("disable")
-                if (isInstallerPkg && repo.isOtaInstallBypassActive() && !hasUninstallWord) {
+                if (isOtaAllowedPkg && repo.isOtaInstallBypassActive() && !hasUninstallWord) {
                     return
                 }
                 val touchesApp = screenText.contains("evlatgüvende") ||

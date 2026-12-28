@@ -369,6 +369,7 @@ object OtaUpdateManager {
     ): OtaDownloadHandle {
         val handle = OtaDownloadHandle()
         val installedCode = currentVersionCode(context)
+        runCatching { GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L) }
         executor.execute {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             val targetName = versionedApkFileName(expectedVersionCode)
@@ -379,67 +380,80 @@ object OtaUpdateManager {
             }
             val outFile = File(updatesDir, targetName)
             try {
-                val sep = if (apkUrl.contains("?")) "&" else "?"
-                val bustedUrl = "$apkUrl${sep}v=${expectedVersionCode.coerceAtLeast(1L)}&t=${System.currentTimeMillis()}"
-                val req = Request.Builder()
-                    .url(bustedUrl)
-                    .header("Cache-Control", "no-cache, no-store")
-                    .build()
-                val call = downloadClient.newCall(req)
-                handle.attachCall(call)
-                call.execute().use { resp ->
-                    if (handle.isCancelled()) {
-                        runCatching { outFile.delete() }
-                        mainHandler.post { onCancelled() }
-                        return@execute
-                    }
-                    if (!resp.isSuccessful) {
-                        mainHandler.post { installCallback.onFailed("APK indirilemedi (HTTP ${resp.code})") }
-                        return@execute
-                    }
-                    val cType = resp.header("Content-Type").orEmpty().lowercase()
-                    if (cType.contains("text/html")) {
-                        mainHandler.post { installCallback.onFailed("Sunucudan geçersiz APK yanıtı alındı; biraz sonra tekrar deneyin.") }
-                        return@execute
-                    }
-                    val body = resp.body ?: run {
-                        mainHandler.post { installCallback.onFailed("Boş güncelleme dosyası") }
-                        return@execute
-                    }
-                    val total = body.contentLength()
-                    var downloaded = 0L
-                    var lastPct = -1
-                    var lastUiBytes = 0L
-                    body.byteStream().use { input ->
-                        FileOutputStream(outFile).use { output ->
-                            val buf = ByteArray(16 * 1024)
-                            while (true) {
-                                if (handle.isCancelled()) {
-                                    throw java.io.InterruptedIOException("İndirme kullanıcı tarafından iptal edildi.")
-                                }
-                                val read = input.read(buf)
-                                if (read <= 0) break
-                                output.write(buf, 0, read)
-                                downloaded += read
-                                if (total > 0L) {
-                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                                    if (pct != lastPct || downloaded - lastUiBytes >= 512 * 1024L) {
-                                        lastPct = pct
+                // Daha önce aynı sürüm başarıyla indirildiyse tekrar 24 MB indirmeden doğrudan yükleyiciyi aç
+                val cachedInfo = if (outFile.exists() && outFile.length() > 1_000_000L) {
+                    runCatching { context.packageManager.getPackageArchiveInfo(outFile.absolutePath, 0) }.getOrNull()
+                } else null
+                val cachedCode = cachedInfo?.let {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong()
+                } ?: 0L
+                val cacheValid = cachedInfo != null &&
+                    cachedInfo.packageName == context.packageName &&
+                    isDownloadedApkNewer(cachedCode, installedCode, expectedVersionCode)
+
+                if (!cacheValid) {
+                    val sep = if (apkUrl.contains("?")) "&" else "?"
+                    val bustedUrl = "$apkUrl${sep}v=${expectedVersionCode.coerceAtLeast(1L)}&t=${System.currentTimeMillis()}"
+                    val req = Request.Builder()
+                        .url(bustedUrl)
+                        .header("Cache-Control", "no-cache, no-store")
+                        .build()
+                    val call = downloadClient.newCall(req)
+                    handle.attachCall(call)
+                    call.execute().use { resp ->
+                        if (handle.isCancelled()) {
+                            runCatching { outFile.delete() }
+                            mainHandler.post { onCancelled() }
+                            return@execute
+                        }
+                        if (!resp.isSuccessful) {
+                            mainHandler.post { installCallback.onFailed("APK indirilemedi (HTTP ${resp.code})") }
+                            return@execute
+                        }
+                        val cType = resp.header("Content-Type").orEmpty().lowercase()
+                        if (cType.contains("text/html")) {
+                            mainHandler.post { installCallback.onFailed("Sunucudan geçersiz APK yanıtı alındı; biraz sonra tekrar deneyin.") }
+                            return@execute
+                        }
+                        val body = resp.body ?: run {
+                            mainHandler.post { installCallback.onFailed("Boş güncelleme dosyası") }
+                            return@execute
+                        }
+                        val total = body.contentLength()
+                        var downloaded = 0L
+                        var lastPct = -1
+                        var lastUiBytes = 0L
+                        body.byteStream().use { input ->
+                            FileOutputStream(outFile).use { output ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    if (handle.isCancelled()) {
+                                        throw java.io.InterruptedIOException("İndirme kullanıcı tarafından iptal edildi.")
+                                    }
+                                    val read = input.read(buf)
+                                    if (read <= 0) break
+                                    output.write(buf, 0, read)
+                                    downloaded += read
+                                    if (total > 0L) {
+                                        val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                        if (pct != lastPct || downloaded - lastUiBytes >= 512 * 1024L) {
+                                            lastPct = pct
+                                            lastUiBytes = downloaded
+                                            val snap = OtaDownloadProgress(pct, downloaded, total)
+                                            mainHandler.post { onProgress(snap) }
+                                        }
+                                    } else if (downloaded - lastUiBytes >= 256 * 1024L) {
                                         lastUiBytes = downloaded
-                                        val snap = OtaDownloadProgress(pct, downloaded, total)
+                                        val snap = OtaDownloadProgress(null, downloaded, -1L)
                                         mainHandler.post { onProgress(snap) }
                                     }
-                                } else if (downloaded - lastUiBytes >= 256 * 1024L) {
-                                    lastUiBytes = downloaded
-                                    val snap = OtaDownloadProgress(null, downloaded, -1L)
-                                    mainHandler.post { onProgress(snap) }
                                 }
                             }
                         }
-                    }
-                    if (total <= 0L && downloaded > 0L) {
-                        val snap = OtaDownloadProgress(100, downloaded, downloaded)
-                        mainHandler.post { onProgress(snap) }
+                        if (total <= 0L && downloaded > 0L) {
+                            val snap = OtaDownloadProgress(100, downloaded, downloaded)
+                            mainHandler.post { onProgress(snap) }
+                        }
                     }
                 }
 
@@ -474,9 +488,9 @@ object OtaUpdateManager {
                     return@execute
                 }
 
+                GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L)
                 mainHandler.post {
-                    GuardianRepository.get(context).allowTemporaryOtaBypass()
-                    installCallback.onStatusMessage("v${pkgInfo.versionName ?: archiveCode} paketi hazırlanıyor...")
+                    installCallback.onStatusMessage("v${pkgInfo.versionName ?: archiveCode} sistem yükleyicisi açılıyor...")
                 }
                 launchApkInstaller(context, outFile, installCallback)
             } catch (e: Exception) {
@@ -499,6 +513,7 @@ object OtaUpdateManager {
         installCallback: OtaInstallCallback
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L)
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")
@@ -512,6 +527,41 @@ object OtaUpdateManager {
             return
         }
 
+        // Ön plandan doğrudan FileProvider ACTION_VIEW başlatmak Android 12-15 arka plan (BAL) kısıtlarına takılmaz.
+        try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            mainHandler.post {
+                GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L)
+                runCatching {
+                    context.startActivity(installIntent)
+                    installCallback.onAwaitingExternalInstaller(
+                        "Sistem yükleyicisi açıldı. Açılan pencerede 'Güncelle' (veya Play Protect çıkarsa 'Yine de yükle') onaylayın."
+                    )
+                }.onFailure {
+                    launchPackageInstallerSession(context, apkFile, installCallback)
+                }
+            }
+        } catch (_: Exception) {
+            launchPackageInstallerSession(context, apkFile, installCallback)
+        }
+    }
+
+    private fun launchPackageInstallerSession(
+        context: Context,
+        apkFile: File,
+        installCallback: OtaInstallCallback
+    ) {
         activeInstallCallback = installCallback
         var session: PackageInstaller.Session? = null
         try {
@@ -548,29 +598,11 @@ object OtaUpdateManager {
             mainHandler.post {
                 installCallback.onStatusMessage("Kurulum başlatıldı; sistem penceresinde 'Güncelle / Yükle'yi onaylayın.")
             }
-        } catch (_: Exception) {
+        } catch (e2: Exception) {
             runCatching { session?.abandon() }
             activeInstallCallback = null
-            try {
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    apkFile
-                )
-                val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                mainHandler.post {
-                    context.startActivity(installIntent)
-                    installCallback.onAwaitingExternalInstaller(
-                        "Sistem yükleyicisi açıldı. Ekranda 'Güncelle'yi onayladıktan sonra uygulama yeni sürüme geçecektir."
-                    )
-                }
-            } catch (e2: Exception) {
-                mainHandler.post {
-                    installCallback.onFailed("Kurulum başlatılamadı: ${e2.localizedMessage ?: "Hata"}")
-                }
+            mainHandler.post {
+                installCallback.onFailed("Kurulum başlatılamadı: ${e2.localizedMessage ?: "Hata"}")
             }
         }
     }

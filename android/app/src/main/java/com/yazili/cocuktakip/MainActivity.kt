@@ -566,6 +566,7 @@ private fun OtaUpdateDialog(
                         activeHandle?.cancel()
                         downloading = false
                         OtaUpdateManager.clearInstallCallback()
+                        GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L)
                         runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))

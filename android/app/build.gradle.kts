@@ -12,7 +12,7 @@ android {
         applicationId = "com.yazili.cocuktakip"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
+        versionCode = 43
         versionName = "1.0.0"
         resourceConfigurations += listOf("tr", "en", "ar")
         ndk {
