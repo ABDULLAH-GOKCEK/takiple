@@ -1,4 +1,4 @@
-name: Build and Release APK
+name: Build and Release APK and AAB
 
 on:
   push:
@@ -29,17 +29,19 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./android/gradlew
 
-      - name: Build Release APK
+      - name: Build Release APK and AAB
         working-directory: ./android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Rename APK and Read Version
+      - name: Rename Artifacts and Read Version
         id: meta
         run: |
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          AAB_PATH=$(find android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
           VERSION=$(node -p "require('fs').readFileSync('android/app/build.gradle.kts','utf8').match(/versionName\s*=\s*\x22([^\x22]+)\x22/)[1]")
           cp "$APK_PATH" EvlatGuvende-Release.apk
           cp "$APK_PATH" "EvlatGuvende-v$VERSION.apk"
+          cp "$AAB_PATH" EvlatGuvende-Release.aab
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
@@ -51,3 +53,4 @@ jobs:
           files: |
             EvlatGuvende-v${{ steps.meta.outputs.version }}.apk
             EvlatGuvende-Release.apk
+            EvlatGuvende-Release.aab

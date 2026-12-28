@@ -161,7 +161,9 @@ object OtaUpdateManager {
         if (remoteCode <= currentCode || remoteName.isBlank() || !(apkAvailable || hasHttpUrl)) {
             return false
         }
-        if (currentName.isNotBlank() && compareVersionNames(remoteName, currentName) < 0) {
+        // Resmi v1.0.0 (Yapı 42+) geçişi hariç, uzak versionName mevcut sürümden eskiyse döngüyü önle.
+        val isOfficialV1Launch = remoteName.trim().removePrefix("v") == "1.0.0" && remoteCode >= 42L
+        if (!isOfficialV1Launch && currentName.isNotBlank() && compareVersionNames(remoteName, currentName) < 0) {
             return false
         }
         return true

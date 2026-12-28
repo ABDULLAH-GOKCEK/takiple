@@ -228,7 +228,22 @@ data class EducationTaskConfig(
     val allowedEduPackages: List<String> = emptyList(),
     val customEduUrl: String = "",
     val physicalTaskEnabled: Boolean = false,
-    val physicalTaskTitle: String = "Kitap okuma (en az 20 sayfa)"
+    val physicalTaskTitle: String = "Kitap okuma (en az 20 sayfa)",
+    val studyRewardEntertainmentMinutes: Int = 20,
+    val studyRewardSocialMinutes: Int = 10,
+    val studyRewardGameMinutes: Int = 15,
+    val voiceEndMessageEnabled: Boolean = true
+)
+
+data class ExtraTimeRequest(
+    val id: String,
+    val childId: String,
+    val childName: String,
+    val deviceId: String = "",
+    val requestedMinutes: Int = 15,
+    val reason: String = "Ek süre talebi",
+    val status: RewardStatus = RewardStatus.PENDING,
+    val requestedAt: Long = System.currentTimeMillis()
 )
 
 data class EduPortalSite(
@@ -517,7 +532,11 @@ data class ChildDeviceInfo(
     val formFactor: DeviceFormFactor = DeviceFormFactor.PHONE,
     // v3.2.0 (Madde 1+15): Canlı geri sayım ve çevrimiçi durumu
     val remainingSecondsToday: Int = -1,
-    val lastSeenOnlineMs: Long = 0L
+    val lastSeenOnlineMs: Long = 0L,
+    // v1.0.0: Canlı cihaz izin sağlığı (Veli sağlık şeridi)
+    val accessibilityOk: Boolean = true,
+    val locationOk: Boolean = true,
+    val batteryOptOk: Boolean = true
 ) {
     /** Madde 1: Veli kartında gerçek zamanlı akan kalan ekran süresi (saniye). */
     val liveRemainingSeconds: Int
@@ -593,6 +612,7 @@ data class ChildProfile(
     val eduRedirectCompletedDateKey: String = "",
     val physicalTaskCompletedRequested: Boolean = false,
     val entertainmentMinutesToday: Int = 0,
+    val autoBlockNewApps: Boolean = true,
     val latestCoachMessage: String = "Bugün harika şeyler öğrenebilirsin! Ödevini tarat veya günlük hedeflerini tamamla."
 )
 
@@ -702,6 +722,8 @@ data class GuardianUiState(
     val eduRedirectCompletedDateKey: String = "",
     val physicalTaskCompletedRequested: Boolean = false,
     val entertainmentMinutesToday: Int = 0,
+    val autoBlockNewApps: Boolean = true,
+    val extraTimeRequests: List<ExtraTimeRequest> = emptyList(),
 
     // Sesli İletişim, Ebeveynler Arası Sohbet & Davranış Koçu
     val voiceState: VoiceSessionState = VoiceSessionState(),

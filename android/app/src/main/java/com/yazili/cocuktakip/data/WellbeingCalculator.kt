@@ -321,8 +321,8 @@ object StudyModeAlertFilter {
         val pkg = packageName.trim().lowercase()
         if (pkg.isBlank()) return false
         if (ownPackageName.isNotBlank() && pkg == ownPackageName.lowercase()) return true
-        if (pkg == "android" || pkg == "vpn.dns") return pkg == "android"
-        if (pkg.endsWith(".home")) return true
+        if (pkg == "android" || pkg == "com.android.systemui") return true
+        if (pkg.endsWith(".home") || pkg.endsWith(".launcher") || pkg.contains("systemui")) return true
         return backgroundSystemTokens.any { token ->
             pkg == token || pkg.contains(token)
         }
@@ -331,6 +331,7 @@ object StudyModeAlertFilter {
     /**
      * Yalnızca ekran açık ve kilit açıkken (aktif kullanım) kullanıcı ön planda yasaklı bir eylem
      * yaptığında veliye uyarı üretilmesine izin verir.
+     * Ders Odaklanma Modundayken arka plan sinyalleri, sistem paketleri ve pasif DNS/bildirimler engellenir.
      */
     fun shouldAllowParentAlert(
         screenInteractive: Boolean,
@@ -342,7 +343,9 @@ object StudyModeAlertFilter {
     ): Boolean {
         if (!screenInteractive || keyguardLocked) return false
         if (isEssentialSystem || isSystemOrBackgroundPackage(packageName)) return false
-        if (studyModeActive && passiveBackgroundSignal) return false
+        if (studyModeActive && (passiveBackgroundSignal || packageName.equals("vpn.dns", ignoreCase = true) || packageName.isBlank())) {
+            return false
+        }
         return true
     }
 }

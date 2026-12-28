@@ -917,4 +917,43 @@ class GuardianCoreTest {
         assertTrue(conflict.contains("çakışma", ignoreCase = true))
         assertTrue(conflict.contains("INSTALL_FAILED_VERSION_DOWNGRADE"))
     }
+
+    @Test
+    fun `v100 final launch build 42 OTA upgrades from 127 without infinite loop`() {
+        // Yapı 41 (v1.2.7) -> Yapı 42 (v1.0.0): versionCode büyük olduğu için OTA sunulmalı
+        assertTrue(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 42L,
+                currentCode = 41L,
+                remoteName = "1.0.0",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
+                currentName = "1.2.7"
+            )
+        )
+        // Yapı 42 üzerinde tekrar Yapı 42 gelirse asla döngüye girmemeli
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 42L,
+                currentCode = 42L,
+                remoteName = "1.0.0",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
+                currentName = "1.0.0"
+            )
+        )
+        // Ders Modunda pasif DNS/arka plan uyarısı veliye gitmemeli
+        assertFalse(
+            StudyModeAlertFilter.shouldAllowParentAlert(
+                screenInteractive = true,
+                keyguardLocked = false,
+                packageName = "vpn.dns",
+                isEssentialSystem = false,
+                studyModeActive = true,
+                passiveBackgroundSignal = false
+            )
+        )
+        val req = ExtraTimeRequest(id = "r1", childId = "c1", childName = "Eymen", requestedMinutes = 15)
+        assertEquals(RewardStatus.PENDING, req.status)
+    }
 }

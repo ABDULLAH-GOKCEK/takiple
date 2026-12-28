@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
                                         lockReason = state.lockReason.ifBlank { "Ekran süreniz doldu veya cihaz veli tarafından kilitlendi." },
                                         onUnlockWithPin = { pin -> repo.unlockByParentPin(pin) },
                                         onSos = { repo.sendChildSos() },
+                                        onRequestExtraTime = { repo.requestExtraTimeFromChild(15, "Ekran kilidinden süre talebi") },
                                         onTriggerUpdate = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) }
                                     )
                                 } else if (state.eduRedirectGateActive && !state.isManualUnlocked && state.isProtectionActive) {
@@ -222,7 +223,7 @@ class MainActivity : ComponentActivity() {
             val installedCode = OtaUpdateManager.currentVersionCode(this)
             val installedName = OtaUpdateManager.currentVersionName(this)
             val isNewer = if (verCode > 0L) {
-                verCode > installedCode && (installedName.isBlank() || OtaUpdateManager.compareVersionNames(verName, installedName) >= 0)
+                verCode > installedCode
             } else {
                 installedName.isNotBlank() && OtaUpdateManager.compareVersionNames(verName, installedName) > 0
             }

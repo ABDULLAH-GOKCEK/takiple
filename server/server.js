@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 41,
-    versionName: "1.2.7",
-    downloadUrl: "https://github.com/ABDULLAH-GOKCEK/takiple/releases/download/v1.2.7/EvlatGuvende-v1.2.7.apk",
-    releaseNotes: "EvlatGüvende v1.2.7: Veli kilit açtığında çocuk cihazının doğrudan kullanıma dönmesi (Ana Ekrana Geç), tüm veli sekmelerinde taşmasız 2'şerli büyük modern buton ızgaraları.",
+    versionCode: 42,
+    versionName: "1.0.0",
+    downloadUrl: GITHUB_RELEASE_URL,
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 42): Yeni Nesil Dinamik Veli Paneli ve 6 Alt Ekran, Sade Çocuk Ekranı, Ders Modunda Sahte Bildirim Engelleme ve KVKK Gizlilik Politikası.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -2435,8 +2435,8 @@ function renderCheckoutPage(searchParams) {
 // Landing page (GET /) - Modern Turkish promotional & APK download page
 function renderLandingPage() {
   const versionInfo = readVersionInfo();
-  const verName = escapeHtml(versionInfo.versionName || "1.2.7");
-  const verCode = escapeHtml(String(versionInfo.versionCode || 41));
+  const verName = escapeHtml(versionInfo.versionName || "1.0.0");
+  const verCode = escapeHtml(String(versionInfo.versionCode || 42));
   const releaseNotes = escapeHtml(versionInfo.releaseNotes || "");
   const whatsappUrl = buildWhatsappSupportUrl("Merhaba, EvlatGüvende aile lisansı hakkında bilgi almak istiyorum.");
   return `<!DOCTYPE html>
@@ -2519,8 +2519,66 @@ function renderLandingPage() {
   </main>
 
   <footer class="footer">
-    © 2026 EvlatGüvende · Canlı OTA Kaynağı: <a href="${GITHUB_RELEASE_URL}" rel="noopener">GitHub Releases v${verName}</a> · <a href="/kilavuz">Kullanım Kılavuzu</a> · <a href="/version">Sürüm JSON</a> · <a href="/health">Durum</a>
+    © 2026 EvlatGüvende · Canlı OTA Kaynağı: <a href="${GITHUB_RELEASE_URL}" rel="noopener">GitHub Releases v${verName}</a> · <a href="/kilavuz">Kullanım Kılavuzu</a> · <a href="/privacy">Gizlilik Politikası (KVKK)</a> · <a href="/version">Sürüm JSON</a> · <a href="/health">Durum</a>
   </footer>
+</body>
+</html>`;
+}
+
+function renderPrivacyPage() {
+  return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EvlatGüvende — Gizlilik Politikası / Privacy Policy (KVKK)</title>
+  <style>
+    body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f8fafc;color:#0f172a;line-height:1.65}
+    .hdr{background:linear-gradient(135deg,#1e3a8a,#0d9488);color:#fff;padding:2rem 1.25rem;text-align:center}
+    .wrap{max-width:860px;margin:1.5rem auto 3rem;padding:0 1rem}
+    .card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:1.4rem;margin-bottom:1rem;box-shadow:0 4px 16px rgba(15,23,42,.04)}
+    h2{margin:.2rem 0 .6rem;color:#1e3a8a;font-size:1.15rem}
+    ul{padding-left:1.25rem;margin:.4rem 0}
+    li{margin-bottom:.35rem}
+    .muted{color:#475569;font-size:.9rem}
+  </style>
+</head>
+<body>
+  <header class="hdr">
+    <h1 style="margin:0 0 .35rem;font-size:1.65rem">EvlatGüvende — Gizlilik Politikası &amp; KVKK Aydınlatma Metni</h1>
+    <p style="margin:0;color:#dbeafe;font-size:.92rem">Privacy Policy for Samsung Galaxy Store, Huawei AppGallery, Uptodown &amp; Direct APK (v1.0.0)</p>
+  </header>
+  <main class="wrap">
+    <section class="card">
+      <h2>1. Veri Sorumlusu ve Uygulamanın Amacı (Türkçe / KVKK)</h2>
+      <p>EvlatGüvende (<code>com.yazili.cocuktakip</code>), ebeveynlerin (anne ve baba) rızasıyla aile içi dijital güvenlik, ekran süresi dengesi, okul/uyku rutini ve çocuk cihazı koruması sağlayan bir ebeveyn kontrolü uygulamasıdır. Çocuk cihazı yalnızca veli tarafından fiziksel olarak taranan QR kodu ve Veli PIN doğrulaması ile aile odasına bağlanır.</p>
+    </section>
+    <section class="card">
+      <h2>2. Kullanılan Hassas İzinler ve İşlenme Amaçları</h2>
+      <ul>
+        <li><strong>Konum Bilgisi (ACCESS_FINE_LOCATION / BACKGROUND_LOCATION):</strong> Yalnızca eşleştirilmiş velinin çocuğunun güncel konumunu haritada görebilmesi ve Güvenli Bölge (Ev/Okul) giriş-çıkış bildirimlerini alması için kullanılır.</li>
+        <li><strong>Erişilebilirlik Servisi (AccessibilityService):</strong> Ders Modu, Okul Saati ve ebeveyn uygulama/web kısıtlamaları aktifken engellenen uygulamaların/zararlı alan adlarının açılmasını önlemek ve çocuğun izinsiz koruma kaldırmasını Veli PIN'i ile engellemek amacıyla kullanılır. Tuş kaydedici (keylogger) olarak kullanılmaz, bankacılık/parola ekranları kaydedilmez.</li>
+        <li><strong>Kullanım İstatistikleri (PACKAGE_USAGE_STATS):</strong> Günlük ekran süresi sınırını hesaplamak, eğitim/oyun/video kategorilerini veliye raporlamak ve 30 dakikalık eğitim görevi doğrulamasını yapmak için kullanılır.</li>
+        <li><strong>Bildirim Erişimi (NotificationListenerService):</strong> Yalnızca ekran aktif ve Ders Modu dışındayken tehdit/zorbalık içeren mesaj risklerini aileye bildirmek için cihaz içinde analiz edilir.</li>
+        <li><strong>Ses ve Kamera (RECORD_AUDIO / CAMERA):</strong> Yalnızca Veli-Çocuk Canlı Seslen görüşmesi veya Veli Karekodu (QR) tarama işlemi başlatıldığında kullanılır.</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>3. Veri Saklama, Paylaşım ve Silme Hakları</h2>
+      <ul>
+        <li>Hiçbir çocuk veya veli verisi üçüncü taraf reklam ağlarına, veri simsarlarına veya pazarlama firmalarına satılmaz ya da aktarılmaz.</li>
+        <li>Aile odasındaki veriler uçtan uca Aile Kodu izolasyonuyla saklanır; Veli Ayarlar ekranından çocuğu/cihazı sildiğinizde tüm ilişkili profil ve cihaz kayıtları temizlenir.</li>
+        <li>İletişim &amp; Veri Silme Talepleri: Uygulama içi destek / <a href="/checkout">resmi iletişim kanalı</a> üzerinden 7 gün 24 saat ulaşabilirsiniz.</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>4. English Privacy Policy Summary (Store Compliance)</h2>
+      <p class="muted"><strong>EvlatGüvende</strong> (<code>com.yazili.cocuktakip</code>) is a family parental control and digital wellbeing app. Sensitive Android permissions (Location, AccessibilityService, UsageStats, NotificationListener, Device Admin, Local DNS VPN, Microphone, and Camera) are strictly used with explicit parent consent during device pairing to enforce screen-time schedules, educational focus gates, web safety, and emergency SOS alerts. EvlatGüvende does NOT use AccessibilityService for unauthorized audio recording or keylogging, and NEVER sells personal data or displays third-party ads. Parents may inspect, reset, or delete child profiles at any time from Parent Settings.</p>
+    </section>
+    <div style="text-align:center;margin-top:1.25rem">
+      <a href="/" style="color:#1e3a8a;font-weight:700;text-decoration:none">← Ana Sayfaya Dön</a>
+    </div>
+  </main>
 </body>
 </html>`;
 }
@@ -3122,6 +3180,12 @@ function createServer() {
           res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: false, error: err.message || "Invalid request" }));
         });
+      return;
+    }
+
+    if (parsedUrl.pathname === "/privacy" || parsedUrl.pathname === "/privacy-policy") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(renderPrivacyPage());
       return;
     }
 

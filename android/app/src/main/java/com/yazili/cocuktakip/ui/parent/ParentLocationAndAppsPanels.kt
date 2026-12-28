@@ -2422,13 +2422,13 @@ fun EducationTaskConfigCard(
     repo: GuardianRepository
 ) {
     val cfg = state.educationTask
-    var enabled by remember(state.childId, cfg) { mutableStateOf(cfg.enabled) }
-    var thresholdMin by remember(state.childId, cfg) { mutableIntStateOf(cfg.entertainmentThresholdMinutes) }
-    var selectedPlatforms by remember(state.childId, cfg) { mutableStateOf(cfg.selectedPlatformIds.toSet()) }
-    var allowedPackages by remember(state.childId, cfg) { mutableStateOf(cfg.allowedEduPackages.toSet()) }
-    var customUrl by remember(state.childId, cfg) { mutableStateOf(cfg.customEduUrl) }
-    var physicalEnabled by remember(state.childId, cfg) { mutableStateOf(cfg.physicalTaskEnabled) }
-    var physicalTitle by remember(state.childId, cfg) { mutableStateOf(cfg.physicalTaskTitle) }
+    var enabled by remember(state.childId) { mutableStateOf(cfg.enabled) }
+    var thresholdMin by remember(state.childId) { mutableIntStateOf(cfg.entertainmentThresholdMinutes) }
+    var selectedPlatforms by remember(state.childId) { mutableStateOf(cfg.selectedPlatformIds.toSet()) }
+    var allowedPackages by remember(state.childId) { mutableStateOf(cfg.allowedEduPackages.toSet()) }
+    var customUrl by remember(state.childId) { mutableStateOf(cfg.customEduUrl) }
+    var physicalEnabled by remember(state.childId) { mutableStateOf(cfg.physicalTaskEnabled) }
+    var physicalTitle by remember(state.childId) { mutableStateOf(cfg.physicalTaskTitle) }
     var showInstalledAppsPicker by remember { mutableStateOf(false) }
     var saveFeedback by remember(state.childId) { mutableStateOf<Pair<Boolean, String>?>(null) }
 

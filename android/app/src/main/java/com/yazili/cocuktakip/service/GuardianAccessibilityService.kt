@@ -233,8 +233,16 @@ class GuardianAccessibilityService : AccessibilityService() {
         }
 
         // 2. Tarayıcı URL ve Video Başlığı / Arama Analizi (2.5 saniyede bir throttle)
+        // Ders Odaklanma Modundayken yalnızca ön plandaki gerçek pencere değişikliklerini analiz et;
+        // klavye/sistem yazım olayları veya arka plan pencerelerinden sahte bildirim üretme.
         val now = System.currentTimeMillis()
         if (now - lastAnalyzeTimeMs < 2500L) return
+        if (!repo.isScreenActivelyInUse()) return
+        val studyActiveNow = repo.isStudyOrSchoolModeActive(cur)
+        val fgHint = repo.currentForegroundPackageHint
+        if (fgHint.isNotBlank() && fgHint != pkg && event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            return
+        }
 
         val root = rootInActiveWindow ?: return
         val captured = StringBuilder()
@@ -253,7 +261,7 @@ class GuardianAccessibilityService : AccessibilityService() {
                         repo.state.value.webFilter
                     )
                     if (webBlocked) {
-                        repo.recordBlockedDomain(possibleDomain, webReason ?: "Web İçerik Filtresi")
+                        repo.recordBlockedDomain(possibleDomain, webReason ?: "Web İçerik Filtresi", fromForegroundUser = true)
                         performGlobalAction(GLOBAL_ACTION_HOME)
                         OverlayLockManager.showSmartAppWarning(
                             this,
@@ -263,33 +271,35 @@ class GuardianAccessibilityService : AccessibilityService() {
                         return
                     }
                 }
-                repo.recordObservedContent(ActivityType.WEBSITE, "Tarayıcı Ziyareti", text, pkg)
+                if (!studyActiveNow) {
+                    repo.recordObservedContent(ActivityType.WEBSITE, "Tarayıcı Ziyareti", text, pkg, fromForegroundUser = true)
+                }
             }
-        } else if (pkg in videoPackages) {
+        } else if (!studyActiveNow && pkg in videoPackages) {
             collectVisibleTexts(root, captured, maxNodes = 25)
             val text = captured.toString().trim()
             if (text.length > 5 && text.hashCode() != lastAnalyzedHash) {
                 lastAnalyzedHash = text.hashCode()
                 lastAnalyzeTimeMs = now
-                repo.recordObservedContent(ActivityType.VIDEO, "Video İçeriği ($pkg)", text, pkg)
+                repo.recordObservedContent(ActivityType.VIDEO, "Video İçeriği ($pkg)", text, pkg, fromForegroundUser = true)
             }
-        } else if (pkg in chatAndGamePackages || cur.appRules.any {
+        } else if (!studyActiveNow && (pkg in chatAndGamePackages || cur.appRules.any {
                 it.packageName == pkg && (it.category == AppCategory.GAME || it.category == AppCategory.SOCIAL || it.category == AppCategory.COMMUNICATION)
-            }
+            })
         ) {
             collectVisibleTexts(root, captured, maxNodes = 40, maxChars = 420)
             val text = captured.toString().trim()
             if (text.length > 5 && text.hashCode() != lastAnalyzedHash) {
                 lastAnalyzedHash = text.hashCode()
                 lastAnalyzeTimeMs = now
-                repo.recordObservedContent(ActivityType.CONVERSATION, "Oyun / Sosyal Sohbet ($pkg)", text, pkg)
+                repo.recordObservedContent(ActivityType.CONVERSATION, "Oyun / Sosyal Sohbet ($pkg)", text, pkg, fromForegroundUser = true)
             }
-        } else if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+        } else if (!studyActiveNow && event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             val typed = event.text?.joinToString(" ")?.trim().orEmpty()
             if (typed.length > 6 && typed.hashCode() != lastAnalyzedHash) {
                 lastAnalyzedHash = typed.hashCode()
                 lastAnalyzeTimeMs = now
-                repo.recordObservedContent(ActivityType.CONVERSATION, "Yazılan / Aranan Metin", typed, pkg)
+                repo.recordObservedContent(ActivityType.CONVERSATION, "Yazılan / Aranan Metin", typed, pkg, fromForegroundUser = true)
             }
         }
     }

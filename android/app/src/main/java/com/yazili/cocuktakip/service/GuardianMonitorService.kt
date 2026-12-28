@@ -273,19 +273,22 @@ class GuardianMonitorService : Service() {
         if (!PermissionHelper.hasUsageStatsPermission(this)) return
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(now - 8000L, now)
+        val events = usm.queryEvents(now - 4500L, now)
         val event = UsageEvents.Event()
         var currentPkg: String? = null
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                currentPkg = event.packageName
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> currentPkg = event.packageName
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    if (event.packageName == currentPkg) currentPkg = null
+                }
             }
         }
 
         if (currentPkg != null) {
-            if (repo.isEssentialSystemPackage(currentPkg) || OverlayLockManager.isPowerMenuSuppressed()) {
+            if (!repo.isScreenActivelyInUse() || repo.isEssentialSystemPackage(currentPkg) || OverlayLockManager.isPowerMenuSuppressed()) {
                 return
             }
             lastForegroundPkg = currentPkg

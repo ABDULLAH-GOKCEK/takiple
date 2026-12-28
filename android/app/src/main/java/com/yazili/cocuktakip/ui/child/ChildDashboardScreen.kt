@@ -150,6 +150,7 @@ fun UnifiedChildProtectionScreen(
     onRequestParentLogin: () -> Unit = {},
     onUnlockWithPin: (String) -> Boolean = { false },
     onSos: () -> Unit = {},
+    onRequestExtraTime: (() -> Unit)? = null,
     onTriggerUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -252,8 +253,8 @@ fun UnifiedChildProtectionScreen(
                     StatusPill(
                         text = when {
                             lockedMode -> "🔒 Ekran Kilitli"
-                            !protectionOn -> "✅ Cihaz Kullanıma Açık (Serbest)"
-                            else -> "🛡️ Koruma Aktif (Kullanıma Açık)"
+                            !protectionOn -> "✅ Serbest Mod (Kullanıma Açık)"
+                            else -> "🛡️ Koruma Aktif"
                         },
                         bgColor = when {
                             lockedMode -> AlertRed
@@ -302,6 +303,29 @@ fun UnifiedChildProtectionScreen(
                             Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Veli PIN ile Kilidi Aç", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+
+                        if (onRequestExtraTime != null) {
+                            var extraTimeSent by remember(lockedMode) { mutableStateOf(false) }
+                            OutlinedButton(
+                                onClick = {
+                                    if (!extraTimeSent) {
+                                        extraTimeSent = true
+                                        onRequestExtraTime()
+                                    }
+                                },
+                                enabled = !extraTimeSent,
+                                border = BorderStroke(1.dp, TealSecondary),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(
+                                    if (extraTimeSent) "✅ +15 dk Talebi Veliye İletildi" else "⏳ Veliden +15 dk Ek Süre İste",
+                                    color = TealSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
 
                         OutlinedButton(

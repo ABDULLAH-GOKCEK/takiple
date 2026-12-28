@@ -214,6 +214,11 @@ async function run() {
     assert(guidePage.body.includes("01-apk-yukleme/video.mp4"));
     assert(guidePage.body.includes("07-odeme-ve-lisans/step4.png"));
 
+    const privacyPage = await httpGetText(`http://127.0.0.1:${port}/privacy`);
+    assert.strictEqual(privacyPage.status, 200);
+    assert(privacyPage.body.includes("KVKK") && privacyPage.body.includes("AccessibilityService"));
+    assert(landingPage.body.includes("/privacy"));
+
     // Aynı çocuk için 2 ayrı cihaz (dev-phone, dev-tablet)
     const childPhone = await connectTestWs(port);
     childPhone.sendJson({
@@ -1256,12 +1261,12 @@ async function run() {
     eduParent.close();
     eduChild.close();
 
-    const verJsonRes127 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
-    assert.strictEqual(verJsonRes127.status, 200);
-    const verJson127 = JSON.parse(verJsonRes127.body);
-    assert.strictEqual(verJson127.versionCode, 41);
-    assert.strictEqual(verJson127.versionName, "1.2.7");
-    assert(String(verJson127.downloadUrl).includes("EvlatGuvende-v1.2.7.apk"));
+    const verJsonRes100 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
+    assert.strictEqual(verJsonRes100.status, 200);
+    const verJson100 = JSON.parse(verJsonRes100.body);
+    assert.strictEqual(verJson100.versionCode, 42);
+    assert.strictEqual(verJson100.versionName, "1.0.0");
+    assert(String(verJson100.downloadUrl).includes("EvlatGuvende-Release.apk"));
 
     qrParent.close();
     qrChild.close();
