@@ -1,7 +1,7 @@
 {
   "versionCode": 42,
-  "versionName": "1.0.0",
+  "versionName": "1.2.8",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 42): Yeni Nesil Dinamik Veli Paneli ve 6 Alt Ekran, Sade Çocuk Koruma Ekranı, Ders Modunda Sahte Bildirim Engelleme, İmzalı APK/AAB Mağaza Paketleri ve KVKK Gizlilik Politikası.",
+  "releaseNotes": "EvlatGüvende v1.0.0 Resmi Lansman (Yapı 42): Yeni Nesil Dinamik Veli Paneli ve 6 Alt Ekran, Sade Çocuk Koruma Ekranı, Ders Modunda Sahte Bildirim Engelleme ve KVKK Gizlilik Politikası.",
   "mandatory": false
 }

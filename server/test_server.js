@@ -1265,7 +1265,7 @@ async function run() {
     assert.strictEqual(verJsonRes100.status, 200);
     const verJson100 = JSON.parse(verJsonRes100.body);
     assert.strictEqual(verJson100.versionCode, 42);
-    assert.strictEqual(verJson100.versionName, "1.0.0");
+    assert.strictEqual(verJson100.versionName, "1.2.8");
     assert(String(verJson100.downloadUrl).includes("EvlatGuvende-Release.apk"));
 
     qrParent.close();
