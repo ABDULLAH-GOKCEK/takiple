@@ -368,6 +368,18 @@ object OtaUpdateManager {
         onCancelled: () -> Unit = {}
     ): OtaDownloadHandle {
         val handle = OtaDownloadHandle()
+        if (com.yazili.cocuktakip.BuildConfig.IS_STORE_BUILD) {
+            mainHandler.post {
+                val targetUrl = com.yazili.cocuktakip.BuildConfig.STORE_UPDATE_URL.ifBlank { "https://gokcekag-evlatguvende.hf.space/" }
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                installCallback.onAwaitingExternalInstaller(
+                    "Bu sürüm resmi uygulama mağazası üzerinden güncellenir. Mağaza sayfası açılarak güncelleme yönlendirildi."
+                )
+            }
+            return handle
+        }
         val installedCode = currentVersionCode(context)
         runCatching { GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L) }
         executor.execute {

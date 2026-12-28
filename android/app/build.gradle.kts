@@ -12,11 +12,25 @@ android {
         applicationId = "com.yazili.cocuktakip"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
+        versionCode = 44
         versionName = "1.0.0"
         resourceConfigurations += listOf("tr", "en", "ar")
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_STORE_BUILD", "false")
+            buildConfigField("String", "STORE_UPDATE_URL", "\"https://gokcekag-evlatguvende.hf.space/\"")
+        }
+        create("store") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_STORE_BUILD", "true")
+            buildConfigField("String", "STORE_UPDATE_URL", "\"https://gokcekag-evlatguvende.hf.space/\"")
         }
     }
 
@@ -53,6 +67,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

@@ -585,16 +585,61 @@ private fun PermissionWizardDialog(
         perms.vpnPrepared
     ).count { it }
 
+    var disclosureAccepted by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Zorunlu Koruma İzinleri ($completedCount/7)", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     "Veli kodu (${state.familyCode}) ile cihaz aktifleştirildi. EvlatGüvende'nin tam çalışması ve izinsiz kaldırılamaması için sıradaki ayarları onaylayın:",
                     fontSize = 12.sp
                 )
                 LinearProgressIndicator(progress = { completedCount / 7f }, modifier = Modifier.fillMaxWidth())
+
+                // Mağaza politikaları (Galaxy Store / AppGallery / Google Play) için Açık Rıza (Prominent Disclosure)
+                Surface(
+                    color = Color(0xFFF8FAFC),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("🛡️ Veri Kullanımı ve Açık Rıza Bildirimi", fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, color = NavyPrimary)
+                        Text(
+                            "• Erişilebilirlik Servisi: Ders/Okul modunda engelli uygulamaları ve zararlı web alan adlarını durdurmak için kullanılır.\n" +
+                                "• Konum (Arka Plan): Sadece eşleşmiş velinin harita ve güvenli bölge takibi yapabilmesi için iletilir.\n" +
+                                "• Kullanım İstatistikleri & Bildirimler: Süre limiti ve risk uyarısı içindir; veriler asla reklama/3. kişilere satılmaz.",
+                            fontSize = 10.5.sp,
+                            color = MutedText,
+                            lineHeight = 14.sp
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { disclosureAccepted = !disclosureAccepted }
+                        ) {
+                            Checkbox(checked = disclosureAccepted, onCheckedChange = { disclosureAccepted = it })
+                            Text("Açık Rıza ve KVKK metnini okudum, onaylıyorum", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyPrimary, modifier = Modifier.weight(1f))
+                        }
+                        TextButton(
+                            onClick = {
+                                val base = OtaUpdateManager.wsToHttpBase(state.serverUrl.ifBlank { "https://gokcekag-evlatguvende.hf.space" })
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$base/privacy")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("Gizlilik Politikasını İncele (/privacy) ↗", fontSize = 10.5.sp, color = TealSecondary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (!disclosureAccepted && completedCount < 7) {
+                    Text("⚠️ İzin adımlarını başlatmak için yukarıdaki Açık Rıza kutusunu işaretleyin.", fontSize = 11.sp, color = Color(0xFFB45309), fontWeight = FontWeight.SemiBold)
+                }
 
                 if (!perms.locationGranted || !perms.recordAudioGranted || !perms.postNotificationsGranted) {
                     Button(
@@ -610,6 +655,7 @@ private fun PermissionWizardDialog(
                             repo.grantSetupPermissionGraceWindow()
                             runtimePermLauncher.launch(reqs.toTypedArray())
                         },
+                        enabled = disclosureAccepted,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("1. Konum, Mikrofon ve Bildirim İzni Ver") }
                 } else if (!perms.deviceAdminEnabled) {
@@ -618,6 +664,7 @@ private fun PermissionWizardDialog(
                             repo.grantSetupPermissionGraceWindow()
                             adminLauncher.launch(PermissionHelper.createDeviceAdminIntent(context))
                         },
+                        enabled = disclosureAccepted,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("2. Cihaz Yöneticisi (Kaldırma Koruması) Aç") }
                 } else if (!perms.overlayGranted) {
@@ -626,6 +673,7 @@ private fun PermissionWizardDialog(
                             repo.grantSetupPermissionGraceWindow()
                             PermissionHelper.openOverlaySettings(context)
                         },
+                        enabled = disclosureAccepted,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("3. Ekran Üstü Kilit İznini Aç") }
                 } else if (!perms.usageStatsGranted) {
@@ -634,29 +682,58 @@ private fun PermissionWizardDialog(
                             repo.grantSetupPermissionGraceWindow()
                             PermissionHelper.openUsageStatsSettings(context)
                         },
+                        enabled = disclosureAccepted,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("4. Uygulama Kullanım İznini Aç") }
                 } else if (!perms.accessibilityEnabled) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Surface(
+                            color = Color(0xFFFFFBEB),
+                            border = BorderStroke(1.dp, AmberGold),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Android 13+ Kısıtlı Ayar Kılavuzu: Erişilebilirlik anahtarı gri/kilitliyse önce 1. Adım butonuna basıp sağ üst (⋮) menüden 'Kısıtlı ayarlara izin ver' onaylayın, ardından 2. Adım ile servisi açın.",
+                                fontSize = 10.5.sp,
+                                color = Color(0xFF92400E),
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                repo.grantSetupPermissionGraceWindow()
+                                PermissionHelper.openAppDetailsSettings(context)
+                            },
+                            enabled = disclosureAccepted,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("1. Adım: Uygulama Bilgisi (⋮ Kısıtlı Ayar İzni)", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    }
                     Button(
                         onClick = {
                             repo.grantSetupPermissionGraceWindow()
                             PermissionHelper.openAccessibilitySettings(context)
                         },
+                        enabled = disclosureAccepted,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("5. Erişilebilirlik Koruma Servisini Aç") }
-                    OutlinedButton(
-                        onClick = {
-                            repo.grantSetupPermissionGraceWindow()
-                            PermissionHelper.openAppDetailsSettings(context)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Android 13+: Kısıtlı Ayarlara İzin Ver", fontSize = 11.sp) }
+                    ) { Text(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "2. Adım: Erişilebilirlik Koruma Servisini Aç" else "5. Erişilebilirlik Koruma Servisini Aç") }
                 } else if (!perms.notificationListenerEnabled) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        OutlinedButton(
+                            onClick = {
+                                repo.grantSetupPermissionGraceWindow()
+                                PermissionHelper.openAppDetailsSettings(context)
+                            },
+                            enabled = disclosureAccepted,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Kilitliyse: Uygulama Bilgisi (⋮ Kısıtlı Ayar İzni)", fontSize = 11.sp) }
+                    }
                     Button(
                         onClick = {
                             repo.grantSetupPermissionGraceWindow()
                             PermissionHelper.openNotificationListenerSettings(context)
                         },
+                        enabled = disclosureAccepted,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("6. Bildirim Analiz İznini Aç") }
                 } else if (!perms.vpnPrepared) {
@@ -669,6 +746,7 @@ private fun PermissionWizardDialog(
                                 repo.refreshPermissions()
                             }
                         },
+                        enabled = disclosureAccepted,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("7. Güvenli İnternet VPN Filtresini Aç") }
                 } else {

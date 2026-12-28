@@ -1,4 +1,4 @@
-name: Build and Release APK and AAB
+name: Build and Release Direct APK and Store APK+AAB
 
 on:
   push:
@@ -29,19 +29,21 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./android/gradlew
 
-      - name: Build Release APK and AAB
+      - name: Build Direct APK and Store APK + AAB
         working-directory: ./android
-        run: ./gradlew assembleRelease bundleRelease --no-daemon
+        run: ./gradlew assembleDirectRelease assembleStoreRelease bundleStoreRelease --no-daemon
 
-      - name: Rename Artifacts and Read Version
+      - name: Prepare Release Artifacts
         id: meta
         run: |
-          APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          AAB_PATH=$(find android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+          DIRECT_APK=$(find android/app/build/outputs/apk/direct/release -name "*.apk" | head -n 1)
+          STORE_APK=$(find android/app/build/outputs/apk/store/release -name "*.apk" | head -n 1)
+          STORE_AAB=$(find android/app/build/outputs/bundle/storeRelease -name "*.aab" | head -n 1)
           VERSION=$(node -p "require('fs').readFileSync('android/app/build.gradle.kts','utf8').match(/versionName\s*=\s*\x22([^\x22]+)\x22/)[1]")
-          cp "$APK_PATH" EvlatGuvende-Release.apk
-          cp "$APK_PATH" "EvlatGuvende-v$VERSION.apk"
-          cp "$AAB_PATH" EvlatGuvende-Release.aab
+          cp "$DIRECT_APK" EvlatGuvende-Release.apk
+          cp "$DIRECT_APK" "EvlatGuvende-v$VERSION.apk"
+          cp "$STORE_APK" EvlatGuvende-Store-Release.apk
+          cp "$STORE_AAB" EvlatGuvende-Store-Release.aab
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
@@ -53,4 +55,5 @@ jobs:
           files: |
             EvlatGuvende-v${{ steps.meta.outputs.version }}.apk
             EvlatGuvende-Release.apk
-            EvlatGuvende-Release.aab
+            EvlatGuvende-Store-Release.apk
+            EvlatGuvende-Store-Release.aab

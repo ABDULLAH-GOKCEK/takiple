@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 43,
-    versionName: "1.2.9",
+    versionCode: 44,
+    versionName: "1.3.0",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 43): Çocuk ve Veli cihazlarında doğrudan sistem yükleyicisi ve kurulum izni düzeltmesi ile tek dokunuşta OTA güncellemesi.",
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 44): Samsung Galaxy Store, Huawei AppGallery, Aptoide, Uptodown & Obtainium uyumlu sürüm; izinler öncesi Açık Rıza ekranı ve Android 13+ 2 adımlı Kısıtlı Ayar sihirbazı.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -1906,6 +1906,10 @@ function renderInstallPage(query) {
         <li>Butona dokunup APK dosyasını indirin ve mevcut uygulamanın üzerine yükleyin (veriler korunur).</li>
         <li>İlk kurulumsa rolünüzü seçip karekodu okutun veya aile kimliğini girin.</li>
       </ol>
+      <div style="margin-top:10px;padding:10px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;font-size:12px;color:#0f172a">
+        <strong>🔄 Otomatik Güncelleme İpucu (Obtainium):</strong> Obtainium yüklüyse tek tıkla ekleyip güncellemeleri otomatik alabilirsiniz:
+        <a href="obtainium://add/https://github.com/ABDULLAH-GOKCEK/takiple" style="display:inline-block;margin-top:4px;color:#0d9488;font-weight:800;text-decoration:none">Obtainium ile Otomatik Ekle →</a>
+      </div>
       <div style="margin-top:10px"><a href="/kilavuz" style="color:#0d9488;font-weight:700;text-decoration:none">🎬 Play Protect &amp; 7 İzin Videolu Kurulum Kılavuzunu Aç →</a></div>
     </div>
   </div>
@@ -2480,10 +2484,12 @@ function renderLandingPage() {
     <p>Çocuklarınızın ekran süresini pedagojik görevlerle dengeleyin, anlık konum ve güvenli bölgelerle güvende tutun; tek kumandadan hem anne hem baba aynı anda yönetsin.</p>
     <div class="hero-actions">
       <a href="/download/kalkanrehber.apk" class="btn-primary">⬇ Android APK İndir (v${verName})</a>
+      <a href="obtainium://add/https://github.com/ABDULLAH-GOKCEK/takiple" class="btn-outline" style="background:rgba(16,185,129,.22);border-color:#34d399">🔄 Obtainium (Otomatik Güncelle)</a>
       <a href="/kilavuz" class="btn-outline" style="background:rgba(245,158,11,.24);border-color:#fbbf24">🎬 Videolu Kullanım Kılavuzu</a>
       <a href="/checkout" class="btn-outline">💳 Lisans Yenile / 🎁 Hediye Kodu Kullan</a>
       ${whatsappUrl ? `<a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-outline" style="background:#16a34a;border-color:#22c55e">💬 WhatsApp Destek &amp; Danışma</a>` : ""}
     </div>
+    <p style="font-size:.82rem;color:#e0f2fe;margin-top:.85rem;margin-bottom:0">📱 Resmi Dağıtım Kanalları: Samsung Galaxy Store · Huawei AppGallery · Aptoide · Uptodown · GitHub Releases + Obtainium</p>
     <p style="font-size:.8rem;color:#bae6fd;margin-top:.85rem;margin-bottom:0">${releaseNotes}</p>
   </section>
 

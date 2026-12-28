@@ -561,23 +561,25 @@ private fun OtaUpdateDialog(
                 if (!errorMsg.isNullOrBlank()) {
                     Text(errorMsg!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
-                TextButton(
-                    onClick = {
-                        activeHandle?.cancel()
-                        downloading = false
-                        OtaUpdateManager.clearInstallCallback()
-                        GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L)
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                        onDismiss(false)
-                    },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Text("🌐 Tarayıcıdan İndir (v${info.versionName} APK)", fontSize = 11.5.sp, color = NavyPrimary)
+                if (!com.yazili.cocuktakip.BuildConfig.IS_STORE_BUILD) {
+                    TextButton(
+                        onClick = {
+                            activeHandle?.cancel()
+                            downloading = false
+                            OtaUpdateManager.clearInstallCallback()
+                            GuardianRepository.get(context).allowTemporaryOtaBypass(300_000L)
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                            onDismiss(false)
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text("🌐 Tarayıcıdan İndir (v${info.versionName} APK)", fontSize = 11.5.sp, color = NavyPrimary)
+                    }
                 }
             }
         },
@@ -628,7 +630,13 @@ private fun OtaUpdateDialog(
                 },
                 enabled = !downloading
             ) {
-                Text(if (downloading) "İndiriliyor..." else "İndir ve Güncelle")
+                Text(
+                    when {
+                        downloading -> "İndiriliyor..."
+                        com.yazili.cocuktakip.BuildConfig.IS_STORE_BUILD -> "Mağazada Güncelle"
+                        else -> "İndir ve Güncelle"
+                    }
+                )
             }
         },
         dismissButton = {
