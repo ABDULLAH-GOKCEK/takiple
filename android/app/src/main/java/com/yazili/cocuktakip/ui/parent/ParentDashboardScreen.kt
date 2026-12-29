@@ -782,12 +782,21 @@ private fun MasterDashboardHomeContent(
             }
 
             else -> {
-                // 3 veya Daha Fazla Çocuk: Hızlı avatar seçim şeridi + Yatay kaydırılabilir HorizontalPager
-                val pagerState = rememberPagerState(pageCount = { state.children.size })
+                // 3 veya Daha Fazla Çocuk: Hızlı avatar seçim şeridi + Yatay kaydırılabilir HorizontalPager (sekme dönüşünde seçili çocuk korunur)
+                val initialPage = remember(state.children.size) {
+                    state.children.indexOfFirst { it.childId == state.childId }.coerceAtLeast(0)
+                }
+                val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { state.children.size })
                 val scope = rememberCoroutineScope()
-                LaunchedEffect(pagerState.currentPage) {
-                    val target = state.children.getOrNull(pagerState.currentPage)
-                    if (target != null && target.childId != state.childId) {
+                LaunchedEffect(state.childId, state.children.size) {
+                    val idx = state.children.indexOfFirst { it.childId == state.childId }
+                    if (idx >= 0 && pagerState.currentPage != idx && !pagerState.isScrollInProgress) {
+                        pagerState.scrollToPage(idx)
+                    }
+                }
+                LaunchedEffect(pagerState.settledPage) {
+                    val target = state.children.getOrNull(pagerState.settledPage)
+                    if (target != null && target.childId != state.childId && !pagerState.isScrollInProgress) {
                         repo.selectChildProfile(target.childId)
                     }
                 }
@@ -862,13 +871,37 @@ private fun FullChildControlCard(
             )
         )
     }
-    var selectedDevIdx by remember(child.childId, devices.size) { mutableIntStateOf(0) }
-    val focusedDev = devices.getOrNull(selectedDevIdx.coerceIn(0, devices.lastIndex)) ?: devices.first()
-    val remSec = if (child.childId == state.childId) state.liveRemainingSeconds else ((child.dailyLimitMinutes + child.bonusMinutesToday - child.usedMinutesToday).coerceAtLeast(0) * 60)
+    val selectedDevIdx = devices.indexOfFirst { it.deviceId == state.selectedDeviceId }.let { if (it >= 0) it else 0 }
+    val focusedDev = devices.getOrNull(selectedDevIdx) ?: devices.first()
+    val hasActiveCountdown = devices.any { it.countdownEndMs > System.currentTimeMillis() } ||
+        (child.childId == state.childId && state.countdownEndMs > System.currentTimeMillis())
+    val nowTickMs by produceState(initialValue = System.currentTimeMillis(), hasActiveCountdown, focusedDev.countdownEndMs, state.countdownEndMs) {
+        value = System.currentTimeMillis()
+        while (hasActiveCountdown) {
+            kotlinx.coroutines.delay(1000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    val countdownSecNow = if (focusedDev.countdownEndMs > nowTickMs) {
+        ((focusedDev.countdownEndMs - nowTickMs) / 1000L).toInt().coerceAtLeast(0)
+    } else if (child.childId == state.childId && state.countdownEndMs > nowTickMs) {
+        ((state.countdownEndMs - nowTickMs) / 1000L).toInt().coerceAtLeast(0)
+    } else {
+        -1
+    }
+    val remSec = when {
+        countdownSecNow >= 0 -> countdownSecNow
+        focusedDev.remainingSecondsToday >= 0 -> focusedDev.remainingSecondsToday
+        child.childId == state.childId -> state.liveRemainingSeconds
+        else -> ((child.dailyLimitMinutes + child.bonusMinutesToday - child.usedMinutesToday).coerceAtLeast(0) * 60)
+    }
     val remH = remSec / 3600
     val remM = (remSec % 3600) / 60
     val remS = remSec % 60
     val remFormatted = if (remH > 0) "%d:%02d:%02d".format(remH, remM, remS) else "%02d:%02d".format(remM, remS)
+    val (actionTitle, actionMeta, actionGuide) = remember(child, focusedDev, state, nowTickMs / 5000L, countdownSecNow >= 0) {
+        GuardianRepository.describeDeviceAction(child, focusedDev, state, nowTickMs)
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -906,12 +939,46 @@ private fun FullChildControlCard(
                 }
             }
 
+            // Ortak Veli Aktif Hedef, İşlem ve "Ne Yapılmalı?" Rehber Kartı
+            Surface(
+                color = Color(0xFFF8FAFC),
+                border = BorderStroke(1.dp, NavyPrimary.copy(alpha = 0.18f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "🎯 Seçili: ${child.name} · ${focusedDev.deviceName}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = NavyPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            actionTitle,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TealSecondary
+                        )
+                    }
+                    Text(actionMeta, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = NavyDeep)
+                    Text("💡 $actionGuide", fontSize = 10.5.sp, color = MutedText)
+                }
+            }
+
             // Cihazlar: 1 çocuk 2 cihazsa 2 sütun; aksi durumda segmente sekme + ferah 44dp+ kontroller
             if (useTwoColumnsForTwoDevices && devices.size == 2) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     devices.forEach { dev ->
+                        val isDevSelected = dev.deviceId == focusedDev.deviceId
                         DeviceControlBlock(
                             device = dev,
+                            nowTickMs = nowTickMs,
+                            isSelectedDevice = isDevSelected,
+                            onSelectDevice = { repo.selectChildDevice(dev.deviceId) },
                             repo = repo,
                             compactHeader = true,
                             onOpenCountdown = { repo.selectChildDevice(dev.deviceId); onOpenCountdown() },
@@ -931,7 +998,6 @@ private fun FullChildControlCard(
                                 border = BorderStroke(1.dp, if (isSel) NavyPrimary else BorderSubtle),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.clickable {
-                                    selectedDevIdx = idx
                                     repo.selectChildDevice(dev.deviceId)
                                 }
                             ) {
@@ -948,6 +1014,9 @@ private fun FullChildControlCard(
                 }
                 DeviceControlBlock(
                     device = focusedDev,
+                    nowTickMs = nowTickMs,
+                    isSelectedDevice = true,
+                    onSelectDevice = { repo.selectChildDevice(focusedDev.deviceId) },
                     repo = repo,
                     compactHeader = false,
                     onOpenCountdown = { repo.selectChildDevice(focusedDev.deviceId); onOpenCountdown() },
@@ -997,6 +1066,9 @@ private fun FullChildControlCard(
 @Composable
 private fun DeviceControlBlock(
     device: ChildDeviceInfo,
+    nowTickMs: Long,
+    isSelectedDevice: Boolean,
+    onSelectDevice: () -> Unit,
     repo: GuardianRepository,
     compactHeader: Boolean,
     onOpenCountdown: () -> Unit,
@@ -1006,9 +1078,9 @@ private fun DeviceControlBlock(
 ) {
     Surface(
         color = SoftBackground,
-        border = BorderStroke(1.dp, BorderSubtle),
+        border = BorderStroke(if (isSelectedDevice) 1.8.dp else 1.dp, if (isSelectedDevice) NavyPrimary else BorderSubtle),
         shape = RoundedCornerShape(14.dp),
-        modifier = modifier
+        modifier = modifier.clickable(onClick = onSelectDevice)
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1029,9 +1101,10 @@ private fun DeviceControlBlock(
                 )
             }
 
-            // KİLİTLE / AÇ çifti (>= 44.dp)
-            if (device.countdownEndMs > System.currentTimeMillis()) {
-                val cdMinLeft = (((device.countdownEndMs - System.currentTimeMillis()) / 60_000L).toInt() + 1).coerceAtLeast(1)
+            // KİLİTLE / AÇ çifti (>= 44.dp) + anlık 1 saniyelik sayaç şeridi
+            if (device.countdownEndMs > nowTickMs) {
+                val cdSecLeft = ((device.countdownEndMs - nowTickMs) / 1000L).toInt().coerceAtLeast(0)
+                val cdFormatted = "%02d:%02d".format(cdSecLeft / 60, cdSecLeft % 60)
                 Surface(
                     color = Color(0xFFFFFBEB),
                     border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.6f)),
@@ -1039,7 +1112,7 @@ private fun DeviceControlBlock(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "⏱ Sayaç aktif (~$cdMinLeft dk) • Rutinler geçici durduruldu",
+                        "⏱ Sayaç: $cdFormatted • Rutinler geçici durduruldu",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF92400E),

@@ -998,27 +998,44 @@ class GuardianCoreTest {
         // SOS 180 sn spam korumasi
         assertTrue(GuardianRepository.isSosCooldownActive(now + 180_000L, now))
         assertFalse(GuardianRepository.isSosCooldownActive(now - 1L, now))
-        // Yapi 45 -> Yapi 46 OTA sunumu ve Yapi 46 uzerinde dongu yok
+        // Yapi 46 -> Yapi 47 OTA sunumu, buildPending kapisi ve Yapi 47 uzerinde dongu yok
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 46L,
-                currentCode = 45L,
+                remoteCode = 47L,
+                currentCode = 46L,
                 remoteName = "1.0.0",
                 apkAvailable = true,
-                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b47.apk",
                 currentName = "1.0.0"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 46L,
-                currentCode = 46L,
+                remoteCode = 47L,
+                currentCode = 47L,
                 remoteName = "1.0.0",
                 apkAvailable = true,
-                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b47.apk",
                 currentName = "1.0.0"
             )
         )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 47L,
+                currentCode = 46L,
+                remoteName = "1.0.0",
+                apkAvailable = false,
+                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
+                currentName = "1.0.0",
+                buildPending = true
+            )
+        )
+        val dummyChild = ChildProfile(childId = "c1", name = "Deniz")
+        val dummyDev = ChildDeviceInfo(deviceId = "d1", childId = "c1", deviceName = "Deniz Tablet", countdownEndMs = now + 120_000L, lastActionBy = "Anne")
+        val (actTitle, actMeta, actGuide) = GuardianRepository.describeDeviceAction(dummyChild, dummyDev, GuardianUiState(), now)
+        assertTrue(actTitle.contains("Sayaç Aktif"))
+        assertTrue(actMeta.contains("Anne"))
+        assertTrue(actGuide.contains("yalnızca bu cihaz"))
         val endpoints = OtaUpdateManager.buildVersionCheckEndpoints("ws://192.168.1.10:8765", 12345L)
         assertTrue(endpoints.any { it.contains("gokcekag-evlatguvende.hf.space/version.json") })
         assertTrue(endpoints.any { it.contains("raw.githubusercontent.com/ABDULLAH-GOKCEK/takiple/main/server/version.json") })

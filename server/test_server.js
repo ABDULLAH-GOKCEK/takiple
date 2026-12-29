@@ -13,7 +13,7 @@ const tempStoreFile = path.join(os.tmpdir(), `evlat_test_store_${Date.now()}.jso
 const tempShopierOrdersFile = path.join(os.tmpdir(), `evlat_test_shopier_${Date.now()}.json`);
 process.env.LICENSE_STORE_FILE = tempStoreFile;
 process.env.SHOPIER_ORDERS_FILE = tempShopierOrdersFile;
-const { createServer } = require("./server");
+const { createServer, setReleaseAssetProbe } = require("./server");
 
 function encodeClientFrame(opcode, payloadBuf) {
   const payload = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(payloadBuf, "utf8");
@@ -176,6 +176,7 @@ async function waitForType(client, predicate, timeoutMs = 3000) {
 
 async function run() {
   const server = createServer();
+  setReleaseAssetProbe(async () => true);
   await new Promise((res) => server.listen(0, "127.0.0.1", res));
   const port = server.address().port;
 
@@ -208,6 +209,18 @@ async function run() {
     const landingPage = await httpGetText(`http://127.0.0.1:${port}/`);
     assert.strictEqual(landingPage.status, 200);
     assert(landingPage.body.includes("/kilavuz"));
+    assert(!landingPage.body.includes("Günün Ayeti"));
+    assert(!landingPage.body.includes("Özlü Sözü"));
+    assert(landingPage.body.includes("Cihaz Bazlı Tam İzolasyon"));
+    assert(landingPage.body.includes("Sesli SOS"));
+
+    // Pre-announce Release kapisi: APK asset henuz 404 ise yeni versionCode (47) yayinlanmaz!
+    setReleaseAssetProbe(async () => false);
+    const pendingVerRes = await httpGetText(`http://127.0.0.1:${port}/version.json`);
+    const pendingVerJson = JSON.parse(pendingVerRes.body);
+    assert.strictEqual(pendingVerJson.buildPending, true);
+    assert.strictEqual(pendingVerJson.versionCode, 46);
+    setReleaseAssetProbe(async () => true);
 
     const guidePage = await httpGetText(`http://127.0.0.1:${port}/kilavuz`);
     assert.strictEqual(guidePage.status, 200);
@@ -1299,9 +1312,10 @@ async function run() {
     const verJsonRes100 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
     assert.strictEqual(verJsonRes100.status, 200);
     const verJson100 = JSON.parse(verJsonRes100.body);
-    assert.strictEqual(verJson100.versionCode, 46);
+    assert.strictEqual(verJson100.versionCode, 47);
     assert.strictEqual(verJson100.versionName, "1.0.0");
-    assert(String(verJson100.downloadUrl).includes("EvlatGuvende-Release.apk"));
+    assert(String(verJson100.downloadUrl).includes("EvlatGuvende-b47.apk"));
+    setReleaseAssetProbe(null);
 
     qrParent.close();
     qrChild.close();

@@ -818,7 +818,14 @@ private fun ChildHomeTab(
             }
         }
         if (state.countdownEndMs > 0L) {
-            val activeCdSec = ((state.countdownEndMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
+            val childCdNowMs by produceState(initialValue = System.currentTimeMillis(), state.countdownEndMs) {
+                value = System.currentTimeMillis()
+                while (value < state.countdownEndMs) {
+                    kotlinx.coroutines.delay(1000L)
+                    value = System.currentTimeMillis()
+                }
+            }
+            val activeCdSec = ((state.countdownEndMs - childCdNowMs) / 1000L).toInt().coerceAtLeast(0)
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)), border = BorderStroke(1.dp, AlertRed), shape = RoundedCornerShape(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),

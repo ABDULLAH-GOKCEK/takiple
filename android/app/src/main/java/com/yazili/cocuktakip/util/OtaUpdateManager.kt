@@ -154,11 +154,12 @@ object OtaUpdateManager {
         remoteName: String,
         apkAvailable: Boolean,
         downloadUrl: String,
-        currentName: String = ""
+        currentName: String = "",
+        buildPending: Boolean = false
     ): Boolean {
         val cleanUrl = downloadUrl.trim()
         val hasHttpUrl = cleanUrl.startsWith("http://", ignoreCase = true) || cleanUrl.startsWith("https://", ignoreCase = true)
-        if (remoteCode <= currentCode || remoteName.isBlank() || !(apkAvailable || hasHttpUrl)) {
+        if (buildPending || remoteCode <= currentCode || remoteName.isBlank() || !(apkAvailable || hasHttpUrl)) {
             return false
         }
         // Resmi v1.0.0 (Yapı 42+) geçişi hariç, uzak versionName mevcut sürümden eskiyse döngüyü önle.
@@ -169,6 +170,19 @@ object OtaUpdateManager {
         return true
     }
 
+    fun isRemoteAssetReady(assetUrl: String): Boolean {
+        return runCatching {
+            val probeReq = Request.Builder()
+                .url(assetUrl)
+                .head()
+                .header("Cache-Control", "no-cache, no-store")
+                .build()
+            client.newCall(probeReq).execute().use { resp ->
+                resp.isSuccessful
+            }
+        }.getOrDefault(false)
+    }
+
     fun extractUpdateInfo(
         root: JSONObject,
         currentCode: Long,
@@ -176,6 +190,9 @@ object OtaUpdateManager {
         currentName: String = ""
     ): OtaUpdateInfo? {
         val obj = root.optJSONObject("latestVersion") ?: root
+        if (obj.optBoolean("buildPending", root.optBoolean("buildPending", false))) {
+            return null
+        }
         val remoteCode = obj.optLong("versionCode", 0L)
         val remoteName = obj.optString("versionName", "").trim()
         val rawDl = obj.optString("downloadUrl", "").trim().ifBlank { FALLBACK_APK_URL }
@@ -225,7 +242,12 @@ object OtaUpdateManager {
                             if (!resp.isSuccessful) return@runCatching
                             val body = resp.body?.string() ?: return@runCatching
                             val candidate = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
-                            if (candidate != null) found = candidate
+                            if (candidate != null) {
+                                val ready = if (endpoint.contains("raw.githubusercontent.com")) {
+                                    isRemoteAssetReady(candidate.downloadUrl)
+                                } else true
+                                if (ready) found = candidate
+                            }
                         }
                     }
                     if (found != null) break
@@ -289,7 +311,12 @@ object OtaUpdateManager {
                             val body = resp.body?.string() ?: return@runCatching
                             anyHttpSuccess = true
                             val candidate = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
-                            if (candidate != null) found = candidate
+                            if (candidate != null) {
+                                val ready = if (endpoint.contains("raw.githubusercontent.com")) {
+                                    isRemoteAssetReady(candidate.downloadUrl)
+                                } else true
+                                if (ready) found = candidate
+                            }
                         }
                     }
                     if (found != null) break

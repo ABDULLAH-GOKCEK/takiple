@@ -40,12 +40,15 @@ jobs:
           STORE_APK=$(find android/app/build/outputs/apk/store/release -name "*.apk" | head -n 1)
           STORE_AAB=$(find android/app/build/outputs/bundle/storeRelease -name "*.aab" | head -n 1)
           VERSION=$(node -p "require('fs').readFileSync('android/app/build.gradle.kts','utf8').match(/versionName\s*=\s*\x22([^\x22]+)\x22/)[1]")
+          VCODE=$(node -p "require('fs').readFileSync('android/app/build.gradle.kts','utf8').match(/versionCode\s*=\s*(\d+)/)[1]")
           cp "$DIRECT_APK" EvlatGuvende-Release.apk
           cp "$DIRECT_APK" "EvlatGuvende-v$VERSION.apk"
+          cp "$DIRECT_APK" "EvlatGuvende-b$VCODE.apk"
           cp "$STORE_APK" EvlatGuvende-Store-Release.apk
           cp "$STORE_AAB" EvlatGuvende-Store-Release.aab
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
           echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "vcode=$VCODE" >> $GITHUB_OUTPUT
 
       - name: Upload to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -53,6 +56,7 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: EvlatGüvende ${{ steps.meta.outputs.tag }}
           files: |
+            EvlatGuvende-b${{ steps.meta.outputs.vcode }}.apk
             EvlatGuvende-v${{ steps.meta.outputs.version }}.apk
             EvlatGuvende-Release.apk
             EvlatGuvende-Store-Release.apk

@@ -784,6 +784,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             // v3.3.0: Odak cihaz değişince top-level alanlar o cihazın değerleriyle hizalanır.
             syncFocusedChildDevices(next)
         }
+        persistConfig()
     }
 
     fun dismissAvailableUpdate(installLaunched: Boolean = false) {
@@ -906,10 +907,22 @@ class GuardianRepository private constructor(private val appContext: Context) {
         _state.update { current ->
             val saved = syncActiveIntoChildren(current)
             val target = saved.children.find { it.childId == targetChildId } ?: return@update saved
-            applyProfileToState(saved, target).copy(
-                selectedDeviceId = "ALL",
-                selectedChildId = targetChildId,
-                statusBanner = "${target.name} profili seçildi"
+            if (current.childId == targetChildId &&
+                current.selectedDeviceId.isNotBlank() &&
+                current.selectedDeviceId != "ALL" &&
+                target.devices.any { it.deviceId == current.selectedDeviceId }
+            ) {
+                return@update current
+            }
+            val preferredDevId = target.devices.firstOrNull { it.online }?.deviceId
+                ?: target.devices.firstOrNull()?.deviceId
+                ?: "ALL"
+            syncFocusedChildDevices(
+                applyProfileToState(saved, target).copy(
+                    selectedDeviceId = preferredDevId,
+                    selectedChildId = targetChildId,
+                    statusBanner = "${target.name} profili seçildi"
+                )
             )
         }
         persistConfig()
@@ -1237,6 +1250,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             }
         }
         _state.update { st ->
+            val actor = if (st.role == DeviceRole.PARENT) st.parentTitle.ifBlank { "Veli" } else st.activeActionBy
             var next = st
             targets.forEach { devId ->
                 next = updateDeviceInChildren(next, next.childId, devId) { d ->
@@ -1245,7 +1259,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                         countdownElapsedDeadlineMs = elapsedDeadline,
                         countdownEndMessage = resolvedEndMsg,
                         isLocked = false,
-                        remainingSecondsToday = m * 60
+                        remainingSecondsToday = m * 60,
+                        lastActionBy = actor
                     )
                 }
             }
@@ -1263,6 +1278,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     isDeviceLocked = false,
                     lockReason = "",
                     autoLockSuppressed = false,
+                    activeActionBy = actor,
                     statusBanner = banner
                 )
             } else {
@@ -2559,6 +2575,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
         _state.update { st ->
             val isChildRole = st.role == DeviceRole.CHILD
+            val actor = if (!isChildRole) st.parentTitle.ifBlank { "Veli" } else st.activeActionBy
             var next = st
             targets.forEach { devId ->
                 next = updateDeviceInChildren(next, next.childId, devId) { d ->
@@ -2567,7 +2584,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                         isManualUnlocked = false,
                         isProtectionActive = true,
                         countdownEndMs = if (!lock) 0L else d.countdownEndMs,
-                        countdownElapsedDeadlineMs = if (!lock) 0L else d.countdownElapsedDeadlineMs
+                        countdownElapsedDeadlineMs = if (!lock) 0L else d.countdownElapsedDeadlineMs,
+                        lastActionBy = actor
                     )
                 }
             }
@@ -2588,6 +2606,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     maarifGateRequired = if (!lock && affectsLocal) false else st.maarifGateRequired,
                     eduRedirectGateActive = if (!lock && affectsLocal) false else st.eduRedirectGateActive,
                     returnHomeNonce = if (!lock && isChildRole) System.nanoTime() else st.returnHomeNonce,
+                    activeActionBy = if (affectsLocal) actor else st.activeActionBy,
                     statusBanner = banner
                 )
             } else {
@@ -5471,6 +5490,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             when (cmdName) {
                 "LOCK_DEVICE", "UNLOCK_DEVICE" -> {
                     val lock = cmdName == "LOCK_DEVICE"
+                    val actor = msg.optString("actorTitle", "Diğer Veli").ifBlank { "Diğer Veli" }
                     val reason = msg.optString("reason", "Diğer veli tarafından güncellendi")
                     _state.update { st ->
                         // v3.3.0: Önce hedef cihaza bileşik yazım; top-level yalnızca odak cihazıysa değişir.
@@ -5481,7 +5501,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 d.copy(
                                     isLocked = lock,
                                     isManualUnlocked = !lock,
-                                    isProtectionActive = lock
+                                    isProtectionActive = lock,
+                                    countdownEndMs = if (!lock) 0L else d.countdownEndMs,
+                                    countdownElapsedDeadlineMs = if (!lock) 0L else d.countdownElapsedDeadlineMs,
+                                    lastActionBy = actor
                                 )
                             }
                         }
@@ -5494,7 +5517,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 lockReason = if (lock) reason else "",
                                 autoLockSuppressed = !lock,
                                 isManualUnlocked = !lock,
-                                isProtectionActive = lock
+                                isProtectionActive = lock,
+                                activeActionBy = actor
                             )
                         }
                         // Profil düzeyi kilit alanı yalnızca hedef tek cihazsa güncellenir (çok cihazlıda profil genellemesi yok).
@@ -5517,6 +5541,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 }
                 "SET_MANUAL_UNLOCK" -> {
                     val unlocked = msg.optBoolean("unlocked", true)
+                    val actor = msg.optString("actorTitle", "Diğer Veli").ifBlank { "Diğer Veli" }
                     _state.update { st ->
                         val targets = resolveTargetDevices(st, tgtChild, tgtDev)
                         var next = st
@@ -5525,7 +5550,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 d.copy(
                                     isManualUnlocked = unlocked,
                                     isProtectionActive = !unlocked,
-                                    isLocked = if (unlocked) false else d.isLocked
+                                    isLocked = if (unlocked) false else d.isLocked,
+                                    lastActionBy = actor
                                 )
                             }
                         }
@@ -5536,7 +5562,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                             next = next.copy(
                                 isManualUnlocked = unlocked,
                                 isProtectionActive = !unlocked,
-                                isDeviceLocked = if (unlocked) false else st.isDeviceLocked
+                                isDeviceLocked = if (unlocked) false else st.isDeviceLocked,
+                                activeActionBy = actor
                             )
                         }
                         if (targets.size == 1) {
@@ -5575,6 +5602,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 }
                 "START_COUNTDOWN" -> {
                     val mins = msg.optInt("minutes", 0)
+                    val actor = msg.optString("actorTitle", "Diğer Veli").ifBlank { "Diğer Veli" }
                     val rawEndMs = msg.optLong("timerEndTime", msg.optLong("countdownEndMs", 0L))
                     val endMs = if (mins > 0) System.currentTimeMillis() + mins * 60_000L else rawEndMs
                     val secLeft = ((endMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
@@ -5590,7 +5618,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                     countdownElapsedDeadlineMs = elapsedDeadline,
                                     countdownEndMessage = endMsg,
                                     remainingSecondsToday = secLeft,
-                                    isLocked = false
+                                    isLocked = false,
+                                    lastActionBy = actor
                                 )
                             }
                         }
@@ -5606,7 +5635,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 remainingSecondsToday = secLeft,
                                 activeBedtimeRoutine = false,
                                 activeSchoolRoutine = false,
-                                isDeviceLocked = false
+                                isDeviceLocked = false,
+                                activeActionBy = actor
                             )
                         }
                         syncFocusedChildDevices(next).copy(
@@ -6536,6 +6566,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             put("avatarEmoji", s.avatarEmoji)
             put("avatarImageUri", s.avatarImageUri)
             put("selectedChildId", s.selectedChildId)
+            put("selectedDeviceId", s.selectedDeviceId)
             put("selectedDevicePanelId", s.selectedDevicePanelId)
             put("dailyAphorismText", s.dailyAphorismText)
             put("dailyAphorismAuthor", s.dailyAphorismAuthor)
@@ -6751,7 +6782,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
             ) {
                 applyProfileToState(synced, synced.children.first())
             } else {
-                synced
+                val restoredDevId = obj.optString("selectedDeviceId", "").takeIf { it.isNotBlank() }
+                syncFocusedChildDevices(
+                    if (restoredDevId != null) synced.copy(selectedDeviceId = restoredDevId) else synced
+                )
             }
         } catch (_: Exception) {
             defaults
@@ -8000,6 +8034,56 @@ class GuardianRepository private constructor(private val appContext: Context) {
             sosCooldownUntilMs: Long,
             nowMs: Long = System.currentTimeMillis()
         ): Boolean = sosCooldownUntilMs > nowMs
+
+        fun describeDeviceAction(
+            child: ChildProfile?,
+            dev: ChildDeviceInfo?,
+            state: GuardianUiState,
+            nowMs: Long = System.currentTimeMillis()
+        ): Triple<String, String, String> {
+            val isLocked = dev?.isLocked ?: child?.isDeviceLocked ?: state.isDeviceLocked
+            val cdEnd = dev?.countdownEndMs ?: state.countdownEndMs
+            val cdLeftSec = if (cdEnd > nowMs) ((cdEnd - nowMs) / 1000L).toInt().coerceAtLeast(0) else 0
+            val manualUnlocked = dev?.isManualUnlocked ?: child?.isManualUnlocked ?: state.isManualUnlocked
+            val studyOn = child?.studyModeActive ?: state.studyModeActive
+            val eduGate = child?.eduRedirectGateActive ?: state.eduRedirectGateActive
+            val actor = dev?.lastActionBy?.takeIf { it.isNotBlank() }
+                ?: state.activeActionBy.takeIf { it.isNotBlank() }
+                ?: state.parentTitle.ifBlank { "Veli" }
+
+            return when {
+                isLocked -> Triple(
+                    "🔒 Cihaz Kilitli",
+                    "Son işlem: $actor",
+                    "Cihaz şu an kapalı. Açmak için 'AÇ' butonuna, süreli kullanım için 'SAYAÇ' butonuna basın."
+                )
+                cdLeftSec > 0 -> Triple(
+                    "⏱ Sayaç Aktif (%02d:%02d)".format(cdLeftSec / 60, cdLeftSec % 60),
+                    "Başlatan: $actor · Rutinler geçici pasif",
+                    "Süre bitince yalnızca bu cihaz otomatik kilitlenir. Erken durdurmak için 'KİLİTLE' veya 'SAYAÇ' kullanın."
+                )
+                eduGate -> Triple(
+                    "🎓 Eğitim Görevi Bekliyor",
+                    "Görev tamamlanana dek eğlence kapalı",
+                    "Çocuk MEBİ/EBA veya atanan görevi tamamladığında onaylayıp kilidi açabilirsiniz."
+                )
+                studyOn -> Triple(
+                    "📚 Ders Odaklanma Modu",
+                    "Yöneten: $actor",
+                    "Yalnızca izin verilen eğitim uygulamaları açıktır. Değiştirmek için 'Ders Modu'na dokunun."
+                )
+                manualUnlocked -> Triple(
+                    "🔓 Serbest Mod (Veli İzni)",
+                    "Açan: $actor",
+                    "Kısıtlamalar geçici olarak kapalıdır. Korumayı açmak için 'KİLİTLE' veya 'SAYAÇ' başlatın."
+                )
+                else -> Triple(
+                    "🛡️ Otomatik Koruma Aktif",
+                    "Son durum: $actor",
+                    "Günlük süre, uyku/okul rutini ve uygulama izinleri aktif. Süreli serbestlik için 'SAYAÇ' başlatabilirsiniz."
+                )
+            }
+        }
 
         fun get(context: Context): GuardianRepository {
             return instance ?: synchronized(this) {

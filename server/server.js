@@ -8,6 +8,7 @@
  */
 
 const http = require("http");
+const https = require("https");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -675,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 46,
+    versionCode: 47,
     versionName: "1.0.0",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 46): Ön plan ve 30 dk otomatik sürüm kontrolü, çoklu OTA sunucu yedeği (HF + GitHub raw), cihaz bazlı tam izolasyon ve sesli SOS mesajı.",
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 47): Gerçek zamanlı saniyelik sayaç, seçili çocuk/cihaz kalıcılığı, derleme hazır olmadan bildirmeme kapısı ve tüm velilerde aktif işlem rehberi.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -703,7 +704,146 @@ function readVersionInfo() {
   };
 }
 
-let lastBroadcastedVersionCode = readVersionInfo().versionCode;
+let customReleaseAssetProbe = null;
+const releaseGateState = {
+  checkedCode: 0,
+  ready: false,
+  checkedAtMs: 0,
+  lastVerifiedInfo: null,
+};
+
+function setReleaseAssetProbe(fn) {
+  customReleaseAssetProbe = typeof fn === "function" ? fn : null;
+  releaseGateState.checkedCode = 0;
+  releaseGateState.ready = false;
+  releaseGateState.checkedAtMs = 0;
+  releaseGateState.lastVerifiedInfo = null;
+}
+
+function getCachedVerifiedVersionInfo() {
+  const raw = readVersionInfo();
+  const targetCode = Number(raw.versionCode) || 0;
+  if (process.env.SKIP_RELEASE_GATE === "1" && !customReleaseAssetProbe) {
+    return raw;
+  }
+  if (findApkPath() && !customReleaseAssetProbe) {
+    return raw;
+  }
+  if (releaseGateState.checkedCode === targetCode && releaseGateState.ready) {
+    return {
+      ...raw,
+      downloadUrl: `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`,
+      buildReady: true,
+      apkAvailable: true,
+    };
+  }
+  if (releaseGateState.lastVerifiedInfo) {
+    return releaseGateState.lastVerifiedInfo;
+  }
+  return {
+    ...raw,
+    versionCode: Math.max(1, targetCode - 1),
+    apkAvailable: false,
+    buildPending: true,
+    releaseNotes: "Yeni sürüm APK derlemesi hazırlanıyor; derleme tamamlandığında otomatik sunulacak.",
+  };
+}
+
+function headHttpsUrlExists(targetUrl, redirectsLeft = 4) {
+  return new Promise((resolve) => {
+    try {
+      const req = https.request(targetUrl, { method: "HEAD", timeout: 4500 }, (resp) => {
+        const code = resp.statusCode || 0;
+        resp.resume();
+        if (code >= 200 && code < 300) return resolve(true);
+        if (code >= 300 && code < 400 && resp.headers.location && redirectsLeft > 0) {
+          const nextUrl = resp.headers.location.startsWith("http")
+            ? resp.headers.location
+            : new URL(resp.headers.location, targetUrl).toString();
+          return resolve(headHttpsUrlExists(nextUrl, redirectsLeft - 1));
+        }
+        resolve(false);
+      });
+      req.on("timeout", () => {
+        req.destroy();
+        resolve(false);
+      });
+      req.on("error", () => resolve(false));
+      req.end();
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function getVerifiedVersionInfoAsync() {
+  const raw = readVersionInfo();
+  const targetCode = Number(raw.versionCode) || 0;
+  if (process.env.SKIP_RELEASE_GATE === "1" && !customReleaseAssetProbe) {
+    return raw;
+  }
+  if (findApkPath() && !customReleaseAssetProbe) {
+    return raw;
+  }
+  const now = Date.now();
+  const ttlMs = releaseGateState.ready ? 5 * 60_000 : 45_000;
+  if (
+    releaseGateState.checkedCode === targetCode &&
+    now - releaseGateState.checkedAtMs < ttlMs &&
+    releaseGateState.checkedAtMs > 0
+  ) {
+    if (releaseGateState.ready) {
+      return {
+        ...raw,
+        downloadUrl: `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`,
+        buildReady: true,
+      };
+    }
+    if (releaseGateState.lastVerifiedInfo) {
+      return releaseGateState.lastVerifiedInfo;
+    }
+    return {
+      ...raw,
+      versionCode: Math.max(1, targetCode - 1),
+      apkAvailable: false,
+      buildPending: true,
+      releaseNotes: "Yeni sürüm APK derlemesi hazırlanıyor; derleme tamamlandığında otomatik sunulacak.",
+    };
+  }
+
+  const probeUrl = `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`;
+  let isReady = true;
+  if (customReleaseAssetProbe) {
+    isReady = await customReleaseAssetProbe(targetCode, probeUrl);
+  } else {
+    isReady = await headHttpsUrlExists(probeUrl);
+  }
+  releaseGateState.checkedCode = targetCode;
+  releaseGateState.ready = Boolean(isReady);
+  releaseGateState.checkedAtMs = now;
+  if (isReady) {
+    const readyPayload = {
+      ...raw,
+      downloadUrl: probeUrl,
+      buildReady: true,
+      apkAvailable: true,
+    };
+    releaseGateState.lastVerifiedInfo = readyPayload;
+    return readyPayload;
+  }
+  if (releaseGateState.lastVerifiedInfo) {
+    return releaseGateState.lastVerifiedInfo;
+  }
+  return {
+    ...raw,
+    versionCode: Math.max(1, targetCode - 1),
+    apkAvailable: false,
+    buildPending: true,
+    releaseNotes: "Yeni sürüm APK derlemesi hazırlanıyor; derleme tamamlandığında otomatik sunulacak.",
+  };
+}
+
+let lastBroadcastedVersionCode = Number(readVersionInfo().versionCode) || 0;
 
 // HTTP POST gövdesini (JSON) okuyucu — lisans admin API uçları için.
 function readJsonBody(req, limitBytes = 16 * 1024) {
@@ -1273,7 +1413,10 @@ class WsClient {
       this.contactIdentity = String(msg.contactIdentity || "");
 
       const room = getOrCreateRoom(code);
-      const versionInfo = readVersionInfo();
+      const versionInfo = getCachedVerifiedVersionInfo();
+      if (releaseGateState.checkedAtMs === 0) {
+        getVerifiedVersionInfoAsync().catch(() => {});
+      }
 
       if (role === "PARENT") {
         // Eski sürümden kalıcı kimliğe geçerken aynı deviceName + parentTitle sahip çevrimdışı kopyaları temizle (upsert)
@@ -1501,18 +1644,21 @@ class WsClient {
     if (msg.type === "PING") {
       this.lastSeenMs = Date.now();
       this.lastPongMs = Date.now();
-      const latestV = readVersionInfo();
-      this.sendText(JSON.stringify({ type: "PONG", ts: Date.now(), versionCode: latestV.versionCode }));
-      if (latestV.versionCode > lastBroadcastedVersionCode) {
-        lastBroadcastedVersionCode = latestV.versionCode;
-        const updatePayload = JSON.stringify({ type: "APP_UPDATE_AVAILABLE", ...latestV });
-        for (const r of rooms.values()) {
-          sendToAllParents(r, updatePayload);
-          for (const info of r.children.values()) {
-            if (info.client && !info.client.closed) info.client.sendText(updatePayload);
+      getVerifiedVersionInfoAsync().then((latestV) => {
+        if (!this.closed) {
+          this.sendText(JSON.stringify({ type: "PONG", ts: Date.now(), versionCode: latestV.versionCode }));
+        }
+        if (latestV.apkAvailable && !latestV.buildPending && latestV.versionCode > lastBroadcastedVersionCode) {
+          lastBroadcastedVersionCode = latestV.versionCode;
+          const updatePayload = JSON.stringify({ type: "APP_UPDATE_AVAILABLE", ...latestV });
+          for (const r of rooms.values()) {
+            sendToAllParents(r, updatePayload);
+            for (const info of r.children.values()) {
+              if (info.client && !info.client.closed) info.client.sendText(updatePayload);
+            }
           }
         }
-      }
+      });
       return;
     }
     if (msg.type === "PONG") {
@@ -1620,14 +1766,17 @@ class WsClient {
         return;
       }
       if (msg.type === "BROADCAST_UPDATE") {
-        const updatePayload = JSON.stringify({
-          type: "APP_UPDATE_AVAILABLE",
-          ...readVersionInfo(),
+        getVerifiedVersionInfoAsync().then((latestV) => {
+          if (!latestV.apkAvailable || latestV.buildPending) return;
+          const updatePayload = JSON.stringify({
+            type: "APP_UPDATE_AVAILABLE",
+            ...latestV,
+          });
+          sendToAllParents(room, updatePayload);
+          for (const info of room.children.values()) {
+            if (info.client && !info.client.closed) info.client.sendText(updatePayload);
+          }
         });
-        sendToAllParents(room, updatePayload);
-        for (const info of room.children.values()) {
-          if (info.client && !info.client.closed) info.client.sendText(updatePayload);
-        }
         return;
       }
 
@@ -2582,12 +2731,12 @@ function renderLandingPage() {
   <main class="wrap">
     <div class="section-title">Öne Çıkan Özellikler</div>
     <div class="grid">
-      <div class="card"><h3>👨‍👩‍👧‍👦 Çift Veli Tek Kumanda</h3><p>Anne ve baba aynı anda bağlı çocuk cihazlarını yönetir; süre, kilit ve risk onayları iki ebeveyne anlık eşitlenir.</p></div>
-      <div class="card"><h3>🎓 MEBİ / EBA 30 Dk Eğitim Kilidi</h3><p>Oyun veya video süresi dolduğunda ekranı boş kilitlemek yerine 30 dakikalık MEBİ, EBA, Derslig veya kitap okuma görevi başlatır.</p></div>
-      <div class="card"><h3>📖 Günün Ayeti &amp; Özlü Sözü</h3><p>Her gün tüm cihazlarda ortak ayet, senkron hafız sesi + ok takibi ve Maarif soruları; her doğru yanıtta otomatik +5 dk ödül süresi.</p></div>
-      <div class="card"><h3>📍 Canlı Konum &amp; Güvenli Alan</h3><p>Ev, Okul, Kurs bölgeleri tanımlayın; giriş-çıkış bildirimi alın. Çocuk cihazı sessizde olsa bile Süper Sinyal ile çaldırın.</p></div>
-      <div class="card"><h3>📷 Google Lens Ödev Tarayıcı</h3><p>Öğrenciler ödev sorusunu tek dokunuşla Google Lens üzerinden tarayarak adım adım çözüm desteğine ulaşır.</p></div>
-      <div class="card"><h3>🔐 Güç Tuşu &amp; VPN Koruması</h3><p>Riskli site, yasaklı uygulama ve aktif VPN tespitinde acil sesli uyarı; fiziksel güç menüsü hiçbir zaman engellenmez.</p></div>
+      <div class="card"><h3>👨‍👩‍👧‍👦 Anne · Baba Ortak Kontrol</h3><p>Eş zamanlı cihaz yönetimi, seçili çocuk ve aktif işlem rehberiyle her iki ebeveyn de cihazda ne aktif olduğunu anlık görür.</p></div>
+      <div class="card"><h3>📱 Cihaz Bazlı Tam İzolasyon</h3><p>Aynı çocuğun telefonu ve tableti birbirinden bağımsız yönetilir; sayaç, kilit ve uygulama izinleri yalnızca seçili cihaza uygulanır.</p></div>
+      <div class="card"><h3>🆘 Sesli SOS &amp; Anında Konum</h3><p>Çocuk acil durumda tek dokunuşla 10 sn sesli mesaj ve canlı GPS konumu iletir; 180 sn spam koruması gereksiz çağrı açmaz.</p></div>
+      <div class="card"><h3>🎓 MEBİ / EBA Ders Odaklanma Kilidi</h3><p>Eğlence süresi dolduğunda 30 dk ders veya okuma görevi yönlendirir; okul saatinde eğlence ve oyunları anında engeller.</p></div>
+      <div class="card"><h3>📲 Logolu Uygulama Aç / Kapa</h3><p>Çocuğun cihazındaki tüm uygulamalar gerçek simgeleriyle listelenir; yeni kurulan oyunlara otomatik kilit uygulanır.</p></div>
+      <div class="card"><h3>🔐 Güvenli Alan &amp; Güç Tuşu Koruması</h3><p>Ev/Okul çit uyarıları, Süper Sinyal, veli PIN izni olmadan kaldırma engeli ve güç tuşunu engellemeyen çalışma.</p></div>
     </div>
 
     <div class="section-title">3 Adımda Kolay Kurulum</div>
@@ -2763,31 +2912,27 @@ function createServer() {
     }
 
     if (parsedUrl.pathname === "/health") {
-      const versionInfo = readVersionInfo();
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(
-        JSON.stringify({
-          status: "ok",
-          service: "EvlatGüvende Relay Server v4",
-          activeRooms: rooms.size,
-          ...versionInfo,
-          latestVersion: versionInfo,
-          timestamp: new Date().toISOString(),
-        })
-      );
+      getVerifiedVersionInfoAsync().then((versionInfo) => {
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(
+          JSON.stringify({
+            status: "ok",
+            service: "EvlatGüvende Relay Server v4",
+            activeRooms: rooms.size,
+            ...versionInfo,
+            latestVersion: versionInfo,
+            timestamp: new Date().toISOString(),
+          })
+        );
+      });
       return;
     }
 
     if (parsedUrl.pathname === "/version" || parsedUrl.pathname === "/version.json" || parsedUrl.pathname === "/api/version") {
-      const versionInfo = readVersionInfo();
-      // OTA: APK indirme URL'sini sabitlenmiş (pin) GitHub Releases varlığına yönlendir.
-      // Öncelik: version.json içindeki doğrudan github.com URL'si (eğer varsa) → GITHUB_RELEASE_URL.
-      versionInfo.downloadUrl =
-        (versionInfo.downloadUrl && String(versionInfo.downloadUrl).startsWith("https://github.com/"))
-          ? versionInfo.downloadUrl
-          : GITHUB_RELEASE_URL;
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify(versionInfo));
+      getVerifiedVersionInfoAsync().then((versionInfo) => {
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(versionInfo));
+      });
       return;
     }
 
@@ -3363,6 +3508,7 @@ function getLocalIps() {
 
 if (require.main === module) {
   startHeartbeatSweep();
+  getVerifiedVersionInfoAsync().catch(() => {});
   const server = createServer();
   server.listen(PORT, HOST, () => {
     const ips = getLocalIps();
@@ -3379,6 +3525,8 @@ module.exports = {
   rooms,
   startHeartbeatSweep,
   resolveTargetChildren,
+  setReleaseAssetProbe,
+  getVerifiedVersionInfoAsync,
   // v1.1.1 Lisans testi için dışa aktarılır (test_server.js lockstep doğrulaması).
   generateLicenseKey,
   verifyLicenseKey,

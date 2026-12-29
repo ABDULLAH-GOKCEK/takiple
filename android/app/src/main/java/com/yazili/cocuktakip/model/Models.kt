@@ -545,7 +545,10 @@ data class ChildDeviceInfo(
     val batteryOptOk: Boolean = true,
     // v4.0.0: Cihaz bazlı tam uygulama & logo listesi ve kurulum zaman damgası
     val appRules: List<AppRule> = emptyList(),
-    val appSetupTimestamp: Long = 0L
+    val appSetupTimestamp: Long = 0L,
+    val lastActionTitle: String = "",
+    val lastActionBy: String = "",
+    val lastActionNote: String = ""
 ) {
     /** Madde 1: Veli kartında gerçek zamanlı akan kalan ekran süresi (saniye). */
     val liveRemainingSeconds: Int
@@ -763,6 +766,9 @@ data class GuardianUiState(
     // v3.2.0 (Madde 8+9): Seçim ekranı ve cihaza özel panel durumu
     val selectedChildId: String = "",
     val selectedDevicePanelId: String = "",
+    val activeActionTitle: String = "",
+    val activeActionBy: String = "",
+    val activeActionNote: String = "",
     // v3.2.0 (Madde 11+12): Günün Özlü Sözü ve Günün Ayeti (gün bazlı türetilen içerik)
     val dailyAphorismText: String = "",
     val dailyAphorismAuthor: String = "",
