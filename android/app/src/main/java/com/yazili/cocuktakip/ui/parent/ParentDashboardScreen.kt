@@ -75,6 +75,7 @@ fun ParentDashboardScreen(
         }
     }
 
+    val playingSosAlertId by repo.playingSosAlertId.collectAsState()
     var showQrDialogRole by remember { mutableStateOf<String?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showCreateChildDialog by remember { mutableStateOf(false) }
@@ -242,6 +243,8 @@ fun ParentDashboardScreen(
     if (showSosHistoryDialog) {
         SosAndAlertsHistoryDialog(
             state = state,
+            playingAlertId = playingSosAlertId,
+            onPlaySosVoice = { alert -> repo.playSosVoiceMessage(alert.id, alert.voiceAudioBase64) },
             onAcknowledge = { repo.acknowledgeAlert(it) },
             onDismiss = { showSosHistoryDialog = false }
         )
@@ -319,9 +322,12 @@ fun ParentDashboardScreen(
     pendingUrgentAlert?.let { urgentAlert ->
         UrgentRiskAlertFullScreenDialog(
             alert = urgentAlert,
-            sosAudioActive = state.sosAudioActive,
-            onStopSosAudio = { repo.stopSosAudio() },
-            onAcknowledge = { repo.acknowledgeAlert(urgentAlert.id) }
+            isPlayingVoice = playingSosAlertId == urgentAlert.id,
+            onTogglePlayVoice = { repo.playSosVoiceMessage(urgentAlert.id, urgentAlert.voiceAudioBase64) },
+            onAcknowledge = {
+                repo.stopSosVoicePlayback()
+                repo.acknowledgeAlert(urgentAlert.id)
+            }
         )
     }
 }
@@ -1012,6 +1018,23 @@ private fun DeviceControlBlock(
             }
 
             // KİLİTLE / AÇ çifti (>= 44.dp)
+            if (device.countdownEndMs > System.currentTimeMillis()) {
+                val cdMinLeft = (((device.countdownEndMs - System.currentTimeMillis()) / 60_000L).toInt() + 1).coerceAtLeast(1)
+                Surface(
+                    color = Color(0xFFFFFBEB),
+                    border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "⏱ Sayaç aktif (~$cdMinLeft dk) • Rutinler geçici durduruldu",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
                     onClick = { repo.toggleDeviceLockForDevice(device.deviceId, lock = true) },
@@ -1090,6 +1113,8 @@ private fun PermissionRepairGuideDialog(state: GuardianUiState, onDismiss: () ->
 @Composable
 private fun SosAndAlertsHistoryDialog(
     state: GuardianUiState,
+    playingAlertId: String?,
+    onPlaySosVoice: (RiskAlert) -> Unit,
     onAcknowledge: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1111,6 +1136,21 @@ private fun SosAndAlertsHistoryDialog(
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(alert.title, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = NavyDeep)
                                 Text(alert.detail, fontSize = 11.sp, color = MutedText)
+                                if (alert.voiceAudioBase64.isNotBlank()) {
+                                    val isPlaying = playingAlertId == alert.id
+                                    OutlinedButton(
+                                        onClick = { onPlaySosVoice(alert) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Text(
+                                            if (isPlaying) "⏹️ Ses Kaydını Durdur" else "🎙️ Sesli Mesajı Dinle (${alert.voiceDurationSec.coerceAtLeast(1)} sn)",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(formatTime(alert.timestamp), fontSize = 10.sp, color = MutedText)
                                     if (!alert.isAcknowledged) {
@@ -1304,8 +1344,8 @@ private fun LicenseRenewalWarningCard(
 @Composable
 private fun UrgentRiskAlertFullScreenDialog(
     alert: RiskAlert,
-    sosAudioActive: Boolean,
-    onStopSosAudio: () -> Unit,
+    isPlayingVoice: Boolean,
+    onTogglePlayVoice: () -> Unit,
     onAcknowledge: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1324,9 +1364,18 @@ private fun UrgentRiskAlertFullScreenDialog(
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.12f)), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(alert.detail, fontSize = 15.sp, color = Color.White, modifier = Modifier.padding(16.dp))
                     }
-                    if (sosAudioActive) {
-                        Button(onClick = onStopSosAudio, colors = ButtonDefaults.buttonColors(containerColor = NavyDeep)) {
-                            Text("🔊 Çevre Sesini Durdur", color = AmberGold)
+                    if (alert.voiceAudioBase64.isNotBlank()) {
+                        Button(
+                            onClick = onTogglePlayVoice,
+                            colors = ButtonDefaults.buttonColors(containerColor = if (isPlayingVoice) AmberGold else NavyDeep),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                if (isPlayingVoice) "⏹️ Sesli Mesajı Durdur" else "🎙️ Sesli Acil Mesajı Dinle (${alert.voiceDurationSec.coerceAtLeast(1)} sn)",
+                                color = if (isPlayingVoice) NavyDeep else AmberGold,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                     if (alert.latitude != null && alert.longitude != null) {

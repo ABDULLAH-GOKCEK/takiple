@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 44,
-    versionName: "1.3.0",
+    versionCode: 45,
+    versionName: "1.0.0",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 44): Samsung Galaxy Store, Huawei AppGallery, Aptoide, Uptodown & Obtainium uyumlu sürüm; izinler öncesi Açık Rıza ekranı ve Android 13+ 2 adımlı Kısıtlı Ayar sihirbazı.",
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 45): Cihaz bazlı tam izolasyon, sesli SOS mesajı, anti-uninstall kilidi, yeni uygulama filtresi düzeltmesi ve çoklu veli LWW senkronu.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -797,6 +797,12 @@ function readWebhookBody(req, limitBytes = 128 * 1024) {
 
 const rooms = new Map();
 
+function deviceCompositeKey(childId, deviceId) {
+  const c = String(childId || "GLOBAL").trim() || "GLOBAL";
+  const d = String(deviceId || "DEFAULT").trim() || "DEFAULT";
+  return `${c}::${d}`;
+}
+
 function getOrCreateRoom(code) {
   let room = rooms.get(code);
   if (!room) {
@@ -814,6 +820,7 @@ function getOrCreateRoom(code) {
         children: new Map(),
       },
       lastWriteByKey: new Map(),
+      lastParentActionByDevice: new Map(),
     };
     rooms.set(code, room);
   }
@@ -1002,8 +1009,8 @@ function buildDeviceListPayload(room) {
   });
 }
 
-// v3.3.0: Tam izolasyon — deviceId + childId birlikte belirtilirse bileşik eşleşme zorunludur.
-// Cihaz başka çocuğa aitse komut hiçbir çocuğa iletilmez (yanlış çocuğun cihazına sızıntı yok).
+// v4.0.0: Tam cihaz bazlı izolasyon — komutlar yalnızca hedef deviceId soketine iletilir;
+// aynı çocuğun diğer cihazlarına kesinlikle broadcast yapılmaz.
 function resolveTargetChildren(room, targetDeviceId, targetChildId) {
   const wantDevice = Boolean(targetDeviceId && targetDeviceId !== "ALL");
   const wantChild = Boolean(targetChildId && targetChildId !== "" && targetChildId !== "ALL");
@@ -1013,23 +1020,28 @@ function resolveTargetChildren(room, targetDeviceId, targetChildId) {
     if (wantChild && info.childId && info.childId !== targetChildId) return [];
     return [[targetDeviceId, info]];
   }
-  const matched = [];
-  for (const [devId, info] of room.children.entries()) {
-    if (!wantChild || info.childId === targetChildId) {
-      matched.push([devId, info]);
+  // Eski istemci targetDeviceId göndermediyse en fazla tek hedef cihaz seç (sibling broadcast yok)
+  if (wantChild) {
+    const childEntries = [];
+    for (const [devId, info] of room.children.entries()) {
+      if (info.childId === targetChildId) childEntries.push([devId, info]);
     }
+    if (childEntries.length === 1) return [childEntries[0]];
+    const onlineOne = childEntries.find(([, info]) => info.client && !info.client.closed);
+    return onlineOne ? [onlineOne] : (childEntries.length > 0 ? [childEntries[0]] : []);
   }
-  return matched;
+  return [];
 }
 
 function deliverOrQueueToChild(room, devId, info, raw) {
   if (info && info.client && !info.client.closed) {
     info.client.sendText(raw);
   } else {
-    if (!room.pendingForChild.has(devId)) {
-      room.pendingForChild.set(devId, []);
+    const pendingKey = deviceCompositeKey(info && info.childId ? info.childId : "GLOBAL", devId);
+    if (!room.pendingForChild.has(pendingKey)) {
+      room.pendingForChild.set(pendingKey, []);
     }
-    const q = room.pendingForChild.get(devId);
+    const q = room.pendingForChild.get(pendingKey);
     q.push(raw);
     if (q.length > 80) q.shift();
   }
@@ -1381,10 +1393,13 @@ class WsClient {
           lastSnapshot: preservedSnapshot,
           lastSeen: Date.now(),
         });
-        if (this.childId && this.childName && !room.childProfiles.has(this.childId)) {
-          room.childProfiles.set(this.childId, JSON.stringify({
+        const profileCompositeKey = deviceCompositeKey(this.childId, this.deviceId);
+        if (this.childId && this.childName && !room.childProfiles.has(profileCompositeKey)) {
+          room.childProfiles.set(profileCompositeKey, JSON.stringify({
             type: "CHILD_PROFILE_SYNC",
             childId: this.childId,
+            deviceId: this.deviceId,
+            deviceName: this.deviceName || "",
             childName: this.childName,
             gradeLevel: this.gradeLevel || 5,
             securityLevel: "BALANCED",
@@ -1405,11 +1420,18 @@ class WsClient {
           })
         );
 
-        const queue = room.pendingForChild.get(this.deviceId) || [];
+        const compositePendingKey = deviceCompositeKey(this.childId, this.deviceId);
+        const queue = room.pendingForChild.get(compositePendingKey) || room.pendingForChild.get(this.deviceId) || [];
         while (queue.length > 0) {
           this.sendText(queue.shift());
         }
-        if (this.childId && room.childPolicies.has(this.childId)) {
+        const devicePolicyKey = deviceCompositeKey(this.childId, this.deviceId);
+        const defaultPolicyKey = deviceCompositeKey(this.childId, "DEFAULT");
+        if (this.childId && room.childPolicies.has(devicePolicyKey)) {
+          this.sendText(room.childPolicies.get(devicePolicyKey));
+        } else if (this.childId && room.childPolicies.has(defaultPolicyKey)) {
+          this.sendText(room.childPolicies.get(defaultPolicyKey));
+        } else if (this.childId && room.childPolicies.has(this.childId)) {
           this.sendText(room.childPolicies.get(this.childId));
         }
         if (this.childId && room.profileAvatars.children.has(this.childId)) {
@@ -1514,6 +1536,11 @@ class WsClient {
       msg.deviceId = msg.deviceId || this.deviceId;
       msg.deviceName = msg.deviceName || this.deviceName;
       msg.childId = msg.childId || this.childId;
+      msg.childName = msg.childName || this.childName;
+      if (msg.type === "SOS_VOICE_MESSAGE") {
+        msg.timestamp = msg.timestamp || Date.now();
+        msg.highPriority = true;
+      }
       const enrichedRaw = JSON.stringify(msg);
 
       const entry = room.children.get(this.deviceId);
@@ -1683,10 +1710,17 @@ class WsClient {
           senderParentId: this.deviceId,
         });
         if (msg.type === "CHILD_PROFILE_SYNC" && msg.childId) {
-          room.childProfiles.set(String(msg.childId), syncMsg);
+          const profKey = deviceCompositeKey(String(msg.childId), String(msg.targetDeviceId || msg.deviceId || "DEFAULT"));
+          room.childProfiles.set(profKey, syncMsg);
         }
         if (msg.type === "CHILD_REMOVED" && msg.childId) {
-          room.childProfiles.delete(String(msg.childId));
+          const prefix = `${String(msg.childId)}::`;
+          for (const k of Array.from(room.childProfiles.keys())) {
+            if (k === String(msg.childId) || k.startsWith(prefix)) room.childProfiles.delete(k);
+          }
+          for (const k of Array.from(room.childPolicies.keys())) {
+            if (k === String(msg.childId) || k.startsWith(prefix)) room.childPolicies.delete(k);
+          }
           for (const [dId, info] of Array.from(room.children.entries())) {
             if (info.childId === msg.childId) {
               deliverOrQueueToChild(room, dId, info, JSON.stringify({
@@ -1721,7 +1755,7 @@ class WsClient {
       const isLockBucket = msg.type === "COMMAND" &&
         (msg.command === "LOCK_DEVICE" || msg.command === "UNLOCK_DEVICE" || msg.command === "SET_MANUAL_UNLOCK");
       const lwwCmdKey = isLockBucket ? "LOCK_STATE" : (msg.command || msg.type);
-      const lwwKey = `${targetChildId || "GLOBAL"}|${targetDeviceId || "ALL"}|${lwwCmdKey}`;
+      const lwwKey = `${targetChildId || "GLOBAL"}::${targetDeviceId || "ALL"}::${lwwCmdKey}`;
       const prevLwwTs = room.lastWriteByKey.get(lwwKey) || 0;
       if (incomingUpdatedAt > 0 && prevLwwTs > incomingUpdatedAt) {
         return;
@@ -1739,21 +1773,60 @@ class WsClient {
         this.activeVoiceTargetChildId = null;
       }
 
+      const actorTitle = String(msg.actorTitle || this.parentTitle || "Veli").trim() || "Veli";
       const targets = resolveTargetChildren(room, targetDeviceId, targetChildId);
       const childPayload = JSON.stringify({
         ...msg,
+        actorParentId: msg.actorParentId || this.deviceId,
+        actorTitle,
         updatedAt: effectiveUpdatedAt,
       });
       if (msg.type === "POLICY_UPDATE" && targetChildId && targetChildId !== "ALL") {
+        const policyDevKey = targetDeviceId && targetDeviceId !== "ALL" ? targetDeviceId : "DEFAULT";
         const cachedPolicyPayload = JSON.stringify({
           ...msg,
-          targetDeviceId: "",
+          targetDeviceId: targetDeviceId && targetDeviceId !== "ALL" ? targetDeviceId : "",
+          actorParentId: msg.actorParentId || this.deviceId,
+          actorTitle,
           updatedAt: effectiveUpdatedAt,
         });
-        room.childPolicies.set(String(targetChildId), cachedPolicyPayload);
+        room.childPolicies.set(deviceCompositeKey(targetChildId, policyDevKey), cachedPolicyPayload);
       }
       for (const [devId, info] of targets) {
         deliverOrQueueToChild(room, devId, info, childPayload);
+      }
+
+      if (msg.type === "POLICY_UPDATE" || msg.type === "COMMAND") {
+        const conflictKey = deviceCompositeKey(targetChildId || "GLOBAL", targetDeviceId || "DEFAULT");
+        const prevParentAction = room.lastParentActionByDevice.get(conflictKey);
+        if (
+          prevParentAction &&
+          prevParentAction.parentId !== this.deviceId &&
+          (effectiveUpdatedAt - prevParentAction.ts) <= 10000
+        ) {
+          const targetInfo = (targetDeviceId && room.children.get(targetDeviceId)) ||
+            (targets.length > 0 ? targets[0][1] : null);
+          const deviceLabel = (targetInfo && targetInfo.deviceName) || msg.deviceName || targetDeviceId || "Çocuk Cihazı";
+          sendToAllParents(
+            room,
+            JSON.stringify({
+              type: "PARENT_COMMAND_CONFLICT",
+              targetChildId,
+              targetDeviceId,
+              deviceName: deviceLabel,
+              actorParentId: this.deviceId,
+              actorTitle,
+              previousParentTitle: prevParentAction.actorTitle || "Diğer Veli",
+              conflictMessage: `Bilgi: ${actorTitle}, ${deviceLabel} için yeni komut gönderdi ve aktif edildi.`,
+              updatedAt: effectiveUpdatedAt,
+            })
+          );
+        }
+        room.lastParentActionByDevice.set(conflictKey, {
+          parentId: this.deviceId,
+          actorTitle,
+          ts: effectiveUpdatedAt,
+        });
       }
 
       if (msg.command === "UNPAIR_DEVICE" && targetDeviceId && targetDeviceId !== "ALL") {
@@ -2598,7 +2671,7 @@ function renderGuidePage() {
     ["03-veli-kurulum", "3. Veli Cihazı Kurulum ve 2. Veli Ekleme", "Veli rolü, 4-6 haneli PIN, 7 gün deneme, QR kodu ve '+V' ile anne/baba ekleme."],
     ["04-cocuk-kurulum", "4. Çocuk Cihazı Kurulum ve Karekod", "Çocuk rolü, Veli QR tarama (Aile Kodu kilitli), çocuk adı, sınıf (1-12) ve seviye."],
     ["05-cocuk-izinleri", "5. Çocuk Cihazı 7 İzin (Android 13+ Kısıtlı Ayar)", "7 zorunlu izin ve Uygulama Bilgisi > Sağ Üst '...' > Kısıtlı ayarlara izin ver."],
-    ["06-panel-butonlari", "6. Veli ve Çocuk Paneli Butonları (v1.2.7)", "Canlı GPS, Süre & Sayaç sesli bitiş mesajı, Tek Tık Kilit, 2 sütun kartlar ve sade çocuk ekranı."],
+    ["06-panel-butonlari", "6. Veli ve Çocuk Paneli Butonları (v1.0.0)", "Canlı GPS, Süre & Sayaç sesli bitiş mesajı, Tek Tık Kilit, 2 sütun kartlar ve sade çocuk ekranı."],
     ["07-odeme-ve-lisans", "7. Satın Alma, IBAN/Shopier ve Hediye Kodu", "Paketler (₺25/₺150/₺500), Siparişimden Kodumu Getir ve tüm aileye otomatik lisans senkronu."],
   ];
   const cardsHtml = modules.map(([slug, title, desc]) => `

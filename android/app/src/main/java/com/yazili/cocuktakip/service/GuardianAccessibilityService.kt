@@ -135,8 +135,8 @@ class GuardianAccessibilityService : AccessibilityService() {
         if (!repo.isScreenActivelyInUse()) return
 
         // 0. Kaldırma, Durdurma, İzin Kapatma & VPN Değişikliği Ekranlarında Anında Veli PIN Kilidi
-        // (Veliye gereksiz uyarı bildirimi göndermez; doğrudan tam ekran PIN ister.)
-        if (pkg in settingsAndInstallerPackages && repo.isTamperProtectedNow()) {
+        // (Güç tuşu menüsü üstte zaten muaf tutulmuştur; Ayarlar / Paket Yükleyici hedeflenir.)
+        if ((pkg in settingsAndInstallerPackages || pkg.contains("packageinstaller") || pkg.contains("settings")) && repo.isTamperProtectedNow()) {
             val rootCheck = rootInActiveWindow
             if (rootCheck != null) {
                 val sb = StringBuilder()

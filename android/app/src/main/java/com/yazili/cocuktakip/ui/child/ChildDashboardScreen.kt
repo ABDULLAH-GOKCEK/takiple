@@ -242,7 +242,7 @@ fun UnifiedChildProtectionScreen(
                         }
                     }
 
-                    val installedVersion = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.7" } }
+                    val installedVersion = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.0.0" } }
                     Text(
                         text = "EvlatGüvende • v$installedVersion",
                         fontSize = 19.sp,
@@ -328,18 +328,29 @@ fun UnifiedChildProtectionScreen(
                             }
                         }
 
+                        val sosNowMs by produceState(initialValue = System.currentTimeMillis(), state.sosCooldownUntilMs) {
+                            value = System.currentTimeMillis()
+                            while (value < state.sosCooldownUntilMs) {
+                                kotlinx.coroutines.delay(1000L)
+                                value = System.currentTimeMillis()
+                            }
+                        }
+                        val sosCooldownSecLeft = ((state.sosCooldownUntilMs - sosNowMs) / 1000L).toInt().coerceAtLeast(0)
+                        val sosDisabled = state.sosRecordingActive || sosCooldownSecLeft > 0
                         OutlinedButton(
                             onClick = {
+                                if (sosDisabled) return@OutlinedButton
                                 if (android.os.SystemClock.elapsedRealtime() - openedAtMs < 2000L) return@OutlinedButton
                                 if (!sosConfirmPending) {
                                     sosConfirmPending = true
-                                    sosNoticeText = "Gerçek acil durumsa onaylamak için tekrar dokunun"
+                                    sosNoticeText = "Gerçek acil durumsa sesli SOS için tekrar dokunun"
                                 } else {
                                     sosConfirmPending = false
-                                    sosNoticeText = "Acil durum sinyali veliye gönderildi"
+                                    sosNoticeText = "Sesli acil durum mesajı veliye gönderiliyor"
                                     onSos()
                                 }
                             },
+                            enabled = !sosDisabled,
                             border = BorderStroke(1.dp, if (sosConfirmPending) AmberGold else AlertRed),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = if (sosConfirmPending) Color(0xFFFEF3C7) else Color.White,
@@ -349,7 +360,12 @@ fun UnifiedChildProtectionScreen(
                             modifier = Modifier.fillMaxWidth().height(44.dp)
                         ) {
                             Text(
-                                if (sosConfirmPending) "⚠️ Onaylamak İçin Tekrar Dokunun" else "🚨 Acil Durumda Veliye Seslen",
+                                when {
+                                    state.sosRecordingActive -> "🎙️ Acil Sesli Mesaj Kaydediliyor..."
+                                    sosCooldownSecLeft > 0 -> "⏳ SOS Bekleme (%02d:%02d)".format(sosCooldownSecLeft / 60, sosCooldownSecLeft % 60)
+                                    sosConfirmPending -> "⚠️ Onaylamak İçin Tekrar Dokunun"
+                                    else -> "🚨 Acil Durumda Veliye Seslen"
+                                },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -780,7 +796,7 @@ private fun ChildHomeTab(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (state.sosAudioActive) {
+        if (state.sosRecordingActive) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)),
                 border = BorderStroke(1.dp, AlertRed),
@@ -792,20 +808,12 @@ private fun ChildHomeTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "🆘 SOS Acil Durum Ses Akışı Aktif",
+                        "🎙️ Acil sesli mesaj kaydedilip veliye gönderiliyor...",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.sp,
                         color = AlertRed,
                         modifier = Modifier.weight(1f)
                     )
-                    Button(
-                        onClick = { repo.stopSosAudio() },
-                        colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.height(30.dp)
-                    ) {
-                        Text("Durdur", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
                 }
             }
         }
@@ -973,14 +981,33 @@ private fun ChildHomeTab(
             ) {
                 Text("🎯 Hedefler", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF92400E), maxLines = 1, softWrap = false)
             }
+            val homeSosNowMs by produceState(initialValue = System.currentTimeMillis(), state.sosCooldownUntilMs) {
+                value = System.currentTimeMillis()
+                while (value < state.sosCooldownUntilMs) {
+                    kotlinx.coroutines.delay(1000L)
+                    value = System.currentTimeMillis()
+                }
+            }
+            val homeSosLeftSec = ((state.sosCooldownUntilMs - homeSosNowMs) / 1000L).toInt().coerceAtLeast(0)
             Button(
                 onClick = { repo.sendChildSos() },
+                enabled = !state.sosRecordingActive && homeSosLeftSec <= 0,
                 modifier = Modifier.weight(0.95f).height(42.dp),
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
             ) {
-                Text("🆘 SOS", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                Text(
+                    when {
+                        state.sosRecordingActive -> "🎙️ Kayıt"
+                        homeSosLeftSec > 0 -> "⏳ %02d:%02d".format(homeSosLeftSec / 60, homeSosLeftSec % 60)
+                        else -> "🆘 SOS"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 

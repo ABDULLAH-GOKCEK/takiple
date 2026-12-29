@@ -269,7 +269,7 @@ async function run() {
     const pr2 = await waitForType(parent2, (m) => m.data && m.data.type === "REGISTERED");
     assert.strictEqual(pr2.data.parentCount, 2);
 
-    // 2. cihaza (dev-tablet) özel deviceId ile bağımsız komut
+    // 2. cihaza (dev-tablet) özel deviceId ile bağımsız komut; sibling dev-phone'a asla sızmamalı
     parent1.sendJson({
       type: "COMMAND",
       command: "START_COUNTDOWN",
@@ -279,6 +279,41 @@ async function run() {
     });
     const tabletCountdown = await waitForType(childTablet, (m) => m.data && m.data.command === "START_COUNTDOWN");
     assert.strictEqual(tabletCountdown.data.minutes, 10);
+    let siblingPhoneLeak = null;
+    try {
+      siblingPhoneLeak = await waitForType(childPhone, (m) => m.data && m.data.command === "START_COUNTDOWN", 450);
+    } catch {
+      siblingPhoneLeak = null;
+    }
+    assert.strictEqual(siblingPhoneLeak, null, "Ayni cocugun diger cihazina (dev-phone) komut sizmamali");
+
+    // 10 saniye icinde farkli veli ayni deviceId'ye komut gonderirse tum velilere cakisma uyarisi gider
+    parent2.sendJson({
+      type: "COMMAND",
+      command: "UNLOCK_DEVICE",
+      targetChildId: "c-elif",
+      targetDeviceId: "dev-tablet",
+      actorTitle: "Baba",
+      updatedAt: Date.now() + 200,
+    });
+    const conflictOnP1 = await waitForType(parent1, (m) => m.data && m.data.type === "PARENT_COMMAND_CONFLICT");
+    assert(conflictOnP1.data.conflictMessage.includes("Baba"));
+    assert(conflictOnP1.data.conflictMessage.includes("Elif Tablet"));
+
+    // SOS_VOICE_MESSAGE cocuktan geldiginde tum velilere iletilir (canli cagri acilmaz)
+    childTablet.sendJson({
+      type: "SOS_VOICE_MESSAGE",
+      childId: "c-elif",
+      deviceId: "dev-tablet",
+      audioBase64: "UklGRg==",
+      durationSeconds: 12,
+      latitude: 41.01,
+      longitude: 28.97,
+      addressLabel: "Okul Önü",
+    });
+    const sosMsgP1 = await waitForType(parent1, (m) => m.data && m.data.type === "SOS_VOICE_MESSAGE");
+    assert.strictEqual(sosMsgP1.data.durationSeconds, 12);
+    assert.strictEqual(sosMsgP1.data.deviceId, "dev-tablet");
 
     // Ebeveynler arası sohbet & konum senkronu
     parent1.sendJson({
@@ -1264,8 +1299,8 @@ async function run() {
     const verJsonRes100 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
     assert.strictEqual(verJsonRes100.status, 200);
     const verJson100 = JSON.parse(verJsonRes100.body);
-    assert.strictEqual(verJson100.versionCode, 44);
-    assert.strictEqual(verJson100.versionName, "1.3.0");
+    assert.strictEqual(verJson100.versionCode, 45);
+    assert.strictEqual(verJson100.versionName, "1.0.0");
     assert(String(verJson100.downloadUrl).includes("EvlatGuvende-Release.apk"));
 
     qrParent.close();

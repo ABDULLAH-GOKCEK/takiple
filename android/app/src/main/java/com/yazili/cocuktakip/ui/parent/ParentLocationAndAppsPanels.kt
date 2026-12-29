@@ -2,7 +2,9 @@ package com.yazili.cocuktakip.ui.parent
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -366,8 +369,9 @@ fun FamilyCircleHeroCard(
                 }
             }
 
-            // SOS Acil Çevre Sesi Aktifse Canlı Kontrol Şeridi
-            if (state.sosAudioActive) {
+            // Sesli SOS playback bilgisi (canlı arama yerine kaydedilmiş acil mesaj)
+            val activePlayingSosId by repo.playingSosAlertId.collectAsState()
+            if (activePlayingSosId != null) {
                 Surface(
                     color = Color(0xFFFEF2F2),
                     border = BorderStroke(1.dp, AlertRed),
@@ -381,13 +385,13 @@ fun FamilyCircleHeroCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "🔊 Acil Çevre Sesi Dinleniyor",
+                            "🎙️ Acil Sesli Mesaj Dinleniyor",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.sp,
                             color = AlertRed
                         )
                         Button(
-                            onClick = { repo.stopSosAudio() },
+                            onClick = { repo.stopSosVoicePlayback() },
                             colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
@@ -1084,11 +1088,26 @@ fun VisualAppUsageList(
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val appBitmap = remember(app.packageName, app.iconBase64) {
+                        if (app.iconBase64.isBlank()) null
+                        else runCatching {
+                            val bytes = Base64.decode(app.iconBase64, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }.getOrNull()
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (appBitmap != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = appBitmap,
+                                contentDescription = app.appName,
+                                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(app.appName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)
                             val limitDesc = if (app.dailyLimitMinutes > 0) "/ ${app.dailyLimitMinutes} dk" else "Sınırsız"

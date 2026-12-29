@@ -49,7 +49,9 @@ data class AppRule(
     val category: AppCategory = AppCategory.OTHER,
     val isBlocked: Boolean = false,
     val dailyLimitMinutes: Int = 0, // 0 = sınırsız (genel limite tabi)
-    val usedMinutesToday: Int = 0
+    val usedMinutesToday: Int = 0,
+    val firstInstallTime: Long = 0L,
+    val iconBase64: String = ""
 )
 
 enum class ScheduleMode(val label: String) {
@@ -155,7 +157,11 @@ data class RiskAlert(
     val acknowledgedByTitle: String = "",
     val acknowledgedAt: Long = 0L,
     val latitude: Double? = null,
-    val longitude: Double? = null
+    val longitude: Double? = null,
+    val voiceAudioBase64: String = "",
+    val voiceDurationSec: Int = 0,
+    val deviceId: String = "",
+    val deviceName: String = ""
 )
 
 data class DailyTask(
@@ -536,7 +542,10 @@ data class ChildDeviceInfo(
     // v1.0.0: Canlı cihaz izin sağlığı (Veli sağlık şeridi)
     val accessibilityOk: Boolean = true,
     val locationOk: Boolean = true,
-    val batteryOptOk: Boolean = true
+    val batteryOptOk: Boolean = true,
+    // v4.0.0: Cihaz bazlı tam uygulama & logo listesi ve kurulum zaman damgası
+    val appRules: List<AppRule> = emptyList(),
+    val appSetupTimestamp: Long = 0L
 ) {
     /** Madde 1: Veli kartında gerçek zamanlı akan kalan ekran süresi (saniye). */
     val liveRemainingSeconds: Int
@@ -698,6 +707,9 @@ data class GuardianUiState(
     val insideSafeZoneIds: List<String> = emptyList(),
     val soundMode: SoundProfileMode = SoundProfileMode.NORMAL,
     val sosAudioActive: Boolean = false,
+    val sosCooldownUntilMs: Long = 0L,
+    val sosRecordingActive: Boolean = false,
+    val appSetupTimestamp: Long = 0L,
     val safeZones: List<SafeZone> = emptyList(),
 
     // Aktiviteler, Zaman Grafikleri & Risk Uyarıları

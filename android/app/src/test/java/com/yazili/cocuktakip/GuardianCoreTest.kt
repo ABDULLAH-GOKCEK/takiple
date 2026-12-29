@@ -5,6 +5,7 @@ import com.yazili.cocuktakip.data.CloudHomeworkAnalyzer
 import com.yazili.cocuktakip.data.DailyContentPool
 import com.yazili.cocuktakip.data.EducationTaskValidation
 import com.yazili.cocuktakip.data.EducationalCatalog
+import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.data.HomeworkEvaluator
 import com.yazili.cocuktakip.data.MaarifCurriculumEngine
 import com.yazili.cocuktakip.data.RiskAnalyzer
@@ -955,5 +956,68 @@ class GuardianCoreTest {
         )
         val req = ExtraTimeRequest(id = "r1", childId = "c1", childName = "Eymen", requestedMinutes = 15)
         assertEquals(RewardStatus.PENDING, req.status)
+    }
+
+    @Test
+    fun `v400 baseline apps stay allowed and only newly installed apps auto-block`() {
+        val setupTs = 1_700_000_000_000L
+        // Kurulumdan once yuklu uygulama (firstInstallTime <= setupTs): autoBlockNewApps acik olsa bile kilitlenmez!
+        assertFalse(
+            GuardianRepository.isBaselineOrNewAppBlocked(
+                appSetupTimestamp = setupTs,
+                firstInstallTime = setupTs - 60_000L,
+                autoBlockNewApps = true,
+                isEducationOrAllowed = false,
+                existingBlocked = null
+            )
+        )
+        // Kurulumdan SONRA yuklenen uygulama: autoBlockNewApps aciksa engellenir, egitim ise acik kalir
+        assertTrue(
+            GuardianRepository.isBaselineOrNewAppBlocked(
+                appSetupTimestamp = setupTs,
+                firstInstallTime = setupTs + 15_000L,
+                autoBlockNewApps = true,
+                isEducationOrAllowed = false,
+                existingBlocked = null
+            )
+        )
+        assertFalse(
+            GuardianRepository.isBaselineOrNewAppBlocked(
+                appSetupTimestamp = setupTs,
+                firstInstallTime = setupTs + 15_000L,
+                autoBlockNewApps = true,
+                isEducationOrAllowed = true,
+                existingBlocked = null
+            )
+        )
+        // Sayac aktifken rutinler gecici pasif, bitince tekrar aktif
+        val now = 1_700_000_100_000L
+        assertTrue(GuardianRepository.isCountdownOverridingRoutines(now + 600_000L, now))
+        assertFalse(GuardianRepository.isCountdownOverridingRoutines(now - 1_000L, now))
+        assertFalse(GuardianRepository.isCountdownOverridingRoutines(0L, now))
+        // SOS 180 sn spam korumasi
+        assertTrue(GuardianRepository.isSosCooldownActive(now + 180_000L, now))
+        assertFalse(GuardianRepository.isSosCooldownActive(now - 1L, now))
+        // Yapi 44 -> Yapi 45 OTA sunumu ve Yapi 45 uzerinde dongu yok
+        assertTrue(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 45L,
+                currentCode = 44L,
+                remoteName = "1.0.0",
+                apkAvailable = true,
+                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
+                currentName = "1.0.0"
+            )
+        )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 45L,
+                currentCode = 45L,
+                remoteName = "1.0.0",
+                apkAvailable = true,
+                downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
+                currentName = "1.0.0"
+            )
+        )
     }
 }

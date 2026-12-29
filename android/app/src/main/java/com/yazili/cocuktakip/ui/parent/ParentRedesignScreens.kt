@@ -4,10 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -199,6 +203,29 @@ fun ParentAppControlSubScreen(
                 }
             }
 
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { feedback = repo.setAllAppsBlocked(false) },
+                    colors = ButtonDefaults.buttonColors(containerColor = SafeGreen, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(42.dp)
+                ) {
+                    Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Tümünü Aç", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                }
+                Button(
+                    onClick = { feedback = repo.setAllAppsBlocked(true) },
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(42.dp)
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Tümünü Kapat", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                }
+            }
+
             // Yeni Kurulan Uygulamaları Otomatik Engelle anahtarı
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -267,14 +294,25 @@ fun ParentAppControlSubScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Surface(color = catBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(40.dp)) {
+                                val decodedIcon = remember(rule.packageName, rule.iconBase64) {
+                                    if (rule.iconBase64.isBlank()) null
+                                    else runCatching {
+                                        val bytes = Base64.decode(rule.iconBase64, Base64.DEFAULT)
+                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                                    }.getOrNull()
+                                }
+                                Surface(color = if (decodedIcon != null) Color.Transparent else catBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(40.dp)) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            rule.appName.take(2).uppercase(),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 13.sp,
-                                            color = catColor
-                                        )
+                                        if (decodedIcon != null) {
+                                            Image(bitmap = decodedIcon, contentDescription = rule.appName, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(9.dp)))
+                                        } else {
+                                            Text(
+                                                rule.appName.take(2).uppercase(),
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 13.sp,
+                                                color = catColor
+                                            )
+                                        }
                                     }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {

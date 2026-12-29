@@ -1,7 +1,7 @@
 {
-  "versionCode": 44,
-  "versionName": "1.3.0",
+  "versionCode": 45,
+  "versionName": "1.0.0",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 44): Samsung Galaxy Store, Huawei AppGallery, Aptoide, Uptodown & Obtainium uyumlu sürüm; izinler öncesi Açık Rıza ekranı ve Android 13+ 2 adımlı Kısıtlı Ayar sihirbazı.",
+  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 45): Cihaz bazlı tam izolasyon, sesli SOS mesajı ve 180 sn koruma, anti-uninstall kilidi, yeni uygulama kilidi düzeltmesi ve çoklu veli LWW çakışma bildirimi.",
   "mandatory": false
 }

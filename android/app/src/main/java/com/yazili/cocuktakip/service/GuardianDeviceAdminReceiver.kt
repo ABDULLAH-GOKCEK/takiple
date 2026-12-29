@@ -15,6 +15,16 @@ class GuardianDeviceAdminReceiver : DeviceAdminReceiver() {
         val repo = GuardianRepository.get(context)
         if (repo.isTamperProtectedNow()) {
             repo.reportTamperAttempt("Çocuk cihazında Cihaz Yöneticisi (kaldırma koruması) devre dışı bırakılmaya çalışıldı!")
+            OverlayLockManager.showTamperPinLock(
+                context,
+                "Cihaz Yöneticisini kapatmak veya EvlatGüvende uygulamasını kaldırmak için Veli PIN doğrulaması gereklidir."
+            ) {
+                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                runCatching { context.startActivity(homeIntent) }
+            }
         }
         return "EvlatGüvende veli koruması altındadır. Veli onayı olmadan devre dışı bırakılamaz veya kaldırılamaz!"
     }
