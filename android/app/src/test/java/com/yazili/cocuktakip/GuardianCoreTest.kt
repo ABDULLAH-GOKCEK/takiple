@@ -998,11 +998,11 @@ class GuardianCoreTest {
         // SOS 180 sn spam korumasi
         assertTrue(GuardianRepository.isSosCooldownActive(now + 180_000L, now))
         assertFalse(GuardianRepository.isSosCooldownActive(now - 1L, now))
-        // Yapi 44 -> Yapi 45 OTA sunumu ve Yapi 45 uzerinde dongu yok
+        // Yapi 45 -> Yapi 46 OTA sunumu ve Yapi 46 uzerinde dongu yok
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 45L,
-                currentCode = 44L,
+                remoteCode = 46L,
+                currentCode = 45L,
                 remoteName = "1.0.0",
                 apkAvailable = true,
                 downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
@@ -1011,13 +1011,16 @@ class GuardianCoreTest {
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 45L,
-                currentCode = 45L,
+                remoteCode = 46L,
+                currentCode = 46L,
                 remoteName = "1.0.0",
                 apkAvailable = true,
                 downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
                 currentName = "1.0.0"
             )
         )
+        val endpoints = OtaUpdateManager.buildVersionCheckEndpoints("ws://192.168.1.10:8765", 12345L)
+        assertTrue(endpoints.any { it.contains("gokcekag-evlatguvende.hf.space/version.json") })
+        assertTrue(endpoints.any { it.contains("raw.githubusercontent.com/ABDULLAH-GOKCEK/takiple/main/server/version.json") })
     }
 }

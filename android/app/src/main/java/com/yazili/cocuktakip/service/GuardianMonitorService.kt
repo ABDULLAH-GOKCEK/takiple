@@ -156,6 +156,10 @@ class GuardianMonitorService : Service() {
                 syncRealAppUsageStats(repo)
             }
 
+            if (tickCounter % 1800 == 0 && tickCounter > 0) {
+                repo.checkForAppUpdateIfStale(25 * 60_000L)
+            }
+
             if (tickCounter % 60 == 0) {
                 // Her 60 saniyede bir (1s * 60) rutin değerlendir + yalnızca ekran aktifken kullanım dakikasını artır
                 repo.evaluateDailyRoutines()

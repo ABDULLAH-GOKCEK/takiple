@@ -473,6 +473,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
     @Volatile
     private var otaInstallBypassUntilMs: Long = 0L
 
+    @Volatile
+    private var lastOtaCheckAtMs: Long = 0L
+
     fun allowTemporaryOtaBypass(durationMs: Long = 300_000L) {
         val until = System.currentTimeMillis() + durationMs
         otaInstallBypassUntilMs = maxOf(otaInstallBypassUntilMs, until)
@@ -496,7 +499,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             if (!networkError) {
                 NotificationHelper.cancelUpdateNotification(appContext)
             }
-            val currentName = OtaUpdateManager.currentVersionName(appContext).ifBlank { "1.2.4" }
+            val currentName = OtaUpdateManager.currentVersionName(appContext).ifBlank { "1.0.0" }
             val currentCode = OtaUpdateManager.currentVersionCode(appContext)
             _state.update {
                 it.copy(
@@ -556,8 +559,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
     }
 
     fun checkForAppUpdate(notifyIfAvailable: Boolean = true, forceManual: Boolean = false) {
-        val url = _state.value.serverUrl
-        if (url.isBlank()) return
+        val url = _state.value.serverUrl.ifBlank { QrHelper.DEFAULT_WS_URL }
+        lastOtaCheckAtMs = System.currentTimeMillis()
         if (forceManual) {
             _state.update {
                 it.copy(
@@ -569,6 +572,13 @@ class GuardianRepository private constructor(private val appContext: Context) {
         OtaUpdateManager.checkForUpdateDetailed(appContext, url) { info, networkError ->
             handleDiscoveredUpdate(info, notifyIfAvailable, forceManual, networkError)
         }
+    }
+
+    fun checkForAppUpdateIfStale(minIntervalMs: Long = 60_000L) {
+        if (_state.value.role == DeviceRole.UNSET) return
+        val now = System.currentTimeMillis()
+        if (now - lastOtaCheckAtMs < minIntervalMs) return
+        checkForAppUpdate(notifyIfAvailable = true, forceManual = false)
     }
 
     fun openAvailableUpdateDialog() {

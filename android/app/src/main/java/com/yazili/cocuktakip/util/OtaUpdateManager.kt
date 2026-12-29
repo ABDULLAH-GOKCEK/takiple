@@ -189,35 +189,46 @@ object OtaUpdateManager {
         )
     }
 
+    fun buildVersionCheckEndpoints(serverUrl: String, stamp: Long = System.currentTimeMillis()): List<String> {
+        val baseUrl = wsToHttpBase(serverUrl)
+        val candidates = linkedSetOf(
+            "$baseUrl/version.json?t=$stamp",
+            "$baseUrl/version?t=$stamp",
+            "$baseUrl/api/version?t=$stamp",
+            "https://gokcekag-evlatguvende.hf.space/version.json?t=$stamp",
+            "https://gokcekag-evlatguvende.hf.space/version?t=$stamp",
+            "https://raw.githubusercontent.com/ABDULLAH-GOKCEK/takiple/main/server/version.json?t=$stamp"
+        )
+        return candidates.toList()
+    }
+
     fun checkForUpdate(
         context: Context,
         serverUrl: String,
         onResult: (OtaUpdateInfo?) -> Unit
     ) {
-        val baseUrl = wsToHttpBase(serverUrl)
         val currentCode = currentVersionCode(context)
         val currentName = currentVersionName(context)
         val stamp = System.currentTimeMillis()
         executor.execute {
             try {
-                val endpoints = listOf(
-                    "$baseUrl/version?t=$stamp",
-                    "$baseUrl/api/version?t=$stamp",
-                    "$baseUrl/health?t=$stamp"
-                )
+                val endpoints = buildVersionCheckEndpoints(serverUrl, stamp)
                 var found: OtaUpdateInfo? = null
                 for (endpoint in endpoints) {
-                    val req = Request.Builder()
-                        .url(endpoint)
-                        .header("Cache-Control", "no-cache, no-store")
-                        .build()
-                    val ok = client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use false
-                        val body = resp.body?.string() ?: return@use false
-                        found = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
-                        true
+                    runCatching {
+                        val req = Request.Builder()
+                            .url(endpoint)
+                            .header("Cache-Control", "no-cache, no-store")
+                            .header("Pragma", "no-cache")
+                            .build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@runCatching
+                            val body = resp.body?.string() ?: return@runCatching
+                            val candidate = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
+                            if (candidate != null) found = candidate
+                        }
                     }
-                    if (ok) break
+                    if (found != null) break
                 }
                 mainHandler.post { onResult(found) }
             } catch (_: Exception) {
@@ -258,32 +269,30 @@ object OtaUpdateManager {
         serverUrl: String,
         onResult: (update: OtaUpdateInfo?, networkError: Boolean) -> Unit
     ) {
-        val baseUrl = wsToHttpBase(serverUrl)
         val currentCode = currentVersionCode(context)
         val currentName = currentVersionName(context)
         val stamp = System.currentTimeMillis()
         executor.execute {
             try {
-                val endpoints = listOf(
-                    "$baseUrl/version?t=$stamp",
-                    "$baseUrl/api/version?t=$stamp",
-                    "$baseUrl/health?t=$stamp"
-                )
+                val endpoints = buildVersionCheckEndpoints(serverUrl, stamp)
                 var found: OtaUpdateInfo? = null
                 var anyHttpSuccess = false
                 for (endpoint in endpoints) {
-                    val req = Request.Builder()
-                        .url(endpoint)
-                        .header("Cache-Control", "no-cache, no-store")
-                        .build()
-                    val ok = client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use false
-                        val body = resp.body?.string() ?: return@use false
-                        anyHttpSuccess = true
-                        found = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
-                        true
+                    runCatching {
+                        val req = Request.Builder()
+                            .url(endpoint)
+                            .header("Cache-Control", "no-cache, no-store")
+                            .header("Pragma", "no-cache")
+                            .build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@runCatching
+                            val body = resp.body?.string() ?: return@runCatching
+                            anyHttpSuccess = true
+                            val candidate = extractUpdateInfo(JSONObject(body), currentCode, serverUrl, currentName)
+                            if (candidate != null) found = candidate
+                        }
                     }
-                    if (ok) break
+                    if (found != null) break
                 }
                 mainHandler.post { onResult(found, !anyHttpSuccess) }
             } catch (_: Exception) {

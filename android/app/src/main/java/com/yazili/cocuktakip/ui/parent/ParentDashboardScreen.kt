@@ -77,6 +77,12 @@ fun ParentDashboardScreen(
 
     val playingSosAlertId by repo.playingSosAlertId.collectAsState()
     var showQrDialogRole by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30 * 60_000L)
+            repo.checkForAppUpdateIfStale(25 * 60_000L)
+        }
+    }
     var showAddMenu by remember { mutableStateOf(false) }
     var showCreateChildDialog by remember { mutableStateOf(false) }
     var showParentAvatarPicker by remember { mutableStateOf(false) }
@@ -274,6 +280,12 @@ fun ParentDashboardScreen(
             childId = cId,
             onDismiss = { voiceMessageTargetChildId = null }
         )
+    }
+
+    LaunchedEffect(state.showOtaDialog) {
+        if (state.showOtaDialog && showUpdateCenterDialog) {
+            showUpdateCenterDialog = false
+        }
     }
 
     if (showUpdateCenterDialog) {
@@ -1464,15 +1476,18 @@ private fun OtaUpdateCenterDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Kurulu Sürüm: v$installedName (Yapı $installedCode)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyPrimary)
-                Text(state.otaCheckMessage.ifBlank { if (update != null) "Yeni sürüm: v${update.versionName}" else "Güncel sürüm kullanılıyor." }, fontSize = 12.sp, color = MutedText)
+                Text(state.otaCheckMessage.ifBlank { if (update != null) "Yeni sürüm hazır: v${update.versionName} (Yapı ${update.versionCode})" else "Güncel sürüm kullanılıyor." }, fontSize = 12.sp, color = MutedText)
                 if (isChecking) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (update != null) {
                     Button(onClick = { onDismiss(); repo.openAvailableUpdateDialog() }, colors = ButtonDefaults.buttonColors(containerColor = TealSecondary), modifier = Modifier.fillMaxWidth()) {
-                        Text("Uygulama İçi İndir & Kur (v${update.versionName})", fontWeight = FontWeight.Bold)
+                        Text("Uygulama İçi İndir & Kur (Yapı ${update.versionCode})", fontWeight = FontWeight.Bold)
                     }
                 }
                 OutlinedButton(onClick = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) }, enabled = !isChecking, modifier = Modifier.fillMaxWidth()) {
                     Text(if (isChecking) "Kontrol Ediliyor..." else "🔍 Şimdi Kontrol Et")
+                }
+                OutlinedButton(onClick = { repo.broadcastUpdateToDevices() }, enabled = !isChecking, modifier = Modifier.fillMaxWidth()) {
+                    Text("📢 Bağlı Cihazlara Güncelleme Bildir", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         },

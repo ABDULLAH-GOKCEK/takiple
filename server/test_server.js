@@ -1299,7 +1299,7 @@ async function run() {
     const verJsonRes100 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
     assert.strictEqual(verJsonRes100.status, 200);
     const verJson100 = JSON.parse(verJsonRes100.body);
-    assert.strictEqual(verJson100.versionCode, 45);
+    assert.strictEqual(verJson100.versionCode, 46);
     assert.strictEqual(verJson100.versionName, "1.0.0");
     assert(String(verJson100.downloadUrl).includes("EvlatGuvende-Release.apk"));
 

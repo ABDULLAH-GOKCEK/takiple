@@ -675,10 +675,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 45,
+    versionCode: 46,
     versionName: "1.0.0",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 45): Cihaz bazlı tam izolasyon, sesli SOS mesajı, anti-uninstall kilidi, yeni uygulama filtresi düzeltmesi ve çoklu veli LWW senkronu.",
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 46): Ön plan ve 30 dk otomatik sürüm kontrolü, çoklu OTA sunucu yedeği (HF + GitHub raw), cihaz bazlı tam izolasyon ve sesli SOS mesajı.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -702,6 +702,8 @@ function readVersionInfo() {
     apkAvailable,
   };
 }
+
+let lastBroadcastedVersionCode = readVersionInfo().versionCode;
 
 // HTTP POST gövdesini (JSON) okuyucu — lisans admin API uçları için.
 function readJsonBody(req, limitBytes = 16 * 1024) {
@@ -1499,7 +1501,18 @@ class WsClient {
     if (msg.type === "PING") {
       this.lastSeenMs = Date.now();
       this.lastPongMs = Date.now();
-      this.sendText(JSON.stringify({ type: "PONG", ts: Date.now() }));
+      const latestV = readVersionInfo();
+      this.sendText(JSON.stringify({ type: "PONG", ts: Date.now(), versionCode: latestV.versionCode }));
+      if (latestV.versionCode > lastBroadcastedVersionCode) {
+        lastBroadcastedVersionCode = latestV.versionCode;
+        const updatePayload = JSON.stringify({ type: "APP_UPDATE_AVAILABLE", ...latestV });
+        for (const r of rooms.values()) {
+          sendToAllParents(r, updatePayload);
+          for (const info of r.children.values()) {
+            if (info.client && !info.client.closed) info.client.sendText(updatePayload);
+          }
+        }
+      }
       return;
     }
     if (msg.type === "PONG") {

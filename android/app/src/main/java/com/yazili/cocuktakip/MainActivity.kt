@@ -247,6 +247,9 @@ class MainActivity : ComponentActivity() {
             OverlayLockManager.hideIfNotTamper(this)
             runCatching { repo.refreshPermissions() }
             runCatching { repo.checkDailyLicenseRenewalNotification() }
+            if (repo.state.value.role != DeviceRole.UNSET) {
+                runCatching { repo.checkForAppUpdateIfStale(60_000L) }
+            }
         }
     }
 

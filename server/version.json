@@ -1,7 +1,7 @@
 {
-  "versionCode": 45,
+  "versionCode": 46,
   "versionName": "1.0.0",
   "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk",
-  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 45): Cihaz bazlı tam izolasyon, sesli SOS mesajı ve 180 sn koruma, anti-uninstall kilidi, yeni uygulama kilidi düzeltmesi ve çoklu veli LWW çakışma bildirimi.",
+  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 46): Ön plan ve periyodik otomatik sürüm kontrolü, çoklu OTA sunucu yedeği (HF + GitHub), cihaz bazlı tam izolasyon ve sesli SOS mesajı.",
   "mandatory": false
 }
