@@ -1,7 +1,7 @@
 {
-  "versionCode": 47,
+  "versionCode": 48,
   "versionName": "1.0.0",
-  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b47.apk",
-  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 47): Anlık 1 sn geri sayım sayacı, seçili çocuk/cihaz kalıcılığı, derleme hazır olmadan bildirmeme kapısı ve tüm velilerde aktif işlem rehberi.",
+  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b48.apk",
+  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 48): Güç tuşu menüsü sonrası kilit koruma, güçlendirilmiş Veli PIN anti-uninstall, sayaç #1 öncelikli kural esnetme, hafta içi rutin seçimi + düzenleme, Veli uyku hatası izolasyonu ve Obtainium otomatik güncelleme.",
   "mandatory": false
 }

@@ -51,6 +51,8 @@ class GuardianAccessibilityService : AccessibilityService() {
 
     private val settingsAndInstallerPackages = setOf(
         "com.android.settings",
+        "com.samsung.android.settings",
+        "com.android.settings.intelligence",
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
         "com.miui.packageinstaller",
@@ -59,10 +61,16 @@ class GuardianAccessibilityService : AccessibilityService() {
         "com.google.android.permissioncontroller",
         "com.android.vpndialogs",
         "com.miui.securitycenter",
+        "com.oplus.securitycenter",
+        "com.oplus.appdetail",
         "com.coloros.safecenter",
+        "com.coloros.appmanager",
         "com.oplus.safecenter",
         "com.samsung.android.lool",
         "com.huawei.systemmanager",
+        "com.vivo.permissionmanager",
+        "com.oneplus.security",
+        "com.google.android.apps.nbu.files",
         "com.android.vending"
     )
 
@@ -73,9 +81,10 @@ class GuardianAccessibilityService : AccessibilityService() {
         "cihaz yöneticileri", "device admin", "erişilebilirlik", "erisilebilirlik",
         "accessibility", "kullanım erişimi", "kullanim erisimi", "usage access",
         "kullanım verilerine erişim", "bildirim erişimi", "notification access",
-        "kaldırılsın mı", "uygulama bilgileri", "app info", "kısıtlı ayarlar",
-        "restricted settings", "bağlantıyı kes", "disconnect", "her zaman açık vpn",
-        "always-on vpn", "vpn", "üstte göster", "display over other apps"
+        "kaldırılsın mı", "uygulamayı kaldır", "uygulama bilgileri", "app info",
+        "kısıtlı ayarlar", "restricted settings", "bağlantıyı kes", "disconnect",
+        "her zaman açık vpn", "always-on vpn", "vpn", "üstte göster",
+        "display over other apps", "yüklü uygulamalar", "indirilen uygulamalar"
     )
 
     private val essentialSystemPackages = setOf(
@@ -125,62 +134,95 @@ class GuardianAccessibilityService : AccessibilityService() {
 
         // Önce fiziksel güç menüsünü kontrol et: role/kilit durumu ne olursa olsun Power Dialog asla engellenmez
         if (isSystemPowerOrGlobalActionsEvent(pkg, event)) {
-            OverlayLockManager.suppressForPowerMenu(this, 15_000L)
+            OverlayLockManager.suppressForPowerMenu(this, 10_000L)
             return
         }
 
         val repo = GuardianRepository.get(this)
         val cur = repo.state.value
-        if (cur.role != DeviceRole.CHILD || !cur.isProtectionActive || cur.isManualUnlocked) return
+        if (cur.role != DeviceRole.CHILD || !cur.childActivated) return
+
+        // Güç menüsünden geri dönüldüğünde cihaz hala kilitliyse kilidi anında yeniden üste getir (re-assert)
+        if (cur.isDeviceLocked && !cur.isManualUnlocked && !repo.isCountdownOverrideActive(cur)) {
+            if (OverlayLockManager.isPowerMenuSuppressed() &&
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                OverlayLockManager.canReassertAfterPowerMenu()
+            ) {
+                OverlayLockManager.reassertLockAfterPowerMenu(this, repo)
+                return
+            }
+        }
+
+        if (!cur.isProtectionActive || cur.isManualUnlocked) return
         if (!repo.isScreenActivelyInUse()) return
 
         // 0. Kaldırma, Durdurma, İzin Kapatma & VPN Değişikliği Ekranlarında Anında Veli PIN Kilidi
-        // (Güç tuşu menüsü üstte zaten muaf tutulmuştur; Ayarlar / Paket Yükleyici hedeflenir.)
-        if ((pkg in settingsAndInstallerPackages || pkg.contains("packageinstaller") || pkg.contains("settings")) && repo.isTamperProtectedNow()) {
-            val rootCheck = rootInActiveWindow
-            if (rootCheck != null) {
-                val sb = StringBuilder()
-                collectVisibleTexts(rootCheck, sb, maxNodes = 80, maxChars = 900)
-                val screenText = sb.toString().lowercase()
-                val isOtaAllowedPkg = pkg.contains("packageinstaller") ||
-                    pkg == "com.android.vending" ||
-                    pkg == "com.android.settings" ||
-                    pkg == "com.miui.securitycenter" ||
-                    pkg == "com.samsung.android.lool"
-                val hasUninstallWord = screenText.contains("kaldır") ||
-                    screenText.contains("kaldir") ||
-                    screenText.contains("uninstall") ||
-                    screenText.contains("devre dışı") ||
-                    screenText.contains("devre disi") ||
-                    screenText.contains("disable")
-                if (isOtaAllowedPkg && repo.isOtaInstallBypassActive() && !hasUninstallWord) {
-                    return
+        // OEM farklılıkları (MIUI, OneUI, ColorOS) dahil Ayarlar, Paket Yükleyici ve Launcher kaldırma pencereleri korunur.
+        val isSettingsOrInstaller = pkg in settingsAndInstallerPackages ||
+            pkg.contains("packageinstaller") ||
+            pkg.contains("settings") ||
+            pkg.contains("securitycenter") ||
+            pkg.contains("permission") ||
+            pkg.contains("safecenter") ||
+            pkg.contains("systemmanager") ||
+            pkg.contains("appmanager")
+        val isLauncherPkg = pkg.contains("launcher") || pkg.contains(".home")
+
+        if ((isSettingsOrInstaller || isLauncherPkg) && repo.isTamperProtectedNow()) {
+            val sb = StringBuilder()
+            event.text?.forEach { t -> if (!t.isNullOrBlank()) sb.append(t).append(" | ") }
+            rootInActiveWindow?.let { rootCheck ->
+                collectVisibleTexts(rootCheck, sb, maxNodes = 120, maxChars = 1500)
+            }
+            val screenText = sb.toString().lowercase()
+            val isOtaAllowedPkg = pkg.contains("packageinstaller") ||
+                pkg == "com.android.vending" ||
+                pkg.contains("settings") ||
+                pkg.contains("securitycenter") ||
+                pkg == "com.samsung.android.lool"
+            val hasUninstallWord = screenText.contains("kaldır") ||
+                screenText.contains("kaldir") ||
+                screenText.contains("uninstall") ||
+                screenText.contains("devre dışı") ||
+                screenText.contains("devre disi") ||
+                screenText.contains("disable") ||
+                screenText.contains("durmaya zorla") ||
+                screenText.contains("force stop")
+            if (isOtaAllowedPkg && repo.isOtaInstallBypassActive() && !hasUninstallWord) {
+                return
+            }
+            val touchesApp = screenText.contains("evlatgüvende") ||
+                screenText.contains("evlatguvende") ||
+                screenText.contains("evlat güvende") ||
+                screenText.contains("kalkanrehber") ||
+                screenText.contains("bilgepusula") ||
+                screenText.contains("com.yazili.cocuktakip")
+            val isVpnDialog = pkg == "com.android.vpndialogs" ||
+                (screenText.contains("vpn") && (screenText.contains("bağlantıyı kes") || screenText.contains("disconnect") || screenText.contains("her zaman açık") || screenText.contains("always-on")))
+            val isDeviceAdminOrAccessScreen = screenText.contains("cihaz yöneticisi") ||
+                screenText.contains("cihaz yöneticileri") ||
+                screenText.contains("device admin") ||
+                screenText.contains("erişilebilirlik") ||
+                screenText.contains("erisilebilirlik") ||
+                screenText.contains("accessibility") ||
+                screenText.contains("kullanım erişimi") ||
+                screenText.contains("usage access") ||
+                screenText.contains("kullanım verilerine erişim")
+            val hasTamperAction = tamperKeywords.any { screenText.contains(it) }
+            val matchedUninstallGuard = if (isLauncherPkg) {
+                touchesApp && hasUninstallWord
+            } else {
+                (touchesApp && (hasTamperAction || isDeviceAdminOrAccessScreen)) || isVpnDialog
+            }
+            if (matchedUninstallGuard) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                OverlayLockManager.showTamperPinLock(
+                    this,
+                    "EvlatGüvende kaldırma, durdurma veya koruma izinlerini değiştirmek için Veli PIN kodunu girin."
+                ) {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
                 }
-                val touchesApp = screenText.contains("evlatgüvende") ||
-                    screenText.contains("evlatguvende") ||
-                    screenText.contains("kalkanrehber") ||
-                    screenText.contains("bilgepusula") ||
-                    screenText.contains("com.yazili.cocuktakip")
-                val isVpnDialog = pkg == "com.android.vpndialogs" ||
-                    (screenText.contains("vpn") && (screenText.contains("bağlantıyı kes") || screenText.contains("disconnect") || screenText.contains("her zaman açık") || screenText.contains("always-on")))
-                val isDeviceAdminOrAccessScreen = screenText.contains("cihaz yöneticisi") ||
-                    screenText.contains("cihaz yöneticileri") ||
-                    screenText.contains("device admin") ||
-                    screenText.contains("erişilebilirlik") ||
-                    screenText.contains("accessibility") ||
-                    screenText.contains("kullanım erişimi") ||
-                    screenText.contains("usage access") ||
-                    screenText.contains("kullanım verilerine erişim")
-                val hasTamperAction = tamperKeywords.any { screenText.contains(it) }
-                if ((touchesApp && hasTamperAction) || (touchesApp && isDeviceAdminOrAccessScreen) || isVpnDialog) {
-                    OverlayLockManager.showTamperPinLock(
-                        this,
-                        "EvlatGüvende kaldırma, durdurma veya koruma izinlerini değiştirmek için Veli PIN kodunu girin."
-                    ) {
-                        performGlobalAction(GLOBAL_ACTION_HOME)
-                    }
-                    return
-                }
+                return
             }
         }
 

@@ -4,8 +4,10 @@ import android.Manifest
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
@@ -48,6 +50,61 @@ class GuardianMonitorService : Service() {
     private var lastFixLat: Double = Double.NaN
     private var lastFixLon: Double = Double.NaN
     private var lowPowerGpsActive: Boolean = false
+    private var lockStateReceiverRegistered: Boolean = false
+
+    private val lockReassertReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val repo = runCatching { GuardianRepository.get(context) }.getOrNull() ?: return
+            val st = repo.state.value
+            if (st.role != DeviceRole.CHILD || !st.childActivated) return
+            if (!st.isDeviceLocked || st.isManualUnlocked || repo.isCountdownOverrideActive(st)) return
+
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    OverlayLockManager.reassertLockAfterPowerMenu(context, repo)
+                }
+                @Suppress("DEPRECATION")
+                Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
+                    val reason = intent.getStringExtra("reason").orEmpty()
+                    if (!reason.equals("globalactions", ignoreCase = true) ||
+                        OverlayLockManager.canReassertAfterPowerMenu()
+                    ) {
+                        handler.postDelayed({
+                            val latest = repo.state.value
+                            if (latest.role == DeviceRole.CHILD &&
+                                latest.isDeviceLocked &&
+                                !latest.isManualUnlocked &&
+                                !repo.isCountdownOverrideActive(latest)
+                            ) {
+                                OverlayLockManager.reassertLockAfterPowerMenu(context, repo)
+                            }
+                        }, 450L)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!lockStateReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                @Suppress("DEPRECATION")
+                addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(lockReassertReceiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("DEPRECATION")
+                    registerReceiver(lockReassertReceiver, filter)
+                }
+                lockStateReceiverRegistered = true
+            }
+        }
+    }
 
     // Madde 6: Watchdog alarmı — servis arka planda durursa AlarmManager
     // ile yeniden başlatılır. Ayrıca her dakikada UsageStats üzerinden
@@ -111,8 +168,17 @@ class GuardianMonitorService : Service() {
                     OverlayLockManager.hideCountdownPill(this@GuardianMonitorService)
                 }
             } else {
-                // 4. Günlük süre takibi, periyodik yüzen sayaç (10 dk'da bir 5 sn) ve son 60 sn sürekli sayaç
                 val screenInUse = repo.isScreenActivelyInUse()
+                if (screenInUse &&
+                    curAfterReset.isDeviceLocked &&
+                    !repo.isCountdownOverrideActive(curAfterReset) &&
+                    !OverlayLockManager.isPowerMenuSuppressed() &&
+                    !OverlayLockManager.isShowing() &&
+                    !repo.isAppInForeground
+                ) {
+                    OverlayLockManager.presentUnifiedLock(this@GuardianMonitorService, curAfterReset.lockReason, repo)
+                }
+                // 4. Günlük süre takibi, periyodik yüzen sayaç (10 dk'da bir 5 sn) ve son 60 sn sürekli sayaç
                 if (!screenInUse) {
                     if (!countdownActive) {
                         OverlayLockManager.hideCountdownPill(this@GuardianMonitorService)
@@ -466,6 +532,10 @@ class GuardianMonitorService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(loopRunnable)
         OverlayLockManager.hideCountdownPill(this)
+        if (lockStateReceiverRegistered) {
+            runCatching { unregisterReceiver(lockReassertReceiver) }
+            lockStateReceiverRegistered = false
+        }
         locationListener?.let { listener ->
             val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
             try {

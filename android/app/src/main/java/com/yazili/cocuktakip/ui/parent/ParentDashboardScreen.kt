@@ -1542,6 +1542,7 @@ private fun OtaUpdateCenterDialog(
     val installedCode = remember(context) { OtaUpdateManager.currentVersionCode(context) }
     val update = state.availableUpdate
     val isChecking = state.otaCheckStatus == OtaCheckStatus.CHECKING
+    var showObtainiumMissingDialog by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1562,8 +1563,64 @@ private fun OtaUpdateCenterDialog(
                 OutlinedButton(onClick = { repo.broadcastUpdateToDevices() }, enabled = !isChecking, modifier = Modifier.fillMaxWidth()) {
                     Text("📢 Bağlı Cihazlara Güncelleme Bildir", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
+                OutlinedButton(
+                    onClick = {
+                        val outcome = OtaUpdateManager.openObtainiumAutoUpdate(context)
+                        if (outcome == OtaUpdateManager.ObtainiumLaunchOutcome.NOT_INSTALLED) {
+                            showObtainiumMissingDialog = true
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("🔄 Obtainium ile Otomatik Güncelle", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
     )
+
+    if (showObtainiumMissingDialog) {
+        AlertDialog(
+            onDismissRequest = { showObtainiumMissingDialog = false },
+            title = { Text("Obtainium Yüklü Değil", fontWeight = FontWeight.Bold, color = NavyPrimary) },
+            text = {
+                Text(
+                    "Otomatik sürüm takibi için cihazınızda Obtainium uygulaması bulunamadı. Obtainium'u resmi sayfasından kurabilir veya en güncel APK dosyasını GitHub Releases üzerinden doğrudan indirebilirsiniz.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showObtainiumMissingDialog = false
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(OtaUpdateManager.OBTAINIUM_WEBSITE_URL))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White)
+                ) {
+                    Text("Obtainium İndir")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showObtainiumMissingDialog = false }) { Text("Kapat") }
+                    TextButton(
+                        onClick = {
+                            showObtainiumMissingDialog = false
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(OtaUpdateManager.GITHUB_RELEASES_PAGE_URL))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    ) { Text("GitHub'dan APK İndir") }
+                }
+            }
+        )
+    }
 }

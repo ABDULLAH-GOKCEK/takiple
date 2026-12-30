@@ -177,10 +177,94 @@ fun LazyListScope.parentSchedulePlanningItems(
     item {
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         Text("📅 Haftalık Zaman Planlayıcı (Uyku / Ders)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)
+        var bulkDays by remember { mutableStateOf(setOf(1, 2, 3, 4, 5)) }
+        var showBulkWeeklyDialog by remember { mutableStateOf(false) }
+        Spacer(modifier = Modifier.height(4.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                FilterChip(
+                    selected = bulkDays == setOf(1, 2, 3, 4, 5),
+                    onClick = { bulkDays = setOf(1, 2, 3, 4, 5) },
+                    label = { Text("Hafta İçi (Pzt-Cum)", fontSize = 11.sp) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = bulkDays == setOf(6, 7),
+                    onClick = { bulkDays = setOf(6, 7) },
+                    label = { Text("Hafta Sonu (Cmt-Paz)", fontSize = 11.sp) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = bulkDays == (1..7).toSet(),
+                    onClick = { bulkDays = (1..7).toSet() },
+                    label = { Text("Her Gün", fontSize = 11.sp) }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        OutlinedButton(
+            onClick = { showBulkWeeklyDialog = true },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Seçili Günlere Rutin Düzenle (${bulkDays.size} Gün)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        }
+        if (showBulkWeeklyDialog) {
+            var modalMode by remember { mutableStateOf(ScheduleMode.BEDTIME_LOCK) }
+            var modalEnabled by remember { mutableStateOf(true) }
+            var sH by remember { mutableStateOf("21") }
+            var sM by remember { mutableStateOf("30") }
+            var eH by remember { mutableStateOf("07") }
+            var eM by remember { mutableStateOf("00") }
+            AlertDialog(
+                onDismissRequest = { showBulkWeeklyDialog = false },
+                title = { Text("Toplu Rutin Düzenle", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = modalMode == ScheduleMode.BEDTIME_LOCK, onClick = { modalMode = ScheduleMode.BEDTIME_LOCK }, label = { Text("Uyku Kilidi", fontSize = 11.sp) })
+                            FilterChip(selected = modalMode == ScheduleMode.STUDY_MODE, onClick = { modalMode = ScheduleMode.STUDY_MODE }, label = { Text("Ders Modu", fontSize = 11.sp) })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = sH, onValueChange = { sH = it.filter(Char::isDigit).take(2) }, label = { Text("Başl. Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(value = sM, onValueChange = { sM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = eH, onValueChange = { eH = it.filter(Char::isDigit).take(2) }, label = { Text("Bitiş Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(value = eM, onValueChange = { eM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text("Aktif", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Switch(checked = modalEnabled, onCheckedChange = { modalEnabled = it })
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        repo.updateWeeklyScheduleForDays(
+                            days = bulkDays,
+                            mode = modalMode,
+                            enabled = modalEnabled,
+                            startHour = (sH.toIntOrNull() ?: 21).coerceIn(0, 23),
+                            startMinute = (sM.toIntOrNull() ?: 30).coerceIn(0, 59),
+                            endHour = (eH.toIntOrNull() ?: 7).coerceIn(0, 23),
+                            endMinute = (eM.toIntOrNull() ?: 0).coerceIn(0, 59)
+                        )
+                        showBulkWeeklyDialog = false
+                    }) { Text("Kaydet") }
+                },
+                dismissButton = { TextButton(onClick = { showBulkWeeklyDialog = false }) { Text("İptal") } }
+            )
+        }
     }
     val weeklyList = state.weeklySchedules.ifEmpty { (1..7).map { WeeklyDaySchedule(dayOfWeek = it, enabled = false) } }
     items(weeklyList, key = { "w_${it.dayOfWeek}" }) { w ->
         val dayName = DAY_NAMES.getOrElse(w.dayOfWeek - 1) { "Gün" }
+        var showEditDay by remember(w.dayOfWeek) { mutableStateOf(false) }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -192,11 +276,64 @@ fun LazyListScope.parentSchedulePlanningItems(
             }
             TextButton(onClick = {
                 val nextMode = if (w.mode == ScheduleMode.BEDTIME_LOCK) ScheduleMode.STUDY_MODE else ScheduleMode.BEDTIME_LOCK
-                repo.updateWeeklySchedule(w.dayOfWeek, w.copy(mode = nextMode))
+                repo.updateWeeklySchedule(w.dayOfWeek, w.copy(mode = nextMode, updatedAt = System.currentTimeMillis()))
             }) {
                 Text(if (w.mode == ScheduleMode.BEDTIME_LOCK) "Uyku" else "Ders", fontSize = 11.sp)
             }
-            Switch(checked = w.enabled, onCheckedChange = { repo.updateWeeklySchedule(w.dayOfWeek, w.copy(enabled = it)) })
+            IconButton(onClick = { showEditDay = true }, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Düzenle", tint = NavyPrimary, modifier = Modifier.size(16.dp))
+            }
+            Switch(checked = w.enabled, onCheckedChange = { repo.updateWeeklySchedule(w.dayOfWeek, w.copy(enabled = it, updatedAt = System.currentTimeMillis())) })
+        }
+        if (showEditDay) {
+            var dMode by remember(w.dayOfWeek) { mutableStateOf(w.mode) }
+            var dEnabled by remember(w.dayOfWeek) { mutableStateOf(w.enabled) }
+            var dsH by remember(w.dayOfWeek) { mutableStateOf(w.startHour.toString()) }
+            var dsM by remember(w.dayOfWeek) { mutableStateOf(w.startMinute.toString().padStart(2, '0')) }
+            var deH by remember(w.dayOfWeek) { mutableStateOf(w.endHour.toString()) }
+            var deM by remember(w.dayOfWeek) { mutableStateOf(w.endMinute.toString().padStart(2, '0')) }
+            AlertDialog(
+                onDismissRequest = { showEditDay = false },
+                title = { Text("$dayName Rutinini Düzenle", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = dMode == ScheduleMode.BEDTIME_LOCK, onClick = { dMode = ScheduleMode.BEDTIME_LOCK }, label = { Text("Uyku Kilidi", fontSize = 11.sp) })
+                            FilterChip(selected = dMode == ScheduleMode.STUDY_MODE, onClick = { dMode = ScheduleMode.STUDY_MODE }, label = { Text("Ders Modu", fontSize = 11.sp) })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = dsH, onValueChange = { dsH = it.filter(Char::isDigit).take(2) }, label = { Text("Başl. Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(value = dsM, onValueChange = { dsM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = deH, onValueChange = { deH = it.filter(Char::isDigit).take(2) }, label = { Text("Bitiş Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(value = deM, onValueChange = { deM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text("Aktif", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Switch(checked = dEnabled, onCheckedChange = { dEnabled = it })
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        repo.updateWeeklySchedule(
+                            w.dayOfWeek,
+                            w.copy(
+                                mode = dMode,
+                                enabled = dEnabled,
+                                startHour = (dsH.toIntOrNull() ?: w.startHour).coerceIn(0, 23),
+                                startMinute = (dsM.toIntOrNull() ?: w.startMinute).coerceIn(0, 59),
+                                endHour = (deH.toIntOrNull() ?: w.endHour).coerceIn(0, 23),
+                                endMinute = (deM.toIntOrNull() ?: w.endMinute).coerceIn(0, 59),
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                        showEditDay = false
+                    }) { Text("Güncelle") }
+                },
+                dismissButton = { TextButton(onClick = { showEditDay = false }) { Text("İptal") } }
+            )
         }
     }
 
@@ -204,12 +341,37 @@ fun LazyListScope.parentSchedulePlanningItems(
     item {
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         Text("📚 Haftalık Okul Ders Programı", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)
+        var classBulkDays by remember(selectedClassDay) { mutableStateOf(setOf(selectedClassDay)) }
         Spacer(modifier = Modifier.height(4.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            items((1..5).toList()) { d ->
+            item {
                 FilterChip(
-                    selected = selectedClassDay == d,
-                    onClick = { onSelectClassDay(d) },
+                    selected = classBulkDays == setOf(1, 2, 3, 4, 5),
+                    onClick = { classBulkDays = setOf(1, 2, 3, 4, 5) },
+                    label = { Text("Hafta İçi", fontSize = 11.sp) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = classBulkDays == setOf(6, 7),
+                    onClick = { classBulkDays = setOf(6, 7) },
+                    label = { Text("Hafta Sonu", fontSize = 11.sp) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = classBulkDays == (1..7).toSet(),
+                    onClick = { classBulkDays = (1..7).toSet() },
+                    label = { Text("Her Gün", fontSize = 11.sp) }
+                )
+            }
+            items((1..7).toList()) { d ->
+                FilterChip(
+                    selected = d in classBulkDays,
+                    onClick = {
+                        onSelectClassDay(d)
+                        classBulkDays = if (d in classBulkDays && classBulkDays.size > 1) classBulkDays - d else classBulkDays + d
+                    },
                     label = { Text(DAY_NAMES[d - 1], fontSize = 11.sp) }
                 )
             }
@@ -231,22 +393,61 @@ fun LazyListScope.parentSchedulePlanningItems(
             )
             Button(onClick = {
                 if (classSubjectText.isNotBlank()) {
-                    repo.addSchoolClass(selectedClassDay, classTimeText, classSubjectText)
+                    repo.saveSchoolClassesForDays(classBulkDays, null, classTimeText, classSubjectText)
                     onClassSubjectChange("")
                 }
-            }) { Text("Ekle", fontSize = 11.sp) }
+            }) { Text("Ekle (${classBulkDays.size})", fontSize = 11.sp) }
         }
     }
     items(state.schoolTimetable, key = { "cls_${it.id}" }) { entry ->
+        var showEditEntry by remember(entry.id) { mutableStateOf(false) }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("${DAY_NAMES.getOrElse(entry.dayOfWeek - 1) { "Gün" }} • ${entry.timeRange} • ${entry.subject}", fontSize = 12.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = { showEditEntry = true }, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Düzenle", tint = NavyPrimary, modifier = Modifier.size(16.dp))
+            }
             IconButton(onClick = { repo.removeSchoolClass(entry.id) }, modifier = Modifier.size(26.dp)) {
                 Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = AlertRed, modifier = Modifier.size(16.dp))
             }
+        }
+        if (showEditEntry) {
+            var editDay by remember(entry.id) { mutableStateOf(entry.dayOfWeek) }
+            var editTime by remember(entry.id) { mutableStateOf(entry.timeRange) }
+            var editSubject by remember(entry.id) { mutableStateOf(entry.subject) }
+            var editNotes by remember(entry.id) { mutableStateOf(entry.notes) }
+            AlertDialog(
+                onDismissRequest = { showEditEntry = false },
+                title = { Text("Dersi / Rutini Düzenle", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items((1..7).toList()) { d ->
+                                FilterChip(
+                                    selected = editDay == d,
+                                    onClick = { editDay = d },
+                                    label = { Text(DAY_NAMES[d - 1], fontSize = 10.5.sp) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(value = editTime, onValueChange = { editTime = it }, label = { Text("Saat Aralığı") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = editSubject, onValueChange = { editSubject = it }, label = { Text("Ders / Tür") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = editNotes, onValueChange = { editNotes = it }, label = { Text("Not") }, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        if (editSubject.isNotBlank() && editTime.isNotBlank()) {
+                            repo.updateSchoolClass(entry.id, editDay, editTime, editSubject, editNotes)
+                        }
+                        showEditEntry = false
+                    }) { Text("Güncelle") }
+                },
+                dismissButton = { TextButton(onClick = { showEditEntry = false }) { Text("İptal") } }
+            )
         }
     }
 

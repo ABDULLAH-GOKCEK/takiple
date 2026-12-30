@@ -349,3 +349,134 @@ object StudyModeAlertFilter {
         return true
     }
 }
+
+/**
+ * Tek merkezli kural değerlendirme motoru (Policy Evaluator).
+ * Öncelik #1: Aktif geri sayım sayacı (timerEndMs > nowMs) çalışırken Uyku Rutini,
+ * Okul Rutini, günlük ekran limiti ve zaman bazlı kilitlerin tamamı geçici olarak
+ * devre dışı (BYPASSED) sayılır; yalnızca velinin kalıcı yasakladığı uygulamalar kapalı kalır.
+ */
+object PolicyEvaluator {
+
+    data class AppPolicyEvaluation(
+        val timerOverrideActive: Boolean,
+        val sleepRoutineBypassed: Boolean,
+        val schoolRoutineBypassed: Boolean,
+        val dailyLimitBypassed: Boolean,
+        val blocked: Boolean,
+        val reason: String? = null
+    )
+
+    fun isTimerActive(countdownEndMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+        countdownEndMs > nowMs
+
+    fun evaluateAppAccess(
+        state: GuardianUiState,
+        rule: AppRule?,
+        packageName: String,
+        isEssentialSystem: Boolean,
+        isOtaAllowed: Boolean,
+        isSchoolWhitelisted: Boolean,
+        isBrowser: Boolean,
+        isNewThirdPartyInstalledAfterSetup: Boolean,
+        scheduleBlockingBedtime: Boolean,
+        scheduleBlockingSchool: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): AppPolicyEvaluation {
+        if (state.role != DeviceRole.CHILD || !state.childActivated) {
+            return AppPolicyEvaluation(
+                timerOverrideActive = false,
+                sleepRoutineBypassed = false,
+                schoolRoutineBypassed = false,
+                dailyLimitBypassed = false,
+                blocked = false
+            )
+        }
+        if (isEssentialSystem || isOtaAllowed) {
+            return AppPolicyEvaluation(false, false, false, false, false, null)
+        }
+        if (!state.isProtectionActive || state.isManualUnlocked) {
+            return AppPolicyEvaluation(false, false, false, false, false, null)
+        }
+
+        val timerActive = isTimerActive(state.countdownEndMs, nowMs)
+        if (timerActive) {
+            // Öncelik #1: Sayaç aktifken uyku, okul, günlük limit ve eğitim yönlendirmesi BYPASSED;
+            // sadece velinin bireysel olarak kalıcı kapattığı (isBlocked == true) uygulamalar kapalı kalır.
+            if (rule?.isBlocked == true) {
+                return AppPolicyEvaluation(
+                    timerOverrideActive = true,
+                    sleepRoutineBypassed = true,
+                    schoolRoutineBypassed = true,
+                    dailyLimitBypassed = true,
+                    blocked = true,
+                    reason = "Bu uygulama erişimi veliniz tarafından yasaklanmıştır (${rule.appName})"
+                )
+            }
+            return AppPolicyEvaluation(
+                timerOverrideActive = true,
+                sleepRoutineBypassed = true,
+                schoolRoutineBypassed = true,
+                dailyLimitBypassed = true,
+                blocked = false,
+                reason = null
+            )
+        }
+
+        if (state.eduRedirectGateActive && !state.isDeviceLocked) {
+            return if (isSchoolWhitelisted) {
+                AppPolicyEvaluation(false, false, false, false, false, null)
+            } else {
+                AppPolicyEvaluation(
+                    false, false, false, false, true,
+                    "Eğitim Yönlendirmesi Aktif: ${state.educationTask.requiredEduMinutes} dk MEBİ/EBA veya atanmış görevinizi tamamlayın."
+                )
+            }
+        }
+
+        if (state.isDeviceLocked) {
+            return AppPolicyEvaluation(
+                false, false, false, false, true,
+                state.lockReason.ifBlank { "Cihaz veli tarafından kilitlendi" }
+            )
+        }
+
+        if (rule?.isBlocked == true) {
+            return AppPolicyEvaluation(
+                false, false, false, false, true,
+                "Bu uygulama erişimi veliniz tarafından yasaklanmıştır (${rule.appName})"
+            )
+        }
+
+        if (rule == null && state.autoBlockNewApps && !isSchoolWhitelisted && !isBrowser && isNewThirdPartyInstalledAfterSetup) {
+            return AppPolicyEvaluation(
+                false, false, false, false, true,
+                "Yeni kurulan uygulama veli onayı bekliyor ($packageName)"
+            )
+        }
+
+        if (rule != null && rule.dailyLimitMinutes > 0 && rule.usedMinutesToday >= rule.dailyLimitMinutes) {
+            return AppPolicyEvaluation(
+                false, false, false, false, true,
+                "Bu uygulama için günlük süreniz dolmuştur (${rule.appName} - ${rule.dailyLimitMinutes} dk)"
+            )
+        }
+
+        if (scheduleBlockingBedtime) {
+            return AppPolicyEvaluation(false, false, false, false, true, "Uyku Vakti — İyi Geceler")
+        }
+
+        val studyActiveNow = state.studyModeActive ||
+            state.webFilter.studyModeWhitelistOnly ||
+            state.activeSchoolRoutine ||
+            scheduleBlockingSchool
+        if (studyActiveNow && !isSchoolWhitelisted) {
+            return AppPolicyEvaluation(
+                false, false, false, false, true,
+                "Okul / Ders Saati Aktif: Yalnızca MEBİ, EBA, Derslig, Okulistik, Morpa, sözlük/hesap makinesi ve izinli eğitim uygulamaları açıktır."
+            )
+        }
+
+        return AppPolicyEvaluation(false, false, false, false, false, null)
+    }
+}

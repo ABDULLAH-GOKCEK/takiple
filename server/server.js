@@ -676,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 47,
+    versionCode: 48,
     versionName: "1.0.0",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 47): Gerçek zamanlı saniyelik sayaç, seçili çocuk/cihaz kalıcılığı, derleme hazır olmadan bildirmeme kapısı ve tüm velilerde aktif işlem rehberi.",
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 48): Güç tuşu menüsü sonrası kilit koruma, güçlendirilmiş Veli PIN anti-uninstall, sayaç #1 öncelikli kural esnetme, hafta içi rutin seçimi + düzenleme, Veli uyku hatası izolasyonu ve Obtainium otomatik güncelleme.",
     mandatory: false,
   };
   let merged = { ...fallback };

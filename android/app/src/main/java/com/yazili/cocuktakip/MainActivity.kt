@@ -244,11 +244,38 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (::repo.isInitialized) {
             repo.isAppInForeground = true
-            OverlayLockManager.hideIfNotTamper(this)
+            val st = repo.state.value
+            if (st.role != DeviceRole.CHILD) {
+                OverlayLockManager.hide(this)
+                OverlayLockManager.hideSmartAppWarning(this)
+                OverlayLockManager.hideCountdownPill(this)
+            } else {
+                OverlayLockManager.hideIfNotTamper(this)
+                if (st.isDeviceLocked && !st.isManualUnlocked && !repo.isCountdownOverrideActive(st)) {
+                    OverlayLockManager.clearPowerMenuSuppression()
+                }
+            }
             runCatching { repo.refreshPermissions() }
             runCatching { repo.checkDailyLicenseRenewalNotification() }
-            if (repo.state.value.role != DeviceRole.UNSET) {
+            if (st.role != DeviceRole.UNSET) {
                 runCatching { repo.checkForAppUpdateIfStale(60_000L) }
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::repo.isInitialized) {
+            val st = repo.state.value
+            if (st.role == DeviceRole.CHILD &&
+                st.childActivated &&
+                st.isDeviceLocked &&
+                !st.isManualUnlocked &&
+                !repo.isCountdownOverrideActive(st) &&
+                OverlayLockManager.isPowerMenuSuppressed() &&
+                OverlayLockManager.canReassertAfterPowerMenu()
+            ) {
+                OverlayLockManager.clearPowerMenuSuppression()
             }
         }
     }

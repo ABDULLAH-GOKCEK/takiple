@@ -849,7 +849,195 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                 }
             }
 
+            // Haftalık Gün Bazlı Uyku / Ders Planı (Hafta İçi Toplu Seçim & Düzenleme)
+            var bulkSelectedDays by remember { mutableStateOf(setOf(1, 2, 3, 4, 5)) }
+            var editingWeeklyDayTarget by remember { mutableStateOf<Set<Int>?>(null) }
+            val safeWeekly = if (weekly.size == 7) weekly else (1..7).map { d ->
+                weekly.find { it.dayOfWeek == d } ?: com.yazili.cocuktakip.model.WeeklyDaySchedule(dayOfWeek = d)
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Gün Bazlı Otomatik Kilit & Toplu Seçim", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = NavyDeep)
+                    Text(
+                        "Tek dokunuşla Hafta İçi, Hafta Sonu veya seçili günlerin uyku/ders saatlerini topluca düzenleyin.",
+                        fontSize = 11.5.sp,
+                        color = MutedText
+                    )
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val weekdays = setOf(1, 2, 3, 4, 5)
+                        val weekend = setOf(6, 7)
+                        val allDays = (1..7).toSet()
+                        FilterChip(
+                            selected = bulkSelectedDays == weekdays,
+                            onClick = { bulkSelectedDays = weekdays },
+                            label = { Text("Hafta İçi (Pzt-Cum)", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = bulkSelectedDays == weekend,
+                            onClick = { bulkSelectedDays = weekend },
+                            label = { Text("Hafta Sonu (Cmt-Paz)", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = bulkSelectedDays == allDays,
+                            onClick = { bulkSelectedDays = allDays },
+                            label = { Text("Her Gün", fontSize = 11.sp) }
+                        )
+                    }
+                    val bulkLabels = listOf(1 to "Pzt", 2 to "Sal", 3 to "Çar", 4 to "Per", 5 to "Cum", 6 to "Cmt", 7 to "Paz")
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        bulkLabels.forEach { (dNum, dLabel) ->
+                            val isSel = dNum in bulkSelectedDays
+                            Surface(
+                                color = if (isSel) NavyPrimary else Color(0xFFF1F5F9),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f).clickable {
+                                    bulkSelectedDays = if (isSel && bulkSelectedDays.size > 1) bulkSelectedDays - dNum else bulkSelectedDays + dNum
+                                }
+                            ) {
+                                Text(
+                                    dLabel,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSel) Color.White else NavyDeep,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = { editingWeeklyDayTarget = bulkSelectedDays.ifEmpty { setOf(selectedDay) } },
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(androidx.compose.material.icons.Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Seçili Günlere Rutin Düzenle (${bulkSelectedDays.size} Gün)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    safeWeekly.forEach { w ->
+                        val dFull = listOf("", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar").getOrElse(w.dayOfWeek) { "Gün" }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("$dFull · ${w.mode.label}", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                                Text(
+                                    if (w.enabled) "%02d:%02d - %02d:%02d (Aktif)".format(w.startHour, w.startMinute, w.endHour, w.endMinute) else "Pasif",
+                                    fontSize = 11.sp,
+                                    color = if (w.enabled) TealSecondary else MutedText
+                                )
+                            }
+                            Switch(
+                                checked = w.enabled,
+                                onCheckedChange = { checked ->
+                                    val nowTs = System.currentTimeMillis()
+                                    val updatedWeekly = safeWeekly.map {
+                                        if (it.dayOfWeek == w.dayOfWeek) it.copy(enabled = checked, updatedAt = nowTs) else it
+                                    }
+                                    weekly = updatedWeekly
+                                    saveFeedback = repo.saveSleepAndSchoolRoutines(routine, updatedWeekly, timetable)
+                                }
+                            )
+                            IconButton(
+                                onClick = { editingWeeklyDayTarget = setOf(w.dayOfWeek) },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(androidx.compose.material.icons.Icons.Default.Edit, contentDescription = "Düzenle", tint = NavyPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+                    }
+                }
+            }
+
+            editingWeeklyDayTarget?.let { targetDays ->
+                val sample = safeWeekly.firstOrNull { it.dayOfWeek in targetDays } ?: com.yazili.cocuktakip.model.WeeklyDaySchedule(dayOfWeek = targetDays.firstOrNull() ?: selectedDay)
+                var modalDays by remember(targetDays) { mutableStateOf(targetDays) }
+                var modalMode by remember(targetDays) { mutableStateOf(sample.mode) }
+                var modalEnabled by remember(targetDays) { mutableStateOf(true) }
+                var modalSH by remember(targetDays) { mutableStateOf(sample.startHour.toString()) }
+                var modalSM by remember(targetDays) { mutableStateOf(sample.startMinute.toString().padStart(2, '0')) }
+                var modalEH by remember(targetDays) { mutableStateOf(sample.endHour.toString()) }
+                var modalEM by remember(targetDays) { mutableStateOf(sample.endMinute.toString().padStart(2, '0')) }
+                AlertDialog(
+                    onDismissRequest = { editingWeeklyDayTarget = null },
+                    title = { Text("Haftalık Rutin Düzenle", fontWeight = FontWeight.Bold, color = NavyDeep) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = modalDays == setOf(1, 2, 3, 4, 5), onClick = { modalDays = setOf(1, 2, 3, 4, 5) }, label = { Text("Hafta İçi", fontSize = 11.sp) })
+                                FilterChip(selected = modalDays == setOf(6, 7), onClick = { modalDays = setOf(6, 7) }, label = { Text("Hafta Sonu", fontSize = 11.sp) })
+                                FilterChip(selected = modalDays == (1..7).toSet(), onClick = { modalDays = (1..7).toSet() }, label = { Text("Her Gün", fontSize = 11.sp) })
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = modalMode == com.yazili.cocuktakip.model.ScheduleMode.BEDTIME_LOCK,
+                                    onClick = { modalMode = com.yazili.cocuktakip.model.ScheduleMode.BEDTIME_LOCK },
+                                    label = { Text("Uyku Kilidi", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = modalMode == com.yazili.cocuktakip.model.ScheduleMode.STUDY_MODE,
+                                    onClick = { modalMode = com.yazili.cocuktakip.model.ScheduleMode.STUDY_MODE },
+                                    label = { Text("Ders Modu", fontSize = 11.sp) }
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(value = modalSH, onValueChange = { modalSH = it.filter(Char::isDigit).take(2) }, label = { Text("Başl. Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                                OutlinedTextField(value = modalSM, onValueChange = { modalSM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(value = modalEH, onValueChange = { modalEH = it.filter(Char::isDigit).take(2) }, label = { Text("Bitiş Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                                OutlinedTextField(value = modalEM, onValueChange = { modalEM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                Text("Rutin Aktif Olsun", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Switch(checked = modalEnabled, onCheckedChange = { modalEnabled = it })
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            val sh = (modalSH.toIntOrNull() ?: 21).coerceIn(0, 23)
+                            val sm = (modalSM.toIntOrNull() ?: 30).coerceIn(0, 59)
+                            val eh = (modalEH.toIntOrNull() ?: 7).coerceIn(0, 23)
+                            val em = (modalEM.toIntOrNull() ?: 0).coerceIn(0, 59)
+                            val nowTs = System.currentTimeMillis()
+                            val applyDays = modalDays.ifEmpty { setOf(selectedDay) }
+                            val updatedWeekly = safeWeekly.map {
+                                if (it.dayOfWeek in applyDays) {
+                                    it.copy(
+                                        mode = modalMode,
+                                        enabled = modalEnabled,
+                                        startHour = sh,
+                                        startMinute = sm,
+                                        endHour = eh,
+                                        endMinute = em,
+                                        updatedAt = nowTs
+                                    )
+                                } else it
+                            }
+                            weekly = updatedWeekly
+                            saveFeedback = repo.saveSleepAndSchoolRoutines(routine, updatedWeekly, timetable)
+                            editingWeeklyDayTarget = null
+                        }) { Text("Kaydet") }
+                    },
+                    dismissButton = { TextButton(onClick = { editingWeeklyDayTarget = null }) { Text("İptal") } }
+                )
+            }
+
             // Haftalık Ders & Etkinlik Programı
+            var programModalOpen by remember { mutableStateOf(false) }
+            var editingProgramEntry by remember { mutableStateOf<SchoolClassEntry?>(null) }
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 border = BorderStroke(1.dp, BorderSubtle),
@@ -904,7 +1092,20 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                                     }
                                 }
                                 IconButton(
-                                    onClick = { timetable = timetable.filterNot { it.id == entry.id } },
+                                    onClick = {
+                                        editingProgramEntry = entry
+                                        programModalOpen = true
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(androidx.compose.material.icons.Icons.Default.Edit, contentDescription = "Düzenle", tint = NavyPrimary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val updated = timetable.filterNot { it.id == entry.id }
+                                        timetable = updated
+                                        saveFeedback = repo.saveSleepAndSchoolRoutines(routine, weekly, updated)
+                                    },
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = AlertRed, modifier = Modifier.size(18.dp))
@@ -915,11 +1116,153 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                     }
 
                     OutlinedButton(
-                        onClick = { showAddProgramDialog = true },
+                        onClick = {
+                            editingProgramEntry = null
+                            programModalOpen = true
+                        },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("+ Yeni Program Ekle ($dayFullName)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        Text("+ Yeni Program Ekle ($dayFullName / Hafta İçi)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                    }
+
+                    if (programModalOpen) {
+                        val editTarget = editingProgramEntry
+                        var progType by remember(editTarget) { mutableStateOf(editTarget?.subject ?: "Ödev Saati") }
+                        var progRange by remember(editTarget) { mutableStateOf(editTarget?.timeRange ?: "17:15 - 18:15") }
+                        var progNotes by remember(editTarget) { mutableStateOf(editTarget?.notes ?: "Ders Modu Aktif — Sadece eğitim materyalleri açık") }
+                        var progDays by remember(editTarget, selectedDay) { mutableStateOf(setOf(editTarget?.dayOfWeek ?: selectedDay)) }
+                        val modalDayLabels = listOf(1 to "Pzt", 2 to "Sal", 3 to "Çar", 4 to "Per", 5 to "Cum", 6 to "Cmt", 7 to "Paz")
+
+                        AlertDialog(
+                            onDismissRequest = {
+                                programModalOpen = false
+                                editingProgramEntry = null
+                            },
+                            title = {
+                                Text(
+                                    if (editTarget != null) "Programı Düzenle" else "Yeni Ders / Etkinlik Programı",
+                                    fontWeight = FontWeight.Bold,
+                                    color = NavyDeep
+                                )
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("Okul", "Online Ders", "Ödev Saati", "Özel Ders").forEach { kind ->
+                                            FilterChip(selected = progType == kind, onClick = { progType = kind }, label = { Text(kind, fontSize = 11.sp) })
+                                        }
+                                    }
+                                    if (editTarget == null) {
+                                        Text("Uygulanacak Günler", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            FilterChip(
+                                                selected = progDays == setOf(1, 2, 3, 4, 5),
+                                                onClick = { progDays = setOf(1, 2, 3, 4, 5) },
+                                                label = { Text("Hafta İçi (Pzt-Cum)", fontSize = 10.5.sp) }
+                                            )
+                                            FilterChip(
+                                                selected = progDays == setOf(6, 7),
+                                                onClick = { progDays = setOf(6, 7) },
+                                                label = { Text("Hafta Sonu (Cmt-Paz)", fontSize = 10.5.sp) }
+                                            )
+                                            FilterChip(
+                                                selected = progDays == (1..7).toSet(),
+                                                onClick = { progDays = (1..7).toSet() },
+                                                label = { Text("Her Gün", fontSize = 10.5.sp) }
+                                            )
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            modalDayLabels.forEach { (dNum, dLab) ->
+                                                val sel = dNum in progDays
+                                                Surface(
+                                                    color = if (sel) NavyPrimary else Color(0xFFF1F5F9),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.weight(1f).clickable {
+                                                        progDays = if (sel && progDays.size > 1) progDays - dNum else progDays + dNum
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        dLab,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (sel) Color.White else NavyDeep,
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text("Gün Seçimi", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            modalDayLabels.forEach { (dNum, dLab) ->
+                                                val sel = dNum in progDays
+                                                Surface(
+                                                    color = if (sel) NavyPrimary else Color(0xFFF1F5F9),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.weight(1f).clickable { progDays = setOf(dNum) }
+                                                ) {
+                                                    Text(
+                                                        dLab,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (sel) Color.White else NavyDeep,
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(value = progRange, onValueChange = { progRange = it }, label = { Text("Saat Aralığı") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = progNotes, onValueChange = { progNotes = it }, label = { Text("İzin / Not") }, modifier = Modifier.fillMaxWidth())
+                                }
+                            },
+                            confirmButton = {
+                                Button(onClick = {
+                                    if (progRange.isNotBlank()) {
+                                        val nowTs = System.currentTimeMillis()
+                                        val updated = if (editTarget != null) {
+                                            val newDay = progDays.firstOrNull() ?: editTarget.dayOfWeek
+                                            timetable.map {
+                                                if (it.id == editTarget.id) {
+                                                    it.copy(
+                                                        dayOfWeek = newDay,
+                                                        timeRange = progRange.trim(),
+                                                        subject = progType.trim(),
+                                                        notes = progNotes.trim(),
+                                                        updatedAt = nowTs
+                                                    )
+                                                } else it
+                                            }
+                                        } else {
+                                            val newEntries = progDays.sorted().map { d ->
+                                                SchoolClassEntry(
+                                                    id = java.util.UUID.randomUUID().toString().take(8),
+                                                    dayOfWeek = d,
+                                                    timeRange = progRange.trim(),
+                                                    subject = progType.trim(),
+                                                    notes = progNotes.trim(),
+                                                    updatedAt = nowTs
+                                                )
+                                            }
+                                            timetable + newEntries
+                                        }
+                                        timetable = updated
+                                        saveFeedback = repo.saveSleepAndSchoolRoutines(routine, weekly, updated)
+                                    }
+                                    programModalOpen = false
+                                    editingProgramEntry = null
+                                }) { Text(if (editTarget != null) "Güncelle" else "Ekle") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    programModalOpen = false
+                                    editingProgramEntry = null
+                                }) { Text("İptal") }
+                            }
+                        )
                     }
                 }
             }
@@ -1584,6 +1927,84 @@ fun ParentSettingsAndFamilyTab(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Güncellemeleri Kontrol Et", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+
+                val obtainiumContext = androidx.compose.ui.platform.LocalContext.current
+                var showObtainiumInstallDialog by remember { mutableStateOf(false) }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        val outcome = com.yazili.cocuktakip.util.OtaUpdateManager.openObtainiumAutoUpdate(obtainiumContext)
+                        if (outcome == com.yazili.cocuktakip.util.OtaUpdateManager.ObtainiumLaunchOutcome.NOT_INSTALLED) {
+                            showObtainiumInstallDialog = true
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, NavyPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = NavyPrimary)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Obtainium ile Otomatik Güncelle",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = NavyPrimary
+                    )
+                }
+
+                if (showObtainiumInstallDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showObtainiumInstallDialog = false },
+                        title = { Text("Obtainium Yüklü Değil", fontWeight = FontWeight.Bold, color = NavyDeep) },
+                        text = {
+                            Text(
+                                "Otomatik sürüm takibi için açık kaynak Obtainium uygulaması gereklidir. Obtainium'u kurup tekrar deneyebilir veya en güncel APK'yı doğrudan GitHub Releases üzerinden indirebilirsiniz.",
+                                fontSize = 13.sp
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showObtainiumInstallDialog = false
+                                    runCatching {
+                                        obtainiumContext.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(com.yazili.cocuktakip.util.OtaUpdateManager.OBTAINIUM_WEBSITE_URL)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White)
+                            ) {
+                                Text("Obtainium İndir")
+                            }
+                        },
+                        dismissButton = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = { showObtainiumInstallDialog = false }) {
+                                    Text("Kapat")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        showObtainiumInstallDialog = false
+                                        runCatching {
+                                            obtainiumContext.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(com.yazili.cocuktakip.util.OtaUpdateManager.GITHUB_RELEASES_PAGE_URL)
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text("GitHub'dan APK İndir")
+                                }
+                            }
+                        }
+                    )
                 }
             }
         }

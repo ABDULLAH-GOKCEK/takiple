@@ -8,6 +8,7 @@ import com.yazili.cocuktakip.data.EducationalCatalog
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.data.HomeworkEvaluator
 import com.yazili.cocuktakip.data.MaarifCurriculumEngine
+import com.yazili.cocuktakip.data.PolicyEvaluator
 import com.yazili.cocuktakip.data.RiskAnalyzer
 import com.yazili.cocuktakip.data.StudyModeAlertFilter
 import com.yazili.cocuktakip.data.WellbeingCalculator
@@ -998,31 +999,31 @@ class GuardianCoreTest {
         // SOS 180 sn spam korumasi
         assertTrue(GuardianRepository.isSosCooldownActive(now + 180_000L, now))
         assertFalse(GuardianRepository.isSosCooldownActive(now - 1L, now))
-        // Yapi 46 -> Yapi 47 OTA sunumu, buildPending kapisi ve Yapi 47 uzerinde dongu yok
+        // Yapi 47 -> Yapi 48 OTA sunumu, buildPending kapisi ve Yapi 48 uzerinde dongu yok
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 47L,
-                currentCode = 46L,
-                remoteName = "1.0.0",
-                apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b47.apk",
-                currentName = "1.0.0"
-            )
-        )
-        assertFalse(
-            OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 47L,
+                remoteCode = 48L,
                 currentCode = 47L,
                 remoteName = "1.0.0",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b47.apk",
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b48.apk",
                 currentName = "1.0.0"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 47L,
-                currentCode = 46L,
+                remoteCode = 48L,
+                currentCode = 48L,
+                remoteName = "1.0.0",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b48.apk",
+                currentName = "1.0.0"
+            )
+        )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 48L,
+                currentCode = 47L,
                 remoteName = "1.0.0",
                 apkAvailable = false,
                 downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
@@ -1030,6 +1031,18 @@ class GuardianCoreTest {
                 buildPending = true
             )
         )
+        // Obtainium paket cozumlemesi
+        assertEquals(
+            "dev.imranr.obtainium",
+            OtaUpdateManager.resolveObtainiumPackage(setOf("dev.imranr.obtainium", "com.android.vending"))
+        )
+        assertEquals(
+            "dev.imranr.obtainium.fdroid",
+            OtaUpdateManager.resolveObtainiumPackage(setOf("dev.imranr.obtainium.fdroid"))
+        )
+        assertNull(OtaUpdateManager.resolveObtainiumPackage(setOf("com.android.vending")))
+        assertTrue(PolicyEvaluator.isTimerActive(now + 120_000L, now))
+        assertFalse(PolicyEvaluator.isTimerActive(now - 1_000L, now))
         val dummyChild = ChildProfile(childId = "c1", name = "Deniz")
         val dummyDev = ChildDeviceInfo(deviceId = "d1", childId = "c1", deviceName = "Deniz Tablet", countdownEndMs = now + 120_000L, lastActionBy = "Anne")
         val (actTitle, actMeta, actGuide) = GuardianRepository.describeDeviceAction(dummyChild, dummyDev, GuardianUiState(), now)

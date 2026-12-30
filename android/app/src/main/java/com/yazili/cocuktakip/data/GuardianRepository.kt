@@ -112,6 +112,31 @@ class GuardianRepository private constructor(private val appContext: Context) {
         activeInAppEduPortal = active
     }
 
+    private fun readSealedDeviceRole(): DeviceRole {
+        val raw = runCatching { identityPrefs.getString("persistent_device_role", null) }.getOrNull().orEmpty()
+        return runCatching { DeviceRole.valueOf(raw) }.getOrDefault(DeviceRole.UNSET)
+    }
+
+    private fun sealDeviceRole(role: DeviceRole) {
+        runCatching {
+            val editor = identityPrefs.edit()
+            if (role == DeviceRole.UNSET) editor.remove("persistent_device_role")
+            else editor.putString("persistent_device_role", role.name)
+            editor.commit()
+        }
+    }
+
+    /** Çift kilit doğrulaması: Veli cihazında çocuk politikası/rutin kilidi ASLA çalışmaz. */
+    private fun isStrictChildExecutionTarget(targetChildId: String = "", targetDeviceId: String = ""): Boolean {
+        val st = _state.value
+        val sealed = readSealedDeviceRole()
+        if (sealed == DeviceRole.PARENT) return false
+        if (st.role != DeviceRole.CHILD || !st.childActivated) return false
+        if (targetChildId.isNotBlank() && targetChildId != st.childId) return false
+        if (targetDeviceId.isNotBlank() && targetDeviceId != "ALL" && targetDeviceId != st.thisDeviceId) return false
+        return true
+    }
+
     private fun shouldAcceptLww(key: String, incomingUpdatedAt: Long): Boolean {
         val currentTs = lwwTimestamps[key] ?: 0L
         val accept = LwwConflictResolver.shouldAccept(currentTs, incomingUpdatedAt)
@@ -663,6 +688,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         // değiştirilebilir. Setup ekranı seçimi varsayılan "Anne" ile değil seçimle gönderir.
 
         if (role == DeviceRole.PARENT) {
+            sealDeviceRole(DeviceRole.PARENT)
             val resolvedParentName = deviceName.trim().ifBlank { "$cleanTitle (${Build.MODEL})" }
             _state.update { current ->
                 current.copy(
@@ -672,6 +698,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     parentContact = cleanContact,
                     childActivated = false,
                     pendingPermissionWizard = false,
+                    isDeviceLocked = false,
+                    activeBedtimeRoutine = false,
+                    activeSchoolRoutine = false,
+                    lockReason = "",
                     familyCode = normalizedCode,
                     parentPin = cleanPin,
                     serverUrl = cleanServer,
@@ -683,12 +713,17 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     }
                 )
             }
+            OverlayLockManager.hide(appContext)
+            OverlayLockManager.hideSmartAppWarning(appContext)
+            OverlayLockManager.hideCountdownPill(appContext)
+            syncVpnLifecycle()
             persistConfig(immediate = true)
             connectRelay()
             checkForAppUpdate(notifyIfAvailable = true)
             checkDailyLicenseRenewalNotification()
             return
         }
+        sealDeviceRole(DeviceRole.CHILD)
 
         val resolvedGrade = gradeLevel.coerceIn(1, 12)
         val resolvedAgeGroup = MaarifCurriculumEngine.ageGroupFromGrade(resolvedGrade)
@@ -1538,6 +1573,19 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
     fun evaluateDailyRoutines() {
         val s = _state.value
+        if (!isStrictChildExecutionTarget()) {
+            if (s.role == DeviceRole.PARENT && (s.activeBedtimeRoutine || s.activeSchoolRoutine || s.isDeviceLocked)) {
+                _state.update {
+                    it.copy(
+                        activeBedtimeRoutine = false,
+                        activeSchoolRoutine = false,
+                        isDeviceLocked = false,
+                        lockReason = ""
+                    )
+                }
+            }
+            return
+        }
         val cal = Calendar.getInstance()
         val isWeekend = cal.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY ||
             cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
@@ -1610,20 +1658,103 @@ class GuardianRepository private constructor(private val appContext: Context) {
     }
 
     fun addSchoolClass(dayOfWeek: Int, timeRange: String, subject: String, notes: String = "") {
+        saveSchoolClassesForDays(setOf(dayOfWeek.coerceIn(1, 7)), null, timeRange, subject, notes)
+    }
+
+    fun updateSchoolClass(entryId: String, dayOfWeek: Int, timeRange: String, subject: String, notes: String = "") {
+        saveSchoolClassesForDays(setOf(dayOfWeek.coerceIn(1, 7)), entryId, timeRange, subject, notes)
+    }
+
+    fun saveSchoolClassesForDays(
+        days: Set<Int>,
+        editingEntryId: String?,
+        timeRange: String,
+        subject: String,
+        notes: String = ""
+    ) {
         val cleanSubj = subject.trim()
         val cleanTime = timeRange.trim()
+        val targetDays = days.map { it.coerceIn(1, 7) }.toSet().ifEmpty { setOf(1) }
         if (cleanSubj.isBlank() || cleanTime.isBlank()) return
-        val entry = SchoolClassEntry(
-            id = UUID.randomUUID().toString().take(8),
-            dayOfWeek = dayOfWeek.coerceIn(1, 7),
-            timeRange = cleanTime,
-            subject = cleanSubj,
-            notes = notes.trim()
-        )
+        val now = System.currentTimeMillis()
         _state.update { s ->
-            syncActiveIntoChildren(s.copy(schoolTimetable = s.schoolTimetable + entry, statusBanner = "Ders programına eklendi: $cleanSubj"))
+            val currentList = s.schoolTimetable
+            val nextList = if (!editingEntryId.isNullOrBlank()) {
+                val primaryDay = targetDays.first()
+                val updated = currentList.map { e ->
+                    if (e.id == editingEntryId) {
+                        e.copy(dayOfWeek = primaryDay, timeRange = cleanTime, subject = cleanSubj, notes = notes.trim(), updatedAt = now)
+                    } else e
+                }
+                val extras = targetDays.drop(1).map { d ->
+                    SchoolClassEntry(
+                        id = UUID.randomUUID().toString().take(8),
+                        dayOfWeek = d,
+                        timeRange = cleanTime,
+                        subject = cleanSubj,
+                        notes = notes.trim(),
+                        updatedAt = now
+                    )
+                }
+                updated + extras
+            } else {
+                val added = targetDays.sorted().map { d ->
+                    SchoolClassEntry(
+                        id = UUID.randomUUID().toString().take(8),
+                        dayOfWeek = d,
+                        timeRange = cleanTime,
+                        subject = cleanSubj,
+                        notes = notes.trim(),
+                        updatedAt = now
+                    )
+                }
+                currentList + added
+            }
+            syncActiveIntoChildren(
+                s.copy(
+                    schoolTimetable = nextList,
+                    statusBanner = if (!editingEntryId.isNullOrBlank()) "Ders/rutin güncellendi: $cleanSubj" else "Ders programına eklendi: $cleanSubj (${targetDays.size} gün)"
+                )
+            )
         }
-        persistConfig()
+        persistConfig(immediate = true)
+        pushPolicyToChild()
+    }
+
+    fun updateWeeklyScheduleForDays(
+        days: Set<Int>,
+        mode: ScheduleMode,
+        enabled: Boolean,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ) {
+        val targetDays = days.map { it.coerceIn(1, 7) }.toSet().ifEmpty { return }
+        val now = System.currentTimeMillis()
+        _state.update { s ->
+            val existing = s.weeklySchedules.ifEmpty { (1..7).map { WeeklyDaySchedule(dayOfWeek = it, enabled = false) } }
+            val updated = existing.map { w ->
+                if (w.dayOfWeek in targetDays) {
+                    w.copy(
+                        enabled = enabled,
+                        mode = mode,
+                        startHour = startHour.coerceIn(0, 23),
+                        startMinute = startMinute.coerceIn(0, 59),
+                        endHour = endHour.coerceIn(0, 23),
+                        endMinute = endMinute.coerceIn(0, 59),
+                        updatedAt = now
+                    )
+                } else w
+            }
+            syncActiveIntoChildren(
+                s.copy(
+                    weeklySchedules = updated,
+                    statusBanner = "Haftalık plan güncellendi (${targetDays.size} gün)"
+                )
+            )
+        }
+        persistConfig(immediate = true)
         pushPolicyToChild()
     }
 
@@ -2342,12 +2473,17 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
     fun isTamperProtectedNow(): Boolean {
         val s = _state.value
+        val sealed = readSealedDeviceRole()
+        if (sealed == DeviceRole.PARENT) return false
+        val corePermActive = s.initialSetupPermissionsCompleted || run {
+            val perms = PermissionHelper.collectSummary(appContext)
+            perms.deviceAdminEnabled || perms.accessibilityEnabled
+        }
         return s.role == DeviceRole.CHILD &&
             s.childActivated &&
-            !s.isDeviceLocked &&
             !isOtaInstallBypassActive() &&
             !s.pendingPermissionWizard &&
-            s.initialSetupPermissionsCompleted &&
+            corePermActive &&
             s.tamperProtectionEnabled &&
             System.currentTimeMillis() > s.tamperBypassUntilMs
     }
@@ -2498,6 +2634,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
     fun resetSetup() {
         relayClient.disconnect()
+        sealDeviceRole(DeviceRole.UNSET)
         OverlayLockManager.hide(appContext)
         speechCoach.stop()
         appContext.stopService(Intent(appContext, GuardianMonitorService::class.java))
@@ -4059,15 +4196,15 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
             val timerOverrideNow = isCountdownOverrideActive(state)
             val totalAllowed = state.dailyLimitMinutes + state.bonusMinutesToday
-            val limitExceeded = state.isProtectionActive && !state.isManualUnlocked && (newUsed >= totalAllowed)
+            val limitExceeded = !timerOverrideNow && state.isProtectionActive && !state.isManualUnlocked && (newUsed >= totalAllowed)
             val activeScheduleLock = !timerOverrideNow && state.isProtectionActive && !state.isManualUnlocked && (
                 isScheduleBlockingNow(state.schedules, ScheduleMode.BEDTIME_LOCK) ||
                     isWeeklyScheduleBlockingNow(state.weeklySchedules, ScheduleMode.BEDTIME_LOCK)
                 )
 
             // Veli manuel kilit açtıysa (isManualUnlocked) veya kilit açıldıktan sonra (autoLockSuppressed = true)
-            // arka plan döngüsü asla otomatik kilitlemez.
-            val shouldLock = if (!state.isProtectionActive || state.isManualUnlocked) {
+            // veya Öncelik #1 Aktif Sayaç çalışıyorsa arka plan döngüsü otomatik kilitlemez.
+            val shouldLock = if (!isStrictChildExecutionTarget() || timerOverrideNow || !state.isProtectionActive || state.isManualUnlocked) {
                 false
             } else if (state.autoLockSuppressed) {
                 state.isDeviceLocked
@@ -4088,8 +4225,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     usedMinutesToday = newUsed,
                     appRules = updatedApps,
                     dailyCategoryUsage = newUsageMap,
-                    entertainmentMinutesToday = nextEntMin,
-                    eduRedirectGateActive = state.eduRedirectGateActive || shouldTriggerEduRedirect,
+                    entertainmentMinutesToday = if (timerOverrideNow) state.entertainmentMinutesToday else nextEntMin,
+                    eduRedirectGateActive = if (timerOverrideNow) false else (state.eduRedirectGateActive || shouldTriggerEduRedirect),
                     isDeviceLocked = shouldLock,
                     lockReason = lockReason,
                     eyeRestReminderVisible = showEyeRest
@@ -4177,72 +4314,49 @@ class GuardianRepository private constructor(private val appContext: Context) {
     }
 
     fun isAppCurrentlyBlocked(packageName: String): Pair<Boolean, String?> {
-        // Sistem arayüzleri, güç menüsü, arama ve ana başlatıcılar asla engellenmez
-        if (isEssentialSystemPackage(packageName)) {
-            return false to null
-        }
-
-        // Aktif OTA güncelleme kurulumu sırasında sistem paket yükleyici, Play Protect, Ayarlar ve tarayıcı engellenmez
-        if (isOtaInstallBypassActive() && (
-                packageName.contains("packageinstaller") ||
-                    packageName == "com.android.vending" ||
-                    packageName == "com.android.settings" ||
-                    packageName == "com.miui.securitycenter" ||
-                    packageName == "com.samsung.android.lool" ||
-                    isBrowserPackage(packageName)
-                )
-        ) {
-            return false to null
-        }
-
         val s = _state.value
-        if (!s.isProtectionActive || s.isManualUnlocked) return false to null
-
-        if (s.eduRedirectGateActive && !s.isDeviceLocked) {
-            return if (isEducationWhitelistedPackage(packageName)) {
-                false to null
-            } else {
-                true to "Eğitim Yönlendirmesi Aktif: ${s.educationTask.requiredEduMinutes} dk MEBİ/EBA veya atanmış görevinizi tamamlayın."
-            }
+        if (!isStrictChildExecutionTarget()) {
+            return false to null
         }
 
-        if (s.isDeviceLocked) {
-            return true to (s.lockReason.ifBlank { "Cihaz veli tarafından kilitlendi" })
-        }
-
+        val isOtaAllowed = isOtaInstallBypassActive() && (
+            packageName.contains("packageinstaller") ||
+                packageName == "com.android.vending" ||
+                packageName == "com.android.settings" ||
+                packageName == "com.miui.securitycenter" ||
+                packageName == "com.samsung.android.lool" ||
+                isBrowserPackage(packageName)
+            )
         val rule = s.appRules.find { it.packageName == packageName }
-        if (rule?.isBlocked == true) {
-            return true to "Bu uygulama erişimi veliniz tarafından yasaklanmıştır (${rule.appName})"
-        }
-        if (rule == null && s.autoBlockNewApps && !isSchoolAllowedPackage(packageName) && !isBrowserPackage(packageName)) {
-            val isNewUserThirdPartyApp = runCatching {
+        val isNewInstalled = if (rule == null && s.autoBlockNewApps && !isSchoolAllowedPackage(packageName) && !isBrowserPackage(packageName)) {
+            runCatching {
                 val ai = appContext.packageManager.getApplicationInfo(packageName, 0)
                 val isUserThirdParty = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 &&
                     (ai.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-                if (!isUserThirdParty) {
-                    false
-                } else {
+                if (!isUserThirdParty) false else {
                     val installMs = runCatching {
                         appContext.packageManager.getPackageInfo(packageName, 0).firstInstallTime
                     }.getOrDefault(0L)
                     s.appSetupTimestamp > 0L && installMs > s.appSetupTimestamp
                 }
             }.getOrDefault(false)
-            if (isNewUserThirdPartyApp) {
-                return true to "Yeni kurulan uygulama veli onayı bekliyor ($packageName)"
-            }
-        }
-        if (rule != null && rule.dailyLimitMinutes > 0 && rule.usedMinutesToday >= rule.dailyLimitMinutes) {
-            return true to "Bu uygulama için günlük süreniz dolmuştur (${rule.appName} - ${rule.dailyLimitMinutes} dk)"
-        }
+        } else false
 
-        // Okul / Ders Modu Aktifse: Yalnızca beyaz listedeki eğitim uygulamalarına izin verilir;
-        // sosyal medya, video/eğlence ve eğitim dışındaki tüm oyunlar (appRules'ta olmasa bile) anında engellenir.
-        val studyActiveNow = isStudyOrSchoolModeActive(s)
-        if (studyActiveNow && !isSchoolAllowedPackage(packageName)) {
-            return true to "Okul / Ders Saati Aktif: Yalnızca MEBİ, EBA, Derslig, Okulistik, Morpa, sözlük/hesap makinesi ve izinli eğitim uygulamaları açıktır."
-        }
-        return false to null
+        val eval = PolicyEvaluator.evaluateAppAccess(
+            state = s,
+            rule = rule,
+            packageName = packageName,
+            isEssentialSystem = isEssentialSystemPackage(packageName),
+            isOtaAllowed = isOtaAllowed,
+            isSchoolWhitelisted = isSchoolAllowedPackage(packageName),
+            isBrowser = isBrowserPackage(packageName),
+            isNewThirdPartyInstalledAfterSetup = isNewInstalled,
+            scheduleBlockingBedtime = isScheduleBlockingNow(s.schedules, ScheduleMode.BEDTIME_LOCK) ||
+                isWeeklyScheduleBlockingNow(s.weeklySchedules, ScheduleMode.BEDTIME_LOCK),
+            scheduleBlockingSchool = isScheduleBlockingNow(s.schedules, ScheduleMode.STUDY_MODE) ||
+                isWeeklyScheduleBlockingNow(s.weeklySchedules, ScheduleMode.STUDY_MODE)
+        )
+        return eval.blocked to eval.reason
     }
 
     fun acknowledgeAlert(alertId: String) {
@@ -5783,9 +5897,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             return
         }
 
-        // Çocuk cihazı oturum izolasyonu: Sadece bu çocuğu/cihazı hedefleyen komutları işle
-        if (tgtChild.isNotBlank() && tgtChild != current.childId) return
-        if (tgtDev.isNotBlank() && tgtDev != "ALL" && tgtDev != current.thisDeviceId) return
+        // Çocuk cihazı oturum izolasyonu: Çift kilit — rol kesinlikle CHILD ve hedef bu cihaz olmalı.
+        if (!isStrictChildExecutionTarget(tgtChild, tgtDev)) return
         if (!shouldAcceptLww(lwwKey, incomingUpdatedAt)) return
 
         when (cmdName) {
@@ -6086,8 +6199,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             return
         }
 
-        if (tgtChild.isNotBlank() && tgtChild != current.childId) return
-        if (tgtDev.isNotBlank() && tgtDev != "ALL" && tgtDev != current.thisDeviceId) return
+        if (!isStrictChildExecutionTarget(tgtChild, tgtDev)) return
         if (!shouldAcceptLww(policyLwwKey, incomingTs)) return
 
         _state.update { state ->
@@ -6643,7 +6755,12 @@ class GuardianRepository private constructor(private val appContext: Context) {
             obj.optJSONArray("rewardedDomains")?.let { arr ->
                 for (i in 0 until arr.length()) loadedRewarded.add(arr.optString(i))
             }
-            val parsedRole = runCatching { DeviceRole.valueOf(obj.optString("role")) }.getOrDefault(DeviceRole.UNSET)
+            val sealedRole = readSealedDeviceRole()
+            val parsedRoleRaw = runCatching { DeviceRole.valueOf(obj.optString("role")) }.getOrDefault(DeviceRole.UNSET)
+            val parsedRole = if (sealedRole != DeviceRole.UNSET) sealedRole else parsedRoleRaw
+            if (sealedRole == DeviceRole.UNSET && parsedRoleRaw != DeviceRole.UNSET) {
+                sealDeviceRole(parsedRoleRaw)
+            }
             val loadedChildren = obj.optJSONArray("children")?.let { jsonToChildren(it) } ?: emptyList()
             val rawChildId = obj.optString("childId", "")
             val rawChildName = obj.optString("childName", "")
@@ -6690,8 +6807,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 readingCompletedDateKey = readingDate,
                 maarifGateRequired = false,
                 children = loadedChildren,
-                isDeviceLocked = obj.optBoolean("isDeviceLocked", false),
-                lockReason = obj.optString("lockReason", ""),
+                isDeviceLocked = if (parsedRole == DeviceRole.PARENT) false else obj.optBoolean("isDeviceLocked", false),
+                lockReason = if (parsedRole == DeviceRole.PARENT) "" else obj.optString("lockReason", ""),
                 autoLockSuppressed = obj.optBoolean("autoLockSuppressed", false),
                 countdownEndMs = activeCountdownEnd,
                 countdownElapsedDeadlineMs = if (activeCountdownSec > 0) MonotonicClock.elapsedRealtimeMs() + activeCountdownSec * 1000L else 0L,
@@ -6700,8 +6817,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 dailyLimitMinutes = obj.optInt("dailyLimitMinutes", 120),
                 dailyRoutine = obj.optJSONObject("dailyRoutine")?.let { jsonToDailyRoutine(it) } ?: defaults.dailyRoutine,
                 routineOverrideDateKey = obj.optString("routineOverrideDateKey", ""),
-                activeBedtimeRoutine = obj.optBoolean("activeBedtimeRoutine", false),
-                activeSchoolRoutine = obj.optBoolean("activeSchoolRoutine", false),
+                activeBedtimeRoutine = if (parsedRole == DeviceRole.PARENT) false else obj.optBoolean("activeBedtimeRoutine", false),
+                activeSchoolRoutine = if (parsedRole == DeviceRole.PARENT) false else obj.optBoolean("activeSchoolRoutine", false),
                 usedMinutesToday = obj.optInt("usedMinutesToday", 0),
                 bonusMinutesToday = obj.optInt("bonusMinutesToday", 0),
                 localUsedSecondsToday = obj.optInt("localUsedSecondsToday", obj.optInt("usedMinutesToday", 0) * 60),
@@ -7195,8 +7312,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
     var lastUsageSecondCount: Int = 0
 
     fun noteUsageSecondTick(tickCount: Int = 1): Int {
+        if (!isStrictChildExecutionTarget()) return 0
         val st = _state.value
-        if (st.role != DeviceRole.CHILD) return 0
         val now = System.currentTimeMillis()
         val nowElapsed = MonotonicClock.elapsedRealtimeMs()
         val deltaSec = if (lastUsageElapsedStampMs > 0L) {
@@ -7204,7 +7321,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         } else 1
         lastUsageSecondStampMs = now
         lastUsageElapsedStampMs = nowElapsed
-        if (st.countdownEndMs <= 0L && st.countdownElapsedDeadlineMs <= 0L && st.isProtectionActive && !st.isManualUnlocked && !st.isDeviceLocked) {
+        if (!isCountdownOverrideActive(st) && st.countdownElapsedDeadlineMs <= 0L && st.isProtectionActive && !st.isManualUnlocked && !st.isDeviceLocked) {
             val nextLocalSec = st.localUsedSecondsToday + deltaSec
             val totalUsedSec = nextLocalSec + st.otherDevicesUsedSecondsToday
             val totalAllowedSec = ((st.dailyLimitMinutes + st.bonusMinutesToday).coerceAtLeast(0)) * 60
@@ -7864,6 +7981,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 put("endHour", w.endHour)
                 put("endMinute", w.endMinute)
                 put("mode", w.mode.name)
+                if (w.updatedAt > 0L) put("updatedAt", w.updatedAt)
             })
         }
     }
@@ -7880,7 +7998,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     startMinute = o.optInt("startMinute", 30),
                     endHour = o.optInt("endHour", 7),
                     endMinute = o.optInt("endMinute", 30),
-                    mode = runCatching { ScheduleMode.valueOf(o.optString("mode")) }.getOrDefault(ScheduleMode.BEDTIME_LOCK)
+                    mode = runCatching { ScheduleMode.valueOf(o.optString("mode")) }.getOrDefault(ScheduleMode.BEDTIME_LOCK),
+                    updatedAt = o.optLong("updatedAt", 0L)
                 )
             )
         }
@@ -7895,6 +8014,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 put("timeRange", c.timeRange)
                 put("subject", c.subject)
                 put("notes", c.notes)
+                if (c.updatedAt > 0L) put("updatedAt", c.updatedAt)
             })
         }
     }
@@ -7909,7 +8029,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     dayOfWeek = o.optInt("dayOfWeek", 1),
                     timeRange = o.optString("timeRange"),
                     subject = o.optString("subject"),
-                    notes = o.optString("notes", "")
+                    notes = o.optString("notes", ""),
+                    updatedAt = o.optLong("updatedAt", 0L)
                 )
             )
         }

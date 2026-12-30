@@ -61,6 +61,9 @@ object OverlayLockManager {
     private var powerMenuSuppressUntilMs: Long = 0L
 
     @Volatile
+    private var powerMenuSuppressedAtMs: Long = 0L
+
+    @Volatile
     private var isTamperPinMode: Boolean = false
 
     @Volatile
@@ -96,10 +99,46 @@ object OverlayLockManager {
 
     fun isPowerMenuSuppressed(): Boolean = MonotonicClock.elapsedRealtimeMs() < powerMenuSuppressUntilMs
 
-    fun suppressForPowerMenu(context: Context, durationMs: Long = 15_000L) {
-        powerMenuSuppressUntilMs = MonotonicClock.elapsedRealtimeMs() + durationMs
+    fun canReassertAfterPowerMenu(): Boolean {
+        val now = MonotonicClock.elapsedRealtimeMs()
+        return powerMenuSuppressUntilMs > 0L && (now - powerMenuSuppressedAtMs) >= 650L
+    }
+
+    fun clearPowerMenuSuppression() {
+        powerMenuSuppressUntilMs = 0L
+        powerMenuSuppressedAtMs = 0L
+    }
+
+    fun suppressForPowerMenu(context: Context, durationMs: Long = 10_000L) {
+        val now = MonotonicClock.elapsedRealtimeMs()
+        powerMenuSuppressedAtMs = now
+        powerMenuSuppressUntilMs = now + durationMs
         hide(context)
         hideSmartAppWarning(context)
+        mainHandler.postDelayed({
+            val repo = runCatching { GuardianRepository.get(context) }.getOrNull() ?: return@postDelayed
+            val st = repo.state.value
+            if (MonotonicClock.elapsedRealtimeMs() >= powerMenuSuppressUntilMs &&
+                st.role == com.yazili.cocuktakip.model.DeviceRole.CHILD &&
+                st.isDeviceLocked &&
+                !st.isManualUnlocked &&
+                !repo.isCountdownOverrideActive(st)
+            ) {
+                presentUnifiedLock(context, st.lockReason, repo)
+            }
+        }, durationMs + 250L)
+    }
+
+    fun reassertLockAfterPowerMenu(context: Context, repo: GuardianRepository) {
+        clearPowerMenuSuppression()
+        val st = repo.state.value
+        if (st.role == com.yazili.cocuktakip.model.DeviceRole.CHILD &&
+            st.isDeviceLocked &&
+            !st.isManualUnlocked &&
+            !repo.isCountdownOverrideActive(st)
+        ) {
+            presentUnifiedLock(context, st.lockReason, repo)
+        }
     }
 
     fun showTamperPinLock(context: Context, reason: String, onCancelToHome: (() -> Unit)? = null) {

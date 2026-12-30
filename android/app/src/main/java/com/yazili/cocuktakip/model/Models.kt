@@ -403,7 +403,8 @@ data class WeeklyDaySchedule(
     val startMinute: Int = 30,
     val endHour: Int = 7,
     val endMinute: Int = 30,
-    val mode: ScheduleMode = ScheduleMode.BEDTIME_LOCK
+    val mode: ScheduleMode = ScheduleMode.BEDTIME_LOCK,
+    val updatedAt: Long = 0L
 )
 
 data class DailyRoutineConfig(
@@ -442,10 +443,11 @@ object RoutineTimeCalculator {
 
 data class SchoolClassEntry(
     val id: String,
-    val dayOfWeek: Int, // 1=Pzt..5=Cum
+    val dayOfWeek: Int, // 1=Pzt..7=Paz
     val timeRange: String, // "09:00 - 09:40"
     val subject: String,
-    val notes: String = ""
+    val notes: String = "",
+    val updatedAt: Long = 0L
 )
 
 data class RewardAppRule(

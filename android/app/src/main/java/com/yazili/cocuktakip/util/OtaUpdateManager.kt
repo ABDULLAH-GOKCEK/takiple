@@ -147,6 +147,44 @@ object OtaUpdateManager {
     }
 
     const val FALLBACK_APK_URL = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk"
+    const val OBTAINIUM_ADD_URI = "obtainium://add/https://github.com/ABDULLAH-GOKCEK/takiple"
+    const val OBTAINIUM_WEBSITE_URL = "https://obtainium.imranr.dev"
+    const val GITHUB_RELEASES_PAGE_URL = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest"
+
+    enum class ObtainiumLaunchOutcome {
+        OPENED_OBTAINIUM,
+        NOT_INSTALLED
+    }
+
+    fun resolveObtainiumPackage(installedPackages: Set<String>): String? {
+        return when {
+            "dev.imranr.obtainium" in installedPackages -> "dev.imranr.obtainium"
+            "dev.imranr.obtainium.fdroid" in installedPackages -> "dev.imranr.obtainium.fdroid"
+            else -> null
+        }
+    }
+
+    fun isObtainiumInstalled(context: Context): Boolean {
+        val pm = context.packageManager
+        val known = listOf("dev.imranr.obtainium", "dev.imranr.obtainium.fdroid")
+        val hasPkg = known.any { pkg ->
+            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+        }
+        if (hasPkg) return true
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse(OBTAINIUM_ADD_URI))
+        return runCatching { pm.resolveActivity(probe, 0) != null }.getOrDefault(false)
+    }
+
+    fun openObtainiumAutoUpdate(context: Context): ObtainiumLaunchOutcome {
+        if (!isObtainiumInstalled(context)) {
+            return ObtainiumLaunchOutcome.NOT_INSTALLED
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(OBTAINIUM_ADD_URI)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching { context.startActivity(intent) }.isSuccess
+        return if (launched) ObtainiumLaunchOutcome.OPENED_OBTAINIUM else ObtainiumLaunchOutcome.NOT_INSTALLED
+    }
 
     fun shouldOfferUpdate(
         remoteCode: Long,
