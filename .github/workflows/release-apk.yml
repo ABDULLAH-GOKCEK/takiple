@@ -55,6 +55,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: EvlatGüvende ${{ steps.meta.outputs.tag }}
+          make_latest: true
           files: |
             EvlatGuvende-b${{ steps.meta.outputs.vcode }}.apk
             EvlatGuvende-v${{ steps.meta.outputs.version }}.apk

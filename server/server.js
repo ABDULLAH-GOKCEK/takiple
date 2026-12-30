@@ -720,6 +720,21 @@ function setReleaseAssetProbe(fn) {
   releaseGateState.lastVerifiedInfo = null;
 }
 
+function buildCandidateVersionUrls(raw, targetCode) {
+  const latestUrl = `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`;
+  const verName = String(raw.versionName || "").trim().replace(/^v/i, "");
+  const taggedUrl = verName
+    ? `https://github.com/${GITHUB_REPO}/releases/download/v${verName}/EvlatGuvende-b${targetCode}.apk`
+    : latestUrl;
+  const urls = [latestUrl];
+  if (taggedUrl !== latestUrl) urls.push(taggedUrl);
+  const rawDl = String(raw.downloadUrl || "").trim();
+  if (/^https?:\/\//i.test(rawDl) && !urls.includes(rawDl)) {
+    urls.push(rawDl);
+  }
+  return urls;
+}
+
 function getCachedVerifiedVersionInfo() {
   const raw = readVersionInfo();
   const targetCode = Number(raw.versionCode) || 0;
@@ -732,7 +747,8 @@ function getCachedVerifiedVersionInfo() {
   if (releaseGateState.checkedCode === targetCode && releaseGateState.ready) {
     return {
       ...raw,
-      downloadUrl: `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`,
+      downloadUrl: releaseGateState.lastVerifiedInfo?.downloadUrl ||
+        `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`,
       buildReady: true,
       apkAvailable: true,
     };
@@ -795,8 +811,10 @@ async function getVerifiedVersionInfoAsync() {
     if (releaseGateState.ready) {
       return {
         ...raw,
-        downloadUrl: `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`,
+        downloadUrl: releaseGateState.lastVerifiedInfo?.downloadUrl ||
+          `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`,
         buildReady: true,
+        apkAvailable: true,
       };
     }
     if (releaseGateState.lastVerifiedInfo) {
@@ -811,20 +829,27 @@ async function getVerifiedVersionInfoAsync() {
     };
   }
 
-  const probeUrl = `https://github.com/${GITHUB_REPO}/releases/latest/download/EvlatGuvende-b${targetCode}.apk`;
-  let isReady = true;
+  const candidateUrls = buildCandidateVersionUrls(raw, targetCode);
+  let resolvedUrl = null;
   if (customReleaseAssetProbe) {
-    isReady = await customReleaseAssetProbe(targetCode, probeUrl);
+    const ok = await customReleaseAssetProbe(targetCode, candidateUrls[0]);
+    if (ok) resolvedUrl = candidateUrls[0];
   } else {
-    isReady = await headHttpsUrlExists(probeUrl);
+    for (const candidate of candidateUrls) {
+      if (await headHttpsUrlExists(candidate)) {
+        resolvedUrl = candidate;
+        break;
+      }
+    }
   }
+  const isReady = Boolean(resolvedUrl);
   releaseGateState.checkedCode = targetCode;
-  releaseGateState.ready = Boolean(isReady);
+  releaseGateState.ready = isReady;
   releaseGateState.checkedAtMs = now;
   if (isReady) {
     const readyPayload = {
       ...raw,
-      downloadUrl: probeUrl,
+      downloadUrl: resolvedUrl,
       buildReady: true,
       apkAvailable: true,
     };
