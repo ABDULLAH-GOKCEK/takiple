@@ -220,6 +220,7 @@ class GuardianMonitorService : Service() {
             if (tickCounter % 30 == 0) {
                 checkTamperWatchdog(repo)
                 syncRealAppUsageStats(repo)
+                AudioDangerMonitorService.syncState(this@GuardianMonitorService, repo.state.value)
             }
 
             if (tickCounter % 1800 == 0 && tickCounter > 0) {

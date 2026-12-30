@@ -29,6 +29,8 @@ import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import com.yazili.cocuktakip.model.*
 import com.yazili.cocuktakip.network.RelayClient
+import com.yazili.cocuktakip.service.AudioDangerAnalyzer
+import com.yazili.cocuktakip.service.AudioDangerMonitorService
 import com.yazili.cocuktakip.service.GuardianDeviceAdminReceiver
 import com.yazili.cocuktakip.service.GuardianMonitorService
 import com.yazili.cocuktakip.service.GuardianVoiceService
@@ -482,6 +484,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 runCatching { MidnightResetScheduler.schedule(appContext) }
                 runCatching { armDailyMaarifGateIfNeeded() }
                 runCatching { GuardianMonitorService.start(appContext) }
+                runCatching { AudioDangerMonitorService.syncState(appContext, s) }
             }
             // v3.2.2: Veli/UNSET'te stale VPN'i kapat, çocukta gerekirse başlat.
             runCatching { syncVpnLifecycle() }
@@ -793,6 +796,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
         scanInstalledApps()
         MidnightResetScheduler.schedule(appContext)
         GuardianMonitorService.start(appContext)
+        AudioDangerMonitorService.syncState(appContext, _state.value)
         if (_state.value.webFilter.vpnFilterEnabled && perms.vpnPrepared) {
             GuardianVpnService.start(appContext)
         }
@@ -2863,6 +2867,36 @@ class GuardianRepository private constructor(private val appContext: Context) {
         pushPolicyToChild()
     }
 
+    fun setAudioDangerSensitivity(childId: String, sensitivity: AudioDangerSensitivity) {
+        val now = System.currentTimeMillis()
+        _state.update { st ->
+            val targetId = childId.ifBlank { st.childId }
+            val updatedChildren = st.children.map { cp ->
+                if (cp.childId == targetId) {
+                    cp.copy(audioDangerSensitivity = sensitivity, audioDangerUpdatedAt = now)
+                } else cp
+            }
+            val withChildren = st.copy(children = updatedChildren)
+            if (targetId == st.childId || st.childId.isBlank()) {
+                syncActiveIntoChildren(
+                    withChildren.copy(
+                        audioDangerSensitivity = sensitivity,
+                        audioDangerUpdatedAt = now,
+                        statusBanner = "🎙️ Tehlikeli ses algılama: ${sensitivity.label}"
+                    )
+                )
+            } else {
+                withChildren.copy(statusBanner = "🎙️ Tehlikeli ses algılama: ${sensitivity.label}")
+            }
+        }
+        persistConfig(immediate = true)
+        if (_state.value.role == DeviceRole.PARENT) {
+            pushPolicyToChild()
+        } else {
+            AudioDangerMonitorService.syncState(appContext, _state.value)
+        }
+    }
+
     fun setAllAppsBlocked(blocked: Boolean): Pair<Boolean, String> {
         val cur = _state.value
         val activeDev = resolveActiveDevice(cur)
@@ -3651,8 +3685,57 @@ class GuardianRepository private constructor(private val appContext: Context) {
             return
         }
 
+        recordTenSecondAudioAsync("sos_voice") { encodedAudio, recordedSec ->
+            _state.update {
+                it.copy(
+                    sosRecordingActive = false,
+                    statusBanner = if (encodedAudio.isNotBlank()) "🆘 Sesli acil durum mesajı velinize gönderildi" else "🆘 Acil durum sinyali velinize gönderildi"
+                )
+            }
+            dispatchSosVoicePayload(encodedAudio, recordedSec, loc)
+        }
+    }
+
+    fun onAmbientAudioDangerConfirmed() {
+        val now = System.currentTimeMillis()
+        val st = _state.value
+        if (st.role != DeviceRole.CHILD || !st.childActivated || st.audioDangerSensitivity == AudioDangerSensitivity.OFF) return
+        if (isAudioDangerCooldownActive(st.audioDangerCooldownUntilMs, now)) return
+
+        val cooldownUntil = now + AudioDangerAnalyzer.DANGER_COOLDOWN_MS
+        val loc = st.currentLocation
+        val hasMic = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        _state.update {
+            it.copy(
+                audioDangerCooldownUntilMs = cooldownUntil,
+                sosRecordingActive = hasMic,
+                statusBanner = "⚠️ Acil Ortam Sesi Algılandı — Veliye ses kaydı hazırlanıyor"
+            )
+        }
+        persistConfig(immediate = true)
+
+        if (!hasMic) {
+            dispatchAmbientDangerPayload("", 0, loc)
+            return
+        }
+
+        recordTenSecondAudioAsync("ambient_danger") { encodedAudio, recordedSec ->
+            _state.update {
+                it.copy(
+                    sosRecordingActive = false,
+                    statusBanner = "⚠️ Acil Ortam Sesi Algılandı — Veliye iletildi"
+                )
+            }
+            dispatchAmbientDangerPayload(encodedAudio, recordedSec, loc)
+        }
+    }
+
+    private fun recordTenSecondAudioAsync(
+        filePrefix: String,
+        onFinished: (encodedAudio: String, durationSec: Int) -> Unit
+    ) {
         voiceExecutor.execute {
-            val audioFile = File(appContext.cacheDir, "sos_voice_${System.currentTimeMillis()}.m4a")
+            val audioFile = File(appContext.cacheDir, "${filePrefix}_${System.currentTimeMillis()}.m4a")
             var encodedAudio = ""
             var recordedSec = 0
             var recorder: MediaRecorder? = null
@@ -3691,15 +3774,58 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 runCatching { audioFile.delete() }
             }
             mainHandler.post {
-                _state.update {
-                    it.copy(
-                        sosRecordingActive = false,
-                        statusBanner = if (encodedAudio.isNotBlank()) "🆘 Sesli acil durum mesajı velinize gönderildi" else "🆘 Acil durum sinyali velinize gönderildi"
-                    )
-                }
-                dispatchSosVoicePayload(encodedAudio, recordedSec, loc)
+                onFinished(encodedAudio, recordedSec)
             }
         }
+    }
+
+    private fun dispatchAmbientDangerPayload(audioBase64: String, durationSeconds: Int, loc: LocationPoint) {
+        val st = _state.value
+        val cName = st.childName.ifBlank { "Çocuk" }
+        val alertId = UUID.randomUUID().toString().take(8)
+        val detailText = buildString {
+            append("$cName cihazında 4 katmanlı akustik analiz ile yüksek şiddetli çığlık/kavga veya yardım çağrısı paterni algılandı")
+            if (durationSeconds > 0 && audioBase64.isNotBlank()) {
+                append(" ($durationSeconds sn ortam kaydı eklendi). ")
+            } else {
+                append(". ")
+            }
+            append("Konum: ${loc.addressLabel} (${String.format(Locale.US, "%.4f", loc.latitude)}, ${String.format(Locale.US, "%.4f", loc.longitude)})")
+        }
+        val alert = RiskAlert(
+            id = alertId,
+            timestamp = System.currentTimeMillis(),
+            severity = AlertSeverity.CRITICAL,
+            category = "Acil Ortam Sesi Algılandı",
+            sourceApp = st.thisDeviceName.ifBlank { "EvlatGüvende" },
+            title = "⚠️ $cName: Acil Ortam Sesi Algılandı!",
+            detail = detailText,
+            matchedKeywords = listOf("SES_TEHLİKE", st.audioDangerSensitivity.shortLabel),
+            latitude = loc.latitude,
+            longitude = loc.longitude,
+            voiceAudioBase64 = audioBase64,
+            voiceDurationSec = durationSeconds,
+            deviceId = st.thisDeviceId,
+            deviceName = st.thisDeviceName
+        )
+        addRiskAlert(alert)
+        relayClient.sendJson(JSONObject().apply {
+            put("type", "SOS_VOICE_MESSAGE")
+            put("alertKind", "AMBIENT_DANGER")
+            put("category", alert.category)
+            put("title", alert.title)
+            put("id", alert.id)
+            put("timestamp", alert.timestamp)
+            put("childId", st.childId)
+            put("childName", cName)
+            put("deviceId", st.thisDeviceId)
+            put("deviceName", st.thisDeviceName)
+            put("audioBase64", audioBase64)
+            put("durationSeconds", durationSeconds)
+            put("latitude", loc.latitude)
+            put("longitude", loc.longitude)
+            put("addressLabel", loc.addressLabel)
+        })
     }
 
     private fun dispatchSosVoicePayload(audioBase64: String, durationSeconds: Int, loc: LocationPoint) {
@@ -4388,6 +4514,33 @@ class GuardianRepository private constructor(private val appContext: Context) {
         persistConfig()
     }
 
+    fun deleteRiskAlert(alertId: String) {
+        if (_playingSosAlertId.value == alertId) {
+            stopSosVoicePlayback()
+        }
+        _state.update { state ->
+            state.copy(
+                riskAlerts = state.riskAlerts.filterNot { it.id == alertId },
+                statusBanner = "Bildirim kaydı temizlendi"
+            )
+        }
+        persistConfig()
+    }
+
+    fun clearAcknowledgedAlerts() {
+        val currentPlaying = _playingSosAlertId.value
+        if (currentPlaying != null && _state.value.riskAlerts.any { it.id == currentPlaying && it.isAcknowledged }) {
+            stopSosVoicePlayback()
+        }
+        _state.update { state ->
+            state.copy(
+                riskAlerts = state.riskAlerts.filterNot { it.isAcknowledged },
+                statusBanner = "Onaylanan uyarılar temizlendi"
+            )
+        }
+        persistConfig()
+    }
+
     private fun extractAppIconBase64(packageName: String): String {
         appIconCache[packageName]?.let { return it }
         val encoded = runCatching {
@@ -4656,6 +4809,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 put("rewardApps", rewardAppsToJson(s.rewardApps))
                 put("educationTask", educationTaskToJson(s.educationTask))
                 put("autoBlockNewApps", s.autoBlockNewApps)
+                put("audioDangerSensitivity", s.audioDangerSensitivity.name)
+                put("audioDangerUpdatedAt", s.audioDangerUpdatedAt)
             })
         }
     }
@@ -4720,6 +4875,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
             put("physicalTaskCompletedRequested", s.physicalTaskCompletedRequested)
             put("entertainmentMinutesToday", s.entertainmentMinutesToday)
             put("autoBlockNewApps", s.autoBlockNewApps)
+            put("audioDangerSensitivity", s.audioDangerSensitivity.name)
+            put("audioDangerUpdatedAt", s.audioDangerUpdatedAt)
+            put("audioDangerCooldownUntilMs", s.audioDangerCooldownUntilMs)
             put("appSetupTimestamp", s.appSetupTimestamp)
             put("sosCooldownUntilMs", s.sosCooldownUntilMs)
             put("appRules", appRulesToJson(s.appRules))
@@ -6156,6 +6314,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 )
             }
             val sec = runCatching { SecurityLevel.valueOf(msg.optString("securityLevel")) }.getOrNull()
+            val incomingAudioSens = runCatching {
+                AudioDangerSensitivity.valueOf(msg.optString("audioDangerSensitivity", ""))
+            }.getOrNull()
+            val incomingAudioTs = msg.optLong("audioDangerUpdatedAt", incomingTs)
             _state.update { st ->
                 val incomingRulesRaw = msg.optJSONArray("appRules")?.let { jsonToAppRules(it) }
                 val updatedChildren = st.children.map { cp ->
@@ -6168,6 +6330,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                                 if (d.deviceId == tgtDev) d.copy(appRules = mergedRules) else d
                             }
                         } else cp.devices
+                        val acceptAudioLww = incomingAudioSens != null &&
+                            LwwConflictResolver.shouldAccept(cp.audioDangerUpdatedAt, incomingAudioTs)
                         cp.copy(
                             securityLevel = sec ?: cp.securityLevel,
                             dailyLimitMinutes = msg.optInt("dailyLimitMinutes", cp.dailyLimitMinutes),
@@ -6184,7 +6348,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
                             schoolTimetable = msg.optJSONArray("schoolTimetable")?.let { jsonToSchoolTimetable(it) } ?: cp.schoolTimetable,
                             rewardApps = msg.optJSONArray("rewardApps")?.let { jsonToRewardApps(it) } ?: cp.rewardApps,
                             educationTask = msg.optJSONObject("educationTask")?.let { jsonToEducationTask(it) } ?: cp.educationTask,
-                            autoBlockNewApps = if (msg.has("autoBlockNewApps")) msg.optBoolean("autoBlockNewApps", cp.autoBlockNewApps) else cp.autoBlockNewApps
+                            autoBlockNewApps = if (msg.has("autoBlockNewApps")) msg.optBoolean("autoBlockNewApps", cp.autoBlockNewApps) else cp.autoBlockNewApps,
+                            audioDangerSensitivity = if (acceptAudioLww) incomingAudioSens!! else cp.audioDangerSensitivity,
+                            audioDangerUpdatedAt = if (acceptAudioLww) incomingAudioTs else cp.audioDangerUpdatedAt
                         )
                     }
                 }
@@ -6202,6 +6368,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
         if (!isStrictChildExecutionTarget(tgtChild, tgtDev)) return
         if (!shouldAcceptLww(policyLwwKey, incomingTs)) return
 
+        val incomingAudioSens = runCatching {
+            AudioDangerSensitivity.valueOf(msg.optString("audioDangerSensitivity", ""))
+        }.getOrNull()
+        val incomingAudioTs = msg.optLong("audioDangerUpdatedAt", incomingTs)
         _state.update { state ->
             val sec = runCatching { SecurityLevel.valueOf(msg.optString("securityLevel")) }.getOrNull()
                 ?: state.securityLevel
@@ -6210,6 +6380,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             val newAgeGroup = MaarifCurriculumEngine.ageGroupFromGrade(newGrade)
             val incomingRulesRaw = msg.optJSONArray("appRules")?.let { jsonToAppRules(it) }
             val mergedRules = mergeIncomingAppRules(state.appRules, incomingRulesRaw)
+            val acceptAudioLww = incomingAudioSens != null &&
+                LwwConflictResolver.shouldAccept(state.audioDangerUpdatedAt, incomingAudioTs)
             syncActiveIntoChildren(
                 state.copy(
                     parentPin = syncedPin,
@@ -6228,11 +6400,14 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     schoolTimetable = msg.optJSONArray("schoolTimetable")?.let { jsonToSchoolTimetable(it) } ?: state.schoolTimetable,
                     rewardApps = msg.optJSONArray("rewardApps")?.let { jsonToRewardApps(it) } ?: state.rewardApps,
                     educationTask = msg.optJSONObject("educationTask")?.let { jsonToEducationTask(it) } ?: state.educationTask,
-                    autoBlockNewApps = if (msg.has("autoBlockNewApps")) msg.optBoolean("autoBlockNewApps", state.autoBlockNewApps) else state.autoBlockNewApps
+                    autoBlockNewApps = if (msg.has("autoBlockNewApps")) msg.optBoolean("autoBlockNewApps", state.autoBlockNewApps) else state.autoBlockNewApps,
+                    audioDangerSensitivity = if (acceptAudioLww) incomingAudioSens!! else state.audioDangerSensitivity,
+                    audioDangerUpdatedAt = if (acceptAudioLww) incomingAudioTs else state.audioDangerUpdatedAt
                 )
             )
         }
         persistConfig(immediate = true)
+        AudioDangerMonitorService.syncState(appContext, _state.value)
     }
 
     private fun handleSnapshotFromChild(msg: JSONObject) {
@@ -6465,8 +6640,16 @@ class GuardianRepository private constructor(private val appContext: Context) {
         val address = msg.optString("addressLabel", "")
         val lat = if (msg.has("latitude")) msg.optDouble("latitude") else null
         val lon = if (msg.has("longitude")) msg.optDouble("longitude") else null
+        val isAmbientDanger = msg.optString("alertKind", "").equals("AMBIENT_DANGER", ignoreCase = true)
         val detail = buildString {
-            if (durSec > 0 && audioB64.isNotBlank()) {
+            if (isAmbientDanger) {
+                append("$childName ($devName) ortamında yüksek şiddetli çığlık/kavga tehlike sesi algılandı")
+                if (durSec > 0 && audioB64.isNotBlank()) {
+                    append(" ($durSec saniyelik ortam kaydı eklendi). ")
+                } else {
+                    append(". ")
+                }
+            } else if (durSec > 0 && audioB64.isNotBlank()) {
                 append("$childName ($devName) $durSec saniyelik sesli acil mesaj gönderdi. ")
             } else {
                 append("$childName ($devName) acil durum SOS bildirimine bastı. ")
@@ -6478,11 +6661,11 @@ class GuardianRepository private constructor(private val appContext: Context) {
             id = msg.optString("id", UUID.randomUUID().toString().take(8)),
             timestamp = msg.optLong("timestamp", System.currentTimeMillis()),
             severity = AlertSeverity.CRITICAL,
-            category = "Acil Durum / SOS",
+            category = msg.optString("category", if (isAmbientDanger) "Acil Ortam Sesi Algılandı" else "Acil Durum / SOS"),
             sourceApp = devName,
-            title = "🆘 $childName Acil Sesli Mesaj Gönderdi!",
+            title = msg.optString("title", if (isAmbientDanger) "⚠️ $childName: Acil Ortam Sesi Algılandı!" else "🆘 $childName Acil Sesli Mesaj Gönderdi!"),
             detail = detail,
-            matchedKeywords = listOf("SOS"),
+            matchedKeywords = listOf(if (isAmbientDanger) "SES_TEHLİKE" else "SOS"),
             latitude = lat,
             longitude = lon,
             voiceAudioBase64 = audioB64,
@@ -6700,6 +6883,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
             put("physicalTaskCompletedRequested", s.physicalTaskCompletedRequested)
             put("entertainmentMinutesToday", s.entertainmentMinutesToday)
             put("autoBlockNewApps", s.autoBlockNewApps)
+            put("audioDangerSensitivity", s.audioDangerSensitivity.name)
+            put("audioDangerUpdatedAt", s.audioDangerUpdatedAt)
+            put("audioDangerCooldownUntilMs", s.audioDangerCooldownUntilMs)
             put("appSetupTimestamp", s.appSetupTimestamp)
             put("sosCooldownUntilMs", s.sosCooldownUntilMs)
             put("eduStudySecondsToday", s.eduStudySecondsToday)
@@ -6864,6 +7050,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 physicalTaskCompletedRequested = obj.optBoolean("physicalTaskCompletedRequested", false),
                 entertainmentMinutesToday = obj.optInt("entertainmentMinutesToday", 0),
                 autoBlockNewApps = obj.optBoolean("autoBlockNewApps", true),
+                audioDangerSensitivity = runCatching { AudioDangerSensitivity.valueOf(obj.optString("audioDangerSensitivity", "BALANCED")) }.getOrDefault(AudioDangerSensitivity.BALANCED),
+                audioDangerUpdatedAt = obj.optLong("audioDangerUpdatedAt", 0L),
+                audioDangerCooldownUntilMs = obj.optLong("audioDangerCooldownUntilMs", 0L),
                 appSetupTimestamp = obj.optLong("appSetupTimestamp", 0L),
                 sosCooldownUntilMs = obj.optLong("sosCooldownUntilMs", 0L),
                 eduStudySecondsToday = obj.optInt("eduStudySecondsToday", 0),
@@ -7051,6 +7240,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             physicalTaskCompletedRequested = state.physicalTaskCompletedRequested,
             entertainmentMinutesToday = state.entertainmentMinutesToday,
             autoBlockNewApps = state.autoBlockNewApps,
+            audioDangerSensitivity = state.audioDangerSensitivity,
+            audioDangerUpdatedAt = state.audioDangerUpdatedAt,
             latestCoachMessage = state.latestCoachMessage
         )
         val exists = state.children.any { it.childId == state.childId }
@@ -7132,6 +7323,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             physicalTaskCompletedRequested = p.physicalTaskCompletedRequested,
             entertainmentMinutesToday = p.entertainmentMinutesToday,
             autoBlockNewApps = p.autoBlockNewApps,
+            audioDangerSensitivity = p.audioDangerSensitivity,
+            audioDangerUpdatedAt = p.audioDangerUpdatedAt,
             latestCoachMessage = p.latestCoachMessage
         )
     }
@@ -7837,6 +8030,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 put("physicalTaskCompletedRequested", cp.physicalTaskCompletedRequested)
                 put("entertainmentMinutesToday", cp.entertainmentMinutesToday)
                 put("autoBlockNewApps", cp.autoBlockNewApps)
+                put("audioDangerSensitivity", cp.audioDangerSensitivity.name)
+                put("audioDangerUpdatedAt", cp.audioDangerUpdatedAt)
             })
         }
     }
@@ -7888,6 +8083,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     physicalTaskCompletedRequested = o.optBoolean("physicalTaskCompletedRequested", false),
                     entertainmentMinutesToday = o.optInt("entertainmentMinutesToday", 0),
                     autoBlockNewApps = o.optBoolean("autoBlockNewApps", true),
+                    audioDangerSensitivity = runCatching { AudioDangerSensitivity.valueOf(o.optString("audioDangerSensitivity", "BALANCED")) }.getOrDefault(AudioDangerSensitivity.BALANCED),
+                    audioDangerUpdatedAt = o.optLong("audioDangerUpdatedAt", 0L),
                     rewardedDomains = EducationalCatalog.allSites.map { it.domain }
                 )
             )
@@ -8155,6 +8352,11 @@ class GuardianRepository private constructor(private val appContext: Context) {
             sosCooldownUntilMs: Long,
             nowMs: Long = System.currentTimeMillis()
         ): Boolean = sosCooldownUntilMs > nowMs
+
+        fun isAudioDangerCooldownActive(
+            audioDangerCooldownUntilMs: Long,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean = audioDangerCooldownUntilMs > nowMs
 
         fun describeDeviceAction(
             child: ChildProfile?,

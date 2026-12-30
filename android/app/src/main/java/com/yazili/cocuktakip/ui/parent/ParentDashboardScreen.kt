@@ -252,6 +252,8 @@ fun ParentDashboardScreen(
             playingAlertId = playingSosAlertId,
             onPlaySosVoice = { alert -> repo.playSosVoiceMessage(alert.id, alert.voiceAudioBase64) },
             onAcknowledge = { repo.acknowledgeAlert(it) },
+            onDeleteAlert = { repo.deleteRiskAlert(it) },
+            onClearAcknowledged = { repo.clearAcknowledgedAlerts() },
             onDismiss = { showSosHistoryDialog = false }
         )
     }
@@ -1059,6 +1061,80 @@ private fun FullChildControlCard(
                     AutoSizeText("🌙 Uyku/Okul", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = TealSecondary)
                 }
             }
+
+            // Tehlikeli Ses Algılama (Çığlık / Kavga) — Tek Ekranda Kaydırmasız 3 Seviye Seçici
+            val curAudioSens = if (child.childId == state.childId) state.audioDangerSensitivity else child.audioDangerSensitivity
+            Surface(
+                color = SoftBackground,
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "🎙️ Tehlikeli Ses Algılama",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = NavyDeep
+                        )
+                        Text(
+                            curAudioSens.shortLabel,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (curAudioSens == AudioDangerSensitivity.OFF) MutedText else SafeGreenDark
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AudioDangerSensitivity.entries.forEach { level ->
+                            val isSelected = curAudioSens == level
+                            val chipBg = when {
+                                isSelected && level == AudioDangerSensitivity.OFF -> Color(0xFF64748B)
+                                isSelected && level == AudioDangerSensitivity.HIGH -> AmberGold
+                                isSelected -> NavyPrimary
+                                else -> Color.White
+                            }
+                            val chipTextColor = when {
+                                isSelected && level == AudioDangerSensitivity.HIGH -> NavyDeep
+                                isSelected -> Color.White
+                                else -> NavyDeep
+                            }
+                            Surface(
+                                color = chipBg,
+                                border = BorderStroke(1.dp, if (isSelected) chipBg else BorderSubtle),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clickable { repo.setAudioDangerSensitivity(child.childId, level) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                    AutoSizeText(
+                                        text = when (level) {
+                                            AudioDangerSensitivity.OFF -> "Kapalı"
+                                            AudioDangerSensitivity.BALANCED -> "Dengeli"
+                                            AudioDangerSensitivity.HIGH -> "Yüksek"
+                                        },
+                                        maxFontSize = 11.5.sp,
+                                        minFontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = chipTextColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = curAudioSens.description + if (curAudioSens == AudioDangerSensitivity.BALANCED) " (Önerilen)" else "",
+                        fontSize = 10.5.sp,
+                        color = MutedText
+                    )
+                }
+            }
         }
     }
 }
@@ -1201,8 +1277,11 @@ private fun SosAndAlertsHistoryDialog(
     playingAlertId: String?,
     onPlaySosVoice: (RiskAlert) -> Unit,
     onAcknowledge: (String) -> Unit,
+    onDeleteAlert: (String) -> Unit,
+    onClearAcknowledged: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val hasAck = state.riskAlerts.any { it.isAcknowledged }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("🚨 Acil SOS & Bildirim Geçmişi", fontWeight = FontWeight.Bold, color = NavyDeep) },
@@ -1211,6 +1290,15 @@ private fun SosAndAlertsHistoryDialog(
                 if (state.riskAlerts.isEmpty()) {
                     Text("Henüz acil SOS veya risk uyarısı kaydedilmedi.", fontSize = 12.5.sp, color = MutedText)
                 } else {
+                    if (hasAck) {
+                        OutlinedButton(
+                            onClick = onClearAcknowledged,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().height(34.dp)
+                        ) {
+                            Text("🧹 Okunan Bildirimleri Temizle", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        }
+                    }
                     state.riskAlerts.take(20).forEach { alert ->
                         Surface(
                             color = if (!alert.isAcknowledged) Color(0xFFFEF2F2) else SoftBackground,
@@ -1238,12 +1326,17 @@ private fun SosAndAlertsHistoryDialog(
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(formatTime(alert.timestamp), fontSize = 10.sp, color = MutedText)
-                                    if (!alert.isAcknowledged) {
-                                        TextButton(onClick = { onAcknowledge(alert.id) }) {
-                                            Text("Onayla", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (!alert.isAcknowledged) {
+                                            TextButton(onClick = { onAcknowledge(alert.id) }) {
+                                                Text("Onayla", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        } else {
+                                            Text("✓ Onaylandı", fontSize = 10.5.sp, color = SafeGreenDark, fontWeight = FontWeight.Bold)
                                         }
-                                    } else {
-                                        Text("✓ Onaylandı", fontSize = 10.5.sp, color = SafeGreenDark, fontWeight = FontWeight.Bold)
+                                        TextButton(onClick = { onDeleteAlert(alert.id) }) {
+                                            Text("Temizle", fontSize = 11.sp, color = AlertRed, fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
                                 }
                             }

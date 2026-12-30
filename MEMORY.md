@@ -1,8 +1,17 @@
-# EvlatGüvende v1.0.0 (Yapı 48) — Güvenlik, Güç Menüsü Kilit Koruma, Sayaç #1 Bypass, Rutin Düzenleme & Rol İzolasyonu
+# EvlatGüvende v1.0.0 (Yapı 49) — 4 Katmanlı Cihaz İçi Tehlikeli Ses Algılama, Medya Baskılama & LWW Senkron
 
 ## Proje Özeti ve Teknoloji Yığını:
 - **Otomatik Dağıtım Onayı:** Kullanıcı, doğrulanan güncellemelerde `git add -A`, `git commit`, `git push origin HEAD:main` ve `.\deploy-hf.ps1` adımlarının onay beklemeden otomatik yürütülmesini kalıcı olarak onaylamıştır (30 Aralık 2026).
-- **Nihai Sürüm:** `1.0.0` (`versionCode = 48`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b48.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.0.0` (`versionCode = 49`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b49.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.0.0 (Yapı 49 — 30 Aralık 2026) Akıllı Tehlikeli Ses Algılama (Çığlık / Kavga) Mimarisi:**
+  1. **4 Katmanlı Cihaz İçi Akustik Filtre (`AudioDangerAnalyzer.kt`, `AudioDangerMonitorService.kt`, `AndroidManifest.xml`):**
+     - `16 kHz PCM Mono` pil dostu arka plan mikrofonda (`FOREGROUND_SERVICE_MICROPHONE`) çalışır; desibel eşiği aşılmadıkça FFT/ZCR hesaplanmaz ve tehlike kesinleşmedikçe sunucuya veri gönderilmez.
+     - **Katman 1:** `< 1.2 sn` anlık pikler (kapı çarpması/hapşırık) reddedilir; **4 sn kayan pencere içinde en az 2.5 sn** süreklilik aranır.
+     - **Katman 2:** 512 nokta Radix-2 FFT + Zero-Crossing Rate ile **1000–3500 Hz** çığlık/panik bandı yoğunluğu doğrulanır; alçak frekanslı TV/müzik elenir.
+     - **Katman 3:** `AudioManager.isMusicActive` açıkken eşik otomatik **+12 dB** yükselir (`Kapalı` / `Dengeli ~82 dB` / `Yüksek ~75 dB`).
+     - **Katman 4:** Onay sonrası 10 sn `.m4a` ses kaydı (`recordTenSecondAudioAsync`) `"Acil Ortam Sesi Algılandı"` etiketiyle veliye iletilir ve manuel SOS (3 dk) ile bağımsız **5 dakika (300 sn)** bekleme moduna girer.
+  2. **Veli Paneli Hassasiyet Seçici & Sesli Uyarı Yönetimi (`ParentDashboardScreen.kt`, `GuardianRepository.kt`, `server/server.js`):**
+     - Ana Veli Paneli çocuk kartında kaydırmasız 3 seviyeli seçici (`Kapalı` / `Dengeli` / `Yüksek`), LWW (`audioDangerUpdatedAt`) çoklu veli/çocuk senkronizasyonu ve uyarı geçmişinde 1 dokunuş dinleme/temizleme (`deleteRiskAlert`, `clearAcknowledgedAlerts`) eklendi.
 - **v1.0.0 (Yapı 48 — 30 Aralık 2026) 6 Kritik Güvenlik, Kilit, Rutin ve Rol İzolasyonu Güncellemesi:**
   1. **Veli PIN'i Olmadan Kesin Kaldırma Koruması (Anti-Uninstall — `GuardianAccessibilityService.kt`, `GuardianRepository.kt`, `OverlayLockManager.kt`):**
      - `isTamperProtectedNow()` kilide bakmaksızın `deviceAdminEnabled || accessibilityEnabled` dinamik kontrolü yapar (Veli rolünde `sealed == PARENT -> false`).

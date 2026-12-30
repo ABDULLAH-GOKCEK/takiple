@@ -101,6 +101,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
 
+        <!-- Cihaz İçi 4 Katmanlı Tehlikeli Ses (Çığlık / Kavga) Algılama Servisi -->
+        <service
+            android:name=".service.AudioDangerMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- Yerel VPN DNS Web İçerik Filtreleme Servisi -->
         <service
             android:name=".service.GuardianVpnService"

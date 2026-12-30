@@ -1,7 +1,7 @@
 {
-  "versionCode": 48,
+  "versionCode": 49,
   "versionName": "1.0.0",
-  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b48.apk",
-  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 48): Güç tuşu menüsü sonrası kilit koruma, güçlendirilmiş Veli PIN anti-uninstall, sayaç #1 öncelikli kural esnetme, hafta içi rutin seçimi + düzenleme, Veli uyku hatası izolasyonu ve Obtainium otomatik güncelleme.",
+  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b49.apk",
+  "releaseNotes": "EvlatGüvende v1.0.0 (Yapı 49): 4 katmanlı cihaz içi tehlikeli ses algılama (çığlık/kavga filtresi), medya baskılama (+12 dB), 5 dk spam koruması ve 10 sn ortam kaydı.",
   "mandatory": false
 }

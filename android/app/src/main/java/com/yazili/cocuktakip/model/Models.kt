@@ -26,6 +26,17 @@ enum class SecurityLevel(
     LIGHT("Esnek", "180 dk limit • Temel güvenli internet", 180, true, true, false, false)
 }
 
+enum class AudioDangerSensitivity(
+    val label: String,
+    val shortLabel: String,
+    val thresholdDb: Double,
+    val description: String
+) {
+    OFF("Kapalı", "Kapalı", 999.0, "Ortam sesi analizi kapalı"),
+    BALANCED("Dengeli (Önerilen)", "Dengeli", 82.0, "~82 dB · Okul ve sokak için ideal"),
+    HIGH("Yüksek Hassasiyet", "Yüksek", 75.0, "~75 dB · Sessiz ortamlar için")
+}
+
 enum class AppCategory(val label: String) {
     EDUCATION("Eğitim"),
     GAME("Oyun"),
@@ -627,6 +638,8 @@ data class ChildProfile(
     val physicalTaskCompletedRequested: Boolean = false,
     val entertainmentMinutesToday: Int = 0,
     val autoBlockNewApps: Boolean = true,
+    val audioDangerSensitivity: AudioDangerSensitivity = AudioDangerSensitivity.BALANCED,
+    val audioDangerUpdatedAt: Long = 0L,
     val latestCoachMessage: String = "Bugün harika şeyler öğrenebilirsin! Ödevini tarat veya günlük hedeflerini tamamla."
 )
 
@@ -714,6 +727,9 @@ data class GuardianUiState(
     val sosAudioActive: Boolean = false,
     val sosCooldownUntilMs: Long = 0L,
     val sosRecordingActive: Boolean = false,
+    val audioDangerSensitivity: AudioDangerSensitivity = AudioDangerSensitivity.BALANCED,
+    val audioDangerUpdatedAt: Long = 0L,
+    val audioDangerCooldownUntilMs: Long = 0L,
     val appSetupTimestamp: Long = 0L,
     val safeZones: List<SafeZone> = emptyList(),
 

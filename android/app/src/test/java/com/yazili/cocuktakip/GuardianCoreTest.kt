@@ -13,7 +13,11 @@ import com.yazili.cocuktakip.data.RiskAnalyzer
 import com.yazili.cocuktakip.data.StudyModeAlertFilter
 import com.yazili.cocuktakip.data.WellbeingCalculator
 import com.yazili.cocuktakip.model.*
+import com.yazili.cocuktakip.service.AudioDangerAnalyzer
+import com.yazili.cocuktakip.service.AudioDetectionResult
 import com.yazili.cocuktakip.service.DnsPacketHelper
+import kotlin.math.PI
+import kotlin.math.sin
 import com.yazili.cocuktakip.service.normalizeTurkishTtsText
 import com.yazili.cocuktakip.util.GeofenceMath
 import com.yazili.cocuktakip.util.LicenseGenerator
@@ -999,31 +1003,31 @@ class GuardianCoreTest {
         // SOS 180 sn spam korumasi
         assertTrue(GuardianRepository.isSosCooldownActive(now + 180_000L, now))
         assertFalse(GuardianRepository.isSosCooldownActive(now - 1L, now))
-        // Yapi 47 -> Yapi 48 OTA sunumu, buildPending kapisi ve Yapi 48 uzerinde dongu yok
+        // Yapi 48 -> Yapi 49 OTA sunumu, buildPending kapisi ve Yapi 49 uzerinde dongu yok
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 48L,
-                currentCode = 47L,
-                remoteName = "1.0.0",
-                apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b48.apk",
-                currentName = "1.0.0"
-            )
-        )
-        assertFalse(
-            OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 48L,
+                remoteCode = 49L,
                 currentCode = 48L,
                 remoteName = "1.0.0",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b48.apk",
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b49.apk",
                 currentName = "1.0.0"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 48L,
-                currentCode = 47L,
+                remoteCode = 49L,
+                currentCode = 49L,
+                remoteName = "1.0.0",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b49.apk",
+                currentName = "1.0.0"
+            )
+        )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 49L,
+                currentCode = 48L,
                 remoteName = "1.0.0",
                 apkAvailable = false,
                 downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
@@ -1052,5 +1056,70 @@ class GuardianCoreTest {
         val endpoints = OtaUpdateManager.buildVersionCheckEndpoints("ws://192.168.1.10:8765", 12345L)
         assertTrue(endpoints.any { it.contains("gokcekag-evlatguvende.hf.space/version.json") })
         assertTrue(endpoints.any { it.contains("raw.githubusercontent.com/ABDULLAH-GOKCEK/takiple/main/server/version.json") })
+    }
+
+    private fun synthSinePcm(freqHz: Double, amplitude: Double, sampleCount: Int = AudioDangerAnalyzer.FRAME_SAMPLES): ShortArray {
+        val sr = AudioDangerAnalyzer.SAMPLE_RATE_HZ.toDouble()
+        return ShortArray(sampleCount) { i ->
+            (sin(2.0 * PI * freqHz * i / sr) * amplitude).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    @Test
+    fun `audio danger analyzer filters transient door slam music playback and confirms sustained scream`() {
+        val analyzer = AudioDangerAnalyzer()
+        val screamFrame = synthSinePcm(freqHz = 2100.0, amplitude = 11000.0) // ~87.5 dB SPL, 2100 Hz
+        val tvLowFrame = synthSinePcm(freqHz = 220.0, amplitude = 11000.0)   // ~87.5 dB SPL, derin bas/TV sesi
+
+        // 1. Anlik 0.5 sn kapi carpmasi -> ASLA alarm vermez (FALSE)
+        var t = 1_000_000L
+        var doorAlarm = false
+        repeat(5) {
+            val res = analyzer.processFrame(screamFrame, t, AudioDangerSensitivity.BALANCED, isMusicActive = false)
+            if (res == AudioDetectionResult.DANGER_CONFIRMED) doorAlarm = true
+            t += 100L
+        }
+        assertFalse(doorAlarm)
+
+        // 2. TV / oyun alcak frekansli ses (3 sn, 220 Hz) -> frekans katmani eler (FALSE)
+        val tvAnalyzer = AudioDangerAnalyzer()
+        t = 2_000_000L
+        var tvAlarm = false
+        repeat(32) {
+            val res = tvAnalyzer.processFrame(tvLowFrame, t, AudioDangerSensitivity.BALANCED, isMusicActive = false)
+            if (res == AudioDetectionResult.DANGER_CONFIRMED) tvAlarm = true
+            t += 100L
+        }
+        assertFalse(tvAlarm)
+
+        // 3. Medya acikken (isMusicActive == true) ~87.5 dB oyun sesi -> +12 dB baskilama (82+12=94 dB) eler (FALSE)
+        val gameAnalyzer = AudioDangerAnalyzer()
+        t = 3_000_000L
+        var gameAlarm = false
+        repeat(32) {
+            val res = gameAnalyzer.processFrame(screamFrame, t, AudioDangerSensitivity.BALANCED, isMusicActive = true)
+            if (res == AudioDetectionResult.DANGER_CONFIRMED) gameAlarm = true
+            t += 100L
+        }
+        assertFalse(gameAlarm)
+
+        // 4. Gercek 3 sn yuksek frekansli ciglik (2100 Hz, ~87.5 dB, isMusicActive == false) -> ONAYLAR (TRUE)
+        val screamAnalyzer = AudioDangerAnalyzer()
+        t = 4_000_000L
+        var confirmed = false
+        repeat(30) {
+            val res = screamAnalyzer.processFrame(screamFrame, t, AudioDangerSensitivity.BALANCED, isMusicActive = false)
+            if (res == AudioDetectionResult.DANGER_CONFIRMED) confirmed = true
+            t += 100L
+        }
+        assertTrue(confirmed)
+
+        // 5. Onay sonrasi 5 dakika (300 sn) soguma aktif olmalidir, ardindan tekrar dinlemeye gecer
+        assertTrue(GuardianRepository.isAudioDangerCooldownActive(screamAnalyzer.cooldownUntilMs, t))
+        assertEquals(
+            AudioDetectionResult.COOLDOWN_ACTIVE,
+            screamAnalyzer.processFrame(screamFrame, t + 60_000L, AudioDangerSensitivity.BALANCED, isMusicActive = false)
+        )
+        assertFalse(GuardianRepository.isAudioDangerCooldownActive(screamAnalyzer.cooldownUntilMs, t + 305_000L))
     }
 }

@@ -676,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 48,
+    versionCode: 49,
     versionName: "1.0.0",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 48): Güç tuşu menüsü sonrası kilit koruma, güçlendirilmiş Veli PIN anti-uninstall, sayaç #1 öncelikli kural esnetme, hafta içi rutin seçimi + düzenleme, Veli uyku hatası izolasyonu ve Obtainium otomatik güncelleme.",
+    releaseNotes: "EvlatGüvende v1.0.0 (Yapı 49): 4 katmanlı cihaz içi tehlikeli ses algılama (çığlık/kavga filtresi), medya baskılama (+12 dB), 5 dk spam koruması ve 10 sn ortam kaydı.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -989,6 +989,9 @@ function buildParentActionSummary(msg, actorTitle, room) {
   }
   const child = childLabel || "Çocuk";
   if (msg.type === "POLICY_UPDATE") {
+    if (msg.audioDangerSensitivity) {
+      return `${actor}, ${child} için ses/ayarları (${msg.dailyLimitMinutes || 120} dk · ${msg.audioDangerSensitivity}) güncelledi`;
+    }
     return `${actor}, ${child} için ayarları (${msg.dailyLimitMinutes || 120} dk) güncelledi`;
   }
   const cmd = String(msg.command || "");
