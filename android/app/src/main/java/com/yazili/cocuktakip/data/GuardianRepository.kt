@@ -2,6 +2,7 @@ package com.yazili.cocuktakip.data
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -2242,18 +2243,27 @@ class GuardianRepository private constructor(private val appContext: Context) {
         val okMsg = if (studyEnabled) {
             "Ders Modu kaydedildi ve çocuk cihazında başlatıldı"
         } else {
-            "Ders Modu ayarları kaydedildi"
+            "Ders Modu kapatıldı ve çocuk cihazı anında serbest bırakıldı"
         }
+        val now = System.currentTimeMillis()
+        val today = todayDateKey()
         _state.update { st ->
             syncActiveIntoChildren(
                 st.copy(
                     studyModeActive = studyEnabled,
+                    studyModeOverrideDateKey = if (studyEnabled) "" else today,
+                    studyModeUpdatedAt = now,
+                    activeSchoolRoutine = if (studyEnabled) st.activeSchoolRoutine else false,
+                    eduRedirectGateActive = if (studyEnabled) st.eduRedirectGateActive else false,
                     webFilter = st.webFilter.copy(studyModeWhitelistOnly = studyEnabled),
                     educationTask = cleanTask,
                     countdownEndMessage = cleanEndMsg,
                     statusBanner = "✅ $okMsg"
                 )
             )
+        }
+        if (!studyEnabled && _state.value.role == DeviceRole.CHILD) {
+            OverlayLockManager.hideSmartAppWarning(appContext)
         }
         persistConfig(immediate = true)
         pushPolicyToChild()
@@ -3219,14 +3229,25 @@ class GuardianRepository private constructor(private val appContext: Context) {
     }
 
     fun setStudyMode(enabled: Boolean) {
-        _state.update {
-            it.copy(
-                studyModeActive = enabled,
-                webFilter = it.webFilter.copy(studyModeWhitelistOnly = enabled),
-                statusBanner = if (enabled) "Ders Modu aktif: Sadece eğitim içerikleri açık" else "Ders Modu kapatıldı"
+        val now = System.currentTimeMillis()
+        val today = todayDateKey()
+        _state.update { st ->
+            syncActiveIntoChildren(
+                st.copy(
+                    studyModeActive = enabled,
+                    studyModeOverrideDateKey = if (enabled) "" else today,
+                    studyModeUpdatedAt = now,
+                    activeSchoolRoutine = if (enabled) st.activeSchoolRoutine else false,
+                    eduRedirectGateActive = if (enabled) st.eduRedirectGateActive else false,
+                    webFilter = st.webFilter.copy(studyModeWhitelistOnly = enabled),
+                    statusBanner = if (enabled) "Ders Modu aktif: Sadece eğitim içerikleri açık" else "Ders Modu kapatıldı — kısıtlamalar anında kaldırıldı"
+                )
             )
         }
-        persistConfig()
+        if (!enabled && _state.value.role == DeviceRole.CHILD) {
+            OverlayLockManager.hideSmartAppWarning(appContext)
+        }
+        persistConfig(immediate = true)
         pushPolicyToChild()
     }
 
@@ -4410,11 +4431,14 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
     fun isStudyOrSchoolModeActive(state: GuardianUiState = _state.value): Boolean {
         if (isCountdownOverrideActive(state)) return false
+        val overrideOff = !state.studyModeActive && state.studyModeOverrideDateKey == todayDateKey()
         return state.studyModeActive ||
             state.webFilter.studyModeWhitelistOnly ||
-            isScheduleBlockingNow(state.schedules, ScheduleMode.STUDY_MODE) ||
-            isWeeklyScheduleBlockingNow(state.weeklySchedules, ScheduleMode.STUDY_MODE) ||
-            state.activeSchoolRoutine
+            (!overrideOff && (
+                isScheduleBlockingNow(state.schedules, ScheduleMode.STUDY_MODE) ||
+                    isWeeklyScheduleBlockingNow(state.weeklySchedules, ScheduleMode.STUDY_MODE) ||
+                    state.activeSchoolRoutine
+                ))
     }
 
     private fun resolveDefaultLauncherPackage(): String {
@@ -4468,6 +4492,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             }.getOrDefault(false)
         } else false
 
+        val studyOverrideOff = !s.studyModeActive && s.studyModeOverrideDateKey == todayDateKey()
         val eval = PolicyEvaluator.evaluateAppAccess(
             state = s,
             rule = rule,
@@ -4480,7 +4505,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             scheduleBlockingBedtime = isScheduleBlockingNow(s.schedules, ScheduleMode.BEDTIME_LOCK) ||
                 isWeeklyScheduleBlockingNow(s.weeklySchedules, ScheduleMode.BEDTIME_LOCK),
             scheduleBlockingSchool = isScheduleBlockingNow(s.schedules, ScheduleMode.STUDY_MODE) ||
-                isWeeklyScheduleBlockingNow(s.weeklySchedules, ScheduleMode.STUDY_MODE)
+                isWeeklyScheduleBlockingNow(s.weeklySchedules, ScheduleMode.STUDY_MODE),
+            studyScheduleOverrideActive = studyOverrideOff
         )
         return eval.blocked to eval.reason
     }
@@ -4518,27 +4544,57 @@ class GuardianRepository private constructor(private val appContext: Context) {
         if (_playingSosAlertId.value == alertId) {
             stopSosVoicePlayback()
         }
+        runCatching {
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(alertId.hashCode())
+        }
         _state.update { state ->
-            state.copy(
-                riskAlerts = state.riskAlerts.filterNot { it.id == alertId },
-                statusBanner = "Bildirim kaydı temizlendi"
+            syncActiveIntoChildren(
+                state.copy(
+                    riskAlerts = state.riskAlerts.filterNot { it.id == alertId },
+                    statusBanner = "Bildirim kaydı temizlendi"
+                )
             )
         }
-        persistConfig()
+        persistConfig(immediate = true)
+    }
+
+    fun clearAllRiskAlerts() {
+        stopSosVoicePlayback()
+        runCatching {
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancelAll()
+        }
+        _state.update { state ->
+            syncActiveIntoChildren(
+                state.copy(
+                    riskAlerts = emptyList(),
+                    statusBanner = "Tüm bildirimler ve sistem uyarı çubuğu temizlendi"
+                )
+            )
+        }
+        persistConfig(immediate = true)
     }
 
     fun clearAcknowledgedAlerts() {
         val currentPlaying = _playingSosAlertId.value
-        if (currentPlaying != null && _state.value.riskAlerts.any { it.id == currentPlaying && it.isAcknowledged }) {
+        val ackIds = _state.value.riskAlerts.filter { it.isAcknowledged }.map { it.id }
+        if (currentPlaying != null && currentPlaying in ackIds) {
             stopSosVoicePlayback()
         }
+        runCatching {
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ackIds.forEach { nm?.cancel(it.hashCode()) }
+        }
         _state.update { state ->
-            state.copy(
-                riskAlerts = state.riskAlerts.filterNot { it.isAcknowledged },
-                statusBanner = "Onaylanan uyarılar temizlendi"
+            syncActiveIntoChildren(
+                state.copy(
+                    riskAlerts = state.riskAlerts.filterNot { it.isAcknowledged },
+                    statusBanner = "Onaylanan uyarılar temizlendi"
+                )
             )
         }
-        persistConfig()
+        persistConfig(immediate = true)
     }
 
     private fun extractAppIconBase64(packageName: String): String {
@@ -4791,6 +4847,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 put("targetDeviceId", targetDevId)
                 put("dailyLimitMinutes", s.dailyLimitMinutes)
                 put("studyModeActive", s.studyModeActive)
+                put("studyModeOverrideDateKey", s.studyModeOverrideDateKey)
+                put("studyModeUpdatedAt", s.studyModeUpdatedAt)
                 put("gradeLevel", s.gradeLevel)
                 put("maarifRewardMinutes", s.maarifRewardMinutes)
                 put("countdownEndMessage", s.countdownEndMessage)
@@ -6332,10 +6390,18 @@ class GuardianRepository private constructor(private val appContext: Context) {
                         } else cp.devices
                         val acceptAudioLww = incomingAudioSens != null &&
                             LwwConflictResolver.shouldAccept(cp.audioDangerUpdatedAt, incomingAudioTs)
+                        val incomingStudyActive = msg.optBoolean("studyModeActive", cp.studyModeActive)
+                        val incomingStudyTs = msg.optLong("studyModeUpdatedAt", incomingTs)
+                        val acceptStudyLww = LwwConflictResolver.shouldAccept(cp.studyModeUpdatedAt, incomingStudyTs)
+                        val incomingStudyOverride = if (msg.has("studyModeOverrideDateKey")) {
+                            msg.optString("studyModeOverrideDateKey", cp.studyModeOverrideDateKey)
+                        } else if (!incomingStudyActive) todayDateKey() else ""
                         cp.copy(
                             securityLevel = sec ?: cp.securityLevel,
                             dailyLimitMinutes = msg.optInt("dailyLimitMinutes", cp.dailyLimitMinutes),
-                            studyModeActive = msg.optBoolean("studyModeActive", cp.studyModeActive),
+                            studyModeActive = if (acceptStudyLww) incomingStudyActive else cp.studyModeActive,
+                            studyModeOverrideDateKey = if (acceptStudyLww) incomingStudyOverride else cp.studyModeOverrideDateKey,
+                            studyModeUpdatedAt = if (acceptStudyLww) incomingStudyTs else cp.studyModeUpdatedAt,
                             gradeLevel = msg.optInt("gradeLevel", cp.gradeLevel).coerceIn(1, 12),
                             maarifRewardMinutes = msg.optInt("maarifRewardMinutes", cp.maarifRewardMinutes),
                             countdownEndMessage = msg.optString("countdownEndMessage", cp.countdownEndMessage).ifBlank { cp.countdownEndMessage },
@@ -6382,6 +6448,14 @@ class GuardianRepository private constructor(private val appContext: Context) {
             val mergedRules = mergeIncomingAppRules(state.appRules, incomingRulesRaw)
             val acceptAudioLww = incomingAudioSens != null &&
                 LwwConflictResolver.shouldAccept(state.audioDangerUpdatedAt, incomingAudioTs)
+            val incomingStudyActive = msg.optBoolean("studyModeActive", state.studyModeActive)
+            val incomingStudyTs = msg.optLong("studyModeUpdatedAt", incomingTs)
+            val acceptStudyLww = LwwConflictResolver.shouldAccept(state.studyModeUpdatedAt, incomingStudyTs)
+            val resolvedStudyActive = if (acceptStudyLww) incomingStudyActive else state.studyModeActive
+            val resolvedStudyOverride = if (acceptStudyLww) {
+                if (msg.has("studyModeOverrideDateKey")) msg.optString("studyModeOverrideDateKey", state.studyModeOverrideDateKey)
+                else if (!incomingStudyActive) todayDateKey() else ""
+            } else state.studyModeOverrideDateKey
             syncActiveIntoChildren(
                 state.copy(
                     parentPin = syncedPin,
@@ -6391,7 +6465,11 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     maarifRewardMinutes = msg.optInt("maarifRewardMinutes", state.maarifRewardMinutes),
                     countdownEndMessage = msg.optString("countdownEndMessage", state.countdownEndMessage).ifBlank { state.countdownEndMessage },
                     dailyLimitMinutes = msg.optInt("dailyLimitMinutes", state.dailyLimitMinutes),
-                    studyModeActive = msg.optBoolean("studyModeActive", state.studyModeActive),
+                    studyModeActive = resolvedStudyActive,
+                    studyModeOverrideDateKey = resolvedStudyOverride,
+                    studyModeUpdatedAt = if (acceptStudyLww) incomingStudyTs else state.studyModeUpdatedAt,
+                    activeSchoolRoutine = if (acceptStudyLww && !resolvedStudyActive) false else state.activeSchoolRoutine,
+                    eduRedirectGateActive = if (acceptStudyLww && !resolvedStudyActive) false else state.eduRedirectGateActive,
                     dailyRoutine = msg.optJSONObject("dailyRoutine")?.let { jsonToDailyRoutine(it) } ?: state.dailyRoutine,
                     webFilter = msg.optJSONObject("webFilter")?.let { jsonToWebFilter(it) } ?: state.webFilter,
                     appRules = mergedRules,
@@ -6407,6 +6485,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
             )
         }
         persistConfig(immediate = true)
+        if (!_state.value.studyModeActive) {
+            OverlayLockManager.hideSmartAppWarning(appContext)
+        }
         AudioDangerMonitorService.syncState(appContext, _state.value)
     }
 
@@ -6891,6 +6972,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             put("eduStudySecondsToday", s.eduStudySecondsToday)
             put("autoRewardsEarnedToday", s.autoRewardsEarnedToday)
             put("studyModeActive", s.studyModeActive)
+            put("studyModeOverrideDateKey", s.studyModeOverrideDateKey)
+            put("studyModeUpdatedAt", s.studyModeUpdatedAt)
             put("dailyRoutine", dailyRoutineToJson(s.dailyRoutine))
             put("totalStars", s.totalStars)
             put("waterGlassesToday", s.waterGlassesToday)
@@ -7058,6 +7141,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 eduStudySecondsToday = obj.optInt("eduStudySecondsToday", 0),
                 autoRewardsEarnedToday = obj.optInt("autoRewardsEarnedToday", 0),
                 studyModeActive = obj.optBoolean("studyModeActive", false),
+                studyModeOverrideDateKey = obj.optString("studyModeOverrideDateKey", ""),
+                studyModeUpdatedAt = obj.optLong("studyModeUpdatedAt", 0L),
                 totalStars = obj.optInt("totalStars", 0),
                 waterGlassesToday = obj.optInt("waterGlassesToday", 0),
                 readingMinutesToday = obj.optInt("readingMinutesToday", 0),
@@ -7188,6 +7273,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             autoRewardsEarnedToday = state.autoRewardsEarnedToday,
             totalStars = state.totalStars,
             studyModeActive = state.studyModeActive,
+            studyModeOverrideDateKey = state.studyModeOverrideDateKey,
+            studyModeUpdatedAt = state.studyModeUpdatedAt,
             dailyRoutine = state.dailyRoutine,
             activeBedtimeRoutine = state.activeBedtimeRoutine,
             activeSchoolRoutine = state.activeSchoolRoutine,
@@ -7282,6 +7369,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
             autoRewardsEarnedToday = p.autoRewardsEarnedToday,
             totalStars = p.totalStars,
             studyModeActive = p.studyModeActive,
+            studyModeOverrideDateKey = p.studyModeOverrideDateKey,
+            studyModeUpdatedAt = p.studyModeUpdatedAt,
             dailyRoutine = p.dailyRoutine,
             activeBedtimeRoutine = p.activeBedtimeRoutine,
             activeSchoolRoutine = p.activeSchoolRoutine,
@@ -8010,6 +8099,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 put("remainingSecondsToday", cp.remainingSecondsToday)
                 put("totalStars", cp.totalStars)
                 put("studyModeActive", cp.studyModeActive)
+                put("studyModeOverrideDateKey", cp.studyModeOverrideDateKey)
+                put("studyModeUpdatedAt", cp.studyModeUpdatedAt)
                 put("dailyRoutine", dailyRoutineToJson(cp.dailyRoutine))
                 put("maarifRewardMinutes", cp.maarifRewardMinutes)
                 put("devices", childDevicesToJson(cp.devices))
@@ -8061,6 +8152,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     remainingSecondsToday = o.optInt("remainingSecondsToday", -1),
                     totalStars = o.optInt("totalStars", 0),
                     studyModeActive = o.optBoolean("studyModeActive", false),
+                    studyModeOverrideDateKey = o.optString("studyModeOverrideDateKey", ""),
+                    studyModeUpdatedAt = o.optLong("studyModeUpdatedAt", 0L),
                     maarifRewardMinutes = o.optInt("maarifRewardMinutes", 15),
                     dailyRoutine = o.optJSONObject("dailyRoutine")?.let { jsonToDailyRoutine(it) } ?: DailyRoutineConfig(),
                     devices = (o.optJSONArray("devices")?.let { jsonToChildDevices(it) } ?: emptyList())

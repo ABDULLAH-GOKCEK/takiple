@@ -185,8 +185,7 @@ fun UnifiedChildProtectionScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -468,6 +467,7 @@ private fun ChildParentAdminConsole(
     onLockConsole: () -> Unit
 ) {
     var showPortals by remember { mutableStateOf(false) }
+    var showChildAlertsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = Color(0xFFF6FBF9),
@@ -504,6 +504,11 @@ private fun ChildParentAdminConsole(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showChildAlertsDialog = true }) {
+                        BadgedBox(badge = { if (state.riskAlerts.isNotEmpty()) Badge { Text("${state.riskAlerts.size}") } }) {
+                            Icon(Icons.Default.Notifications, contentDescription = "Bildirimler", tint = Color.White)
+                        }
+                    }
                     if (state.availableUpdate != null) {
                         IconButton(onClick = onTriggerUpdate) {
                             Icon(Icons.Default.SystemUpdate, contentDescription = "Güncelleme", tint = AmberGold)
@@ -562,6 +567,46 @@ private fun ChildParentAdminConsole(
                 ChildProtectionTab(state, repo)
             }
         }
+    }
+
+    if (showChildAlertsDialog) {
+        AlertDialog(
+            onDismissRequest = { showChildAlertsDialog = false },
+            title = { Text("🔔 Cihaz Bildirimleri", fontWeight = FontWeight.Bold, color = NavyPrimary) },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.riskAlerts.isEmpty()) {
+                        Text("Kayıtlı bildirim yok.", fontSize = 12.sp, color = MutedText)
+                    } else {
+                        OutlinedButton(
+                            onClick = { repo.clearAllRiskAlerts() },
+                            border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth().height(34.dp)
+                        ) {
+                            Text("🗑️ Tümünü Temizle (${state.riskAlerts.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AlertRed)
+                        }
+                        state.riskAlerts.take(10).forEach { al ->
+                            Surface(color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, BorderSubtle), shape = RoundedCornerShape(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(al.title, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(formatTime(al.timestamp), fontSize = 10.sp, color = MutedText)
+                                    }
+                                    TextButton(onClick = { repo.deleteRiskAlert(al.id) }) {
+                                        Text("Sil", fontSize = 11.sp, color = AlertRed)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showChildAlertsDialog = false }) { Text("Kapat") } }
+        )
     }
 }
 
@@ -792,9 +837,8 @@ private fun ChildHomeTab(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF6FBF9))
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (state.sosRecordingActive) {
             Card(
@@ -925,14 +969,7 @@ private fun ChildHomeTab(
             }
         }
 
-        // 2. Günün Özlü Sözü & Günün Ayeti (Tekil — Çift Tekrar Yok)
-        com.yazili.cocuktakip.ui.components.DailyAphorismCard(state)
-        com.yazili.cocuktakip.ui.components.DailyAyahCard(
-            state = state,
-            onAyahCompleted = { repo.rewardDailyAyahCompleted() }
-        )
-
-        // 2.5 Günlük & Haftalık Planım (İlk Açılışta Görünür)
+        // 2.5 Günlük & Haftalık Planım (Kompakt Tek Ekran)
         com.yazili.cocuktakip.ui.components.DailyAndWeeklyPlanOverviewCard(
             dailyRoutine = state.dailyRoutine,
             weeklySchedules = state.weeklySchedules,

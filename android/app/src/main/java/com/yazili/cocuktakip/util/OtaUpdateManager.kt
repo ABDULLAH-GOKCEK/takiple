@@ -72,6 +72,30 @@ class OtaInstallReceiver : BroadcastReceiver() {
 }
 
 /**
+ * APK güncellemesi tamamlandığında Android sisteminden gelen MY_PACKAGE_REPLACED yayınını
+ * yakalayarak bekleyen güncelleme bildirimlerini temizler ve uygulamayı otomatik yeniden açar.
+ */
+class PackageReplacedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        if (context == null || intent?.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        runCatching { NotificationHelper.cancelUpdateNotification(context) }
+        val repo = runCatching { GuardianRepository.get(context) }.getOrNull()
+        runCatching {
+            repo?.dismissAvailableUpdate(installLaunched = true)
+            val st = repo?.state?.value
+            if (st?.role == com.yazili.cocuktakip.model.DeviceRole.CHILD && st.childActivated) {
+                com.yazili.cocuktakip.service.GuardianMonitorService.start(context)
+            }
+        }
+        val relaunchIntent = Intent(context, com.yazili.cocuktakip.MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("post_update_launch", true)
+        }
+        runCatching { context.startActivity(relaunchIntent) }
+    }
+}
+
+/**
  * Uygulama içi OTA sürüm kontrolü, APK indirme ve kullanıcı verilerini koruyarak
  * mevcut sürümün üzerine güncelleme başlatıcısı.
  */
@@ -147,44 +171,11 @@ object OtaUpdateManager {
     }
 
     const val FALLBACK_APK_URL = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-Release.apk"
-    const val OBTAINIUM_ADD_URI = "obtainium://add/https://github.com/ABDULLAH-GOKCEK/takiple"
-    const val OBTAINIUM_WEBSITE_URL = "https://obtainium.imranr.dev"
     const val GITHUB_RELEASES_PAGE_URL = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest"
 
-    enum class ObtainiumLaunchOutcome {
-        OPENED_OBTAINIUM,
-        NOT_INSTALLED
-    }
+    private val isDownloadingFlag = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    fun resolveObtainiumPackage(installedPackages: Set<String>): String? {
-        return when {
-            "dev.imranr.obtainium" in installedPackages -> "dev.imranr.obtainium"
-            "dev.imranr.obtainium.fdroid" in installedPackages -> "dev.imranr.obtainium.fdroid"
-            else -> null
-        }
-    }
-
-    fun isObtainiumInstalled(context: Context): Boolean {
-        val pm = context.packageManager
-        val known = listOf("dev.imranr.obtainium", "dev.imranr.obtainium.fdroid")
-        val hasPkg = known.any { pkg ->
-            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
-        }
-        if (hasPkg) return true
-        val probe = Intent(Intent.ACTION_VIEW, Uri.parse(OBTAINIUM_ADD_URI))
-        return runCatching { pm.resolveActivity(probe, 0) != null }.getOrDefault(false)
-    }
-
-    fun openObtainiumAutoUpdate(context: Context): ObtainiumLaunchOutcome {
-        if (!isObtainiumInstalled(context)) {
-            return ObtainiumLaunchOutcome.NOT_INSTALLED
-        }
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(OBTAINIUM_ADD_URI)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val launched = runCatching { context.startActivity(intent) }.isSuccess
-        return if (launched) ObtainiumLaunchOutcome.OPENED_OBTAINIUM else ObtainiumLaunchOutcome.NOT_INSTALLED
-    }
+    fun isDownloadingNow(): Boolean = isDownloadingFlag.get()
 
     fun shouldOfferUpdate(
         remoteCode: Long,
@@ -423,7 +414,14 @@ object OtaUpdateManager {
             PackageInstaller.STATUS_SUCCESS -> {
                 GuardianRepository.get(context).dismissAvailableUpdate(installLaunched = true)
                 activeInstallCallback = null
-                mainHandler.post { cb?.onInstalled() }
+                val relaunch = Intent(context, com.yazili.cocuktakip.MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra("post_update_launch", true)
+                }
+                mainHandler.post {
+                    cb?.onInstalled()
+                    runCatching { context.startActivity(relaunch) }
+                }
             }
             else -> {
                 val errMsg = mapInstallFailureMessage(status, rawMessage)
@@ -451,6 +449,12 @@ object OtaUpdateManager {
                 installCallback.onAwaitingExternalInstaller(
                     "Bu sürüm resmi uygulama mağazası üzerinden güncellenir. Mağaza sayfası açılarak güncelleme yönlendirildi."
                 )
+            }
+            return handle
+        }
+        if (!isDownloadingFlag.compareAndSet(false, true)) {
+            mainHandler.post {
+                installCallback.onStatusMessage("Güncelleme indirmesi zaten devam ediyor, lütfen bekleyin...")
             }
             return handle
         }
@@ -588,6 +592,8 @@ object OtaUpdateManager {
                         installCallback.onFailed("İndirme zaman aşımına uğradı veya kesildi (${e.localizedMessage ?: "Bağlantı hatası"}). İsterseniz 'Tarayıcıdan İndir' butonunu kullanabilirsiniz.")
                     }
                 }
+            } finally {
+                isDownloadingFlag.set(false)
             }
         }
         return handle
@@ -608,7 +614,7 @@ object OtaUpdateManager {
             }
             mainHandler.post {
                 runCatching { context.startActivity(permIntent) }
-                installCallback.onFailed("Önce 'Bilinmeyen uygulamaları yükle' iznini açıp 'İndir ve Güncelle'ye tekrar dokunun.")
+                installCallback.onFailed("Önce 'Bilinmeyen uygulamaları yükle' iznini açıp 'Uygulamayı Güncelle'ye tekrar dokunun.")
             }
             return
         }
@@ -622,7 +628,8 @@ object OtaUpdateManager {
             )
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 if (context !is android.app.Activity) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -632,7 +639,7 @@ object OtaUpdateManager {
                 runCatching {
                     context.startActivity(installIntent)
                     installCallback.onAwaitingExternalInstaller(
-                        "Sistem yükleyicisi açıldı. Açılan pencerede 'Güncelle' (veya Play Protect çıkarsa 'Yine de yükle') onaylayın."
+                        "Sistem yükleyicisi açıldı. Açılan pencerede 'Güncelle'yi onaylayın; kurulum sonrası uygulama otomatik açılır."
                     )
                 }.onFailure {
                     launchPackageInstallerSession(context, apkFile, installCallback)

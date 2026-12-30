@@ -271,11 +271,9 @@ class MainActivity : ComponentActivity() {
                 st.childActivated &&
                 st.isDeviceLocked &&
                 !st.isManualUnlocked &&
-                !repo.isCountdownOverrideActive(st) &&
-                OverlayLockManager.isPowerMenuSuppressed() &&
-                OverlayLockManager.canReassertAfterPowerMenu()
+                !repo.isCountdownOverrideActive(st)
             ) {
-                OverlayLockManager.clearPowerMenuSuppression()
+                OverlayLockManager.reassertLockAfterPowerMenu(this, repo)
             }
         }
     }
@@ -616,6 +614,7 @@ private fun OtaUpdateDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    if (downloading || OtaUpdateManager.isDownloadingNow()) return@Button
                     downloading = true
                     progressState = null
                     installStatusMsg = null
@@ -642,6 +641,7 @@ private fun OtaUpdateDialog(
                                 downloading = false
                                 activeHandle = null
                                 installStatusMsg = message
+                                onDismiss(true)
                             }
 
                             override fun onFailed(errorMessage: String) {
@@ -664,7 +664,7 @@ private fun OtaUpdateDialog(
                     when {
                         downloading -> "İndiriliyor..."
                         com.yazili.cocuktakip.BuildConfig.IS_STORE_BUILD -> "Mağazada Güncelle"
-                        else -> "İndir ve Güncelle"
+                        else -> "Uygulamayı Güncelle"
                     }
                 )
             }

@@ -199,7 +199,7 @@ fun LazyListScope.parentSchedulePlanningItems(
                 FilterChip(
                     selected = bulkDays == (1..7).toSet(),
                     onClick = { bulkDays = (1..7).toSet() },
-                    label = { Text("Her Gün", fontSize = 11.sp) }
+                    label = { Text("Tüm Hafta (Her Gün)", fontSize = 11.sp) }
                 )
             }
         }

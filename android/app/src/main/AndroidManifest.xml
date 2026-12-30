@@ -52,12 +52,6 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="obtainium" />
-        </intent>
-        <package android:name="dev.imranr.obtainium" />
-        <package android:name="dev.imranr.obtainium.fdroid" />
         <package android:name="com.google.ar.lens" />
         <package android:name="com.google.android.googlequicksearchbox" />
     </queries>
@@ -177,6 +171,15 @@
         <receiver
             android:name=".util.OtaInstallReceiver"
             android:exported="false" />
+
+        <!-- OTA Güncelleme Sonrası Otomatik Uygulama Açılışı -->
+        <receiver
+            android:name=".util.PackageReplacedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Fiziki Ödev Kamera Çekimleri için FileProvider -->
         <provider

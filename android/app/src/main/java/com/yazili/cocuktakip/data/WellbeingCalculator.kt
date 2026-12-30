@@ -381,6 +381,7 @@ object PolicyEvaluator {
         isNewThirdPartyInstalledAfterSetup: Boolean,
         scheduleBlockingBedtime: Boolean,
         scheduleBlockingSchool: Boolean,
+        studyScheduleOverrideActive: Boolean = false,
         nowMs: Long = System.currentTimeMillis()
     ): AppPolicyEvaluation {
         if (state.role != DeviceRole.CHILD || !state.childActivated) {
@@ -468,8 +469,7 @@ object PolicyEvaluator {
 
         val studyActiveNow = state.studyModeActive ||
             state.webFilter.studyModeWhitelistOnly ||
-            state.activeSchoolRoutine ||
-            scheduleBlockingSchool
+            (!studyScheduleOverrideActive && (state.activeSchoolRoutine || scheduleBlockingSchool))
         if (studyActiveNow && !isSchoolWhitelisted) {
             return AppPolicyEvaluation(
                 false, false, false, false, true,

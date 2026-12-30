@@ -253,7 +253,7 @@ fun ParentDashboardScreen(
             onPlaySosVoice = { alert -> repo.playSosVoiceMessage(alert.id, alert.voiceAudioBase64) },
             onAcknowledge = { repo.acknowledgeAlert(it) },
             onDeleteAlert = { repo.deleteRiskAlert(it) },
-            onClearAcknowledged = { repo.clearAcknowledgedAlerts() },
+            onClearAllAlerts = { repo.clearAllRiskAlerts() },
             onDismiss = { showSosHistoryDialog = false }
         )
     }
@@ -525,9 +525,8 @@ private fun MasterDashboardHomeContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // 1. Süre <= 3 gün yenileme uyarı şeridi
         LicenseRenewalWarningCard(state = state, repo = repo)
@@ -1202,7 +1201,7 @@ private fun DeviceControlBlock(
                     colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).height(44.dp)
+                    modifier = Modifier.weight(1f).height(40.dp)
                 ) {
                     AutoSizeText("KİLİTLE", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 }
@@ -1211,35 +1210,38 @@ private fun DeviceControlBlock(
                     colors = ButtonDefaults.buttonColors(containerColor = SafeGreen, contentColor = Color.White),
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).height(44.dp)
+                    modifier = Modifier.weight(1f).height(40.dp)
                 ) {
                     AutoSizeText("AÇ", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 }
             }
 
-            OutlinedButton(
-                onClick = onOpenCountdown,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            ) {
-                AutoSizeText("⏱ SAYAÇ", maxFontSize = 12.sp, minFontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
-            }
-
-            Button(
-                onClick = onOpenStudyMode,
-                colors = ButtonDefaults.buttonColors(containerColor = StudyPurple, contentColor = Color.White),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            ) {
-                AutoSizeText("📚 DERS MODU", maxFontSize = 12.sp, minFontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = onOpenCountdown,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).height(40.dp)
+                ) {
+                    AutoSizeText("⏱ SAYAÇ", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                }
+                Button(
+                    onClick = onOpenStudyMode,
+                    colors = ButtonDefaults.buttonColors(containerColor = StudyPurple, contentColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(40.dp)
+                ) {
+                    AutoSizeText("📚 DERS MODU", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
             }
 
             Button(
                 onClick = onOpenAppControl,
                 colors = ButtonDefaults.buttonColors(containerColor = TealSecondary, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(44.dp)
+                modifier = Modifier.fillMaxWidth().height(40.dp)
             ) {
                 AutoSizeText("📱 UYGULAMA AÇ/KAPA", maxFontSize = 11.5.sp, minFontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
@@ -1278,10 +1280,9 @@ private fun SosAndAlertsHistoryDialog(
     onPlaySosVoice: (RiskAlert) -> Unit,
     onAcknowledge: (String) -> Unit,
     onDeleteAlert: (String) -> Unit,
-    onClearAcknowledged: () -> Unit,
+    onClearAllAlerts: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val hasAck = state.riskAlerts.any { it.isAcknowledged }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("🚨 Acil SOS & Bildirim Geçmişi", fontWeight = FontWeight.Bold, color = NavyDeep) },
@@ -1290,14 +1291,13 @@ private fun SosAndAlertsHistoryDialog(
                 if (state.riskAlerts.isEmpty()) {
                     Text("Henüz acil SOS veya risk uyarısı kaydedilmedi.", fontSize = 12.5.sp, color = MutedText)
                 } else {
-                    if (hasAck) {
-                        OutlinedButton(
-                            onClick = onClearAcknowledged,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().height(34.dp)
-                        ) {
-                            Text("🧹 Okunan Bildirimleri Temizle", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
-                        }
+                    OutlinedButton(
+                        onClick = onClearAllAlerts,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth().height(36.dp)
+                    ) {
+                        Text("🗑️ Tümünü Temizle (${state.riskAlerts.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AlertRed)
                     }
                     state.riskAlerts.take(20).forEach { alert ->
                         Surface(
@@ -1335,7 +1335,7 @@ private fun SosAndAlertsHistoryDialog(
                                             Text("✓ Onaylandı", fontSize = 10.5.sp, color = SafeGreenDark, fontWeight = FontWeight.Bold)
                                         }
                                         TextButton(onClick = { onDeleteAlert(alert.id) }) {
-                                            Text("Temizle", fontSize = 11.sp, color = AlertRed, fontWeight = FontWeight.SemiBold)
+                                            Text("Sil", fontSize = 11.sp, color = AlertRed, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -1631,11 +1631,10 @@ private fun OtaUpdateCenterDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val installedName = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.0.0" } }
+    val installedName = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.0" } }
     val installedCode = remember(context) { OtaUpdateManager.currentVersionCode(context) }
     val update = state.availableUpdate
     val isChecking = state.otaCheckStatus == OtaCheckStatus.CHECKING
-    var showObtainiumMissingDialog by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1647,7 +1646,7 @@ private fun OtaUpdateCenterDialog(
                 if (isChecking) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (update != null) {
                     Button(onClick = { onDismiss(); repo.openAvailableUpdateDialog() }, colors = ButtonDefaults.buttonColors(containerColor = TealSecondary), modifier = Modifier.fillMaxWidth()) {
-                        Text("Uygulama İçi İndir & Kur (Yapı ${update.versionCode})", fontWeight = FontWeight.Bold)
+                        Text("Uygulamayı Güncelle (Yapı ${update.versionCode})", fontWeight = FontWeight.Bold)
                     }
                 }
                 OutlinedButton(onClick = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) }, enabled = !isChecking, modifier = Modifier.fillMaxWidth()) {
@@ -1656,64 +1655,8 @@ private fun OtaUpdateCenterDialog(
                 OutlinedButton(onClick = { repo.broadcastUpdateToDevices() }, enabled = !isChecking, modifier = Modifier.fillMaxWidth()) {
                     Text("📢 Bağlı Cihazlara Güncelleme Bildir", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(
-                    onClick = {
-                        val outcome = OtaUpdateManager.openObtainiumAutoUpdate(context)
-                        if (outcome == OtaUpdateManager.ObtainiumLaunchOutcome.NOT_INSTALLED) {
-                            showObtainiumMissingDialog = true
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("🔄 Obtainium ile Otomatik Güncelle", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
     )
-
-    if (showObtainiumMissingDialog) {
-        AlertDialog(
-            onDismissRequest = { showObtainiumMissingDialog = false },
-            title = { Text("Obtainium Yüklü Değil", fontWeight = FontWeight.Bold, color = NavyPrimary) },
-            text = {
-                Text(
-                    "Otomatik sürüm takibi için cihazınızda Obtainium uygulaması bulunamadı. Obtainium'u resmi sayfasından kurabilir veya en güncel APK dosyasını GitHub Releases üzerinden doğrudan indirebilirsiniz.",
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showObtainiumMissingDialog = false
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(OtaUpdateManager.OBTAINIUM_WEBSITE_URL))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White)
-                ) {
-                    Text("Obtainium İndir")
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { showObtainiumMissingDialog = false }) { Text("Kapat") }
-                    TextButton(
-                        onClick = {
-                            showObtainiumMissingDialog = false
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(OtaUpdateManager.GITHUB_RELEASES_PAGE_URL))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        }
-                    ) { Text("GitHub'dan APK İndir") }
-                }
-            }
-        )
-    }
 }

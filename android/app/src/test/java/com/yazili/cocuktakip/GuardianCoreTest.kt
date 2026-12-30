@@ -1003,48 +1003,61 @@ class GuardianCoreTest {
         // SOS 180 sn spam korumasi
         assertTrue(GuardianRepository.isSosCooldownActive(now + 180_000L, now))
         assertFalse(GuardianRepository.isSosCooldownActive(now - 1L, now))
-        // Yapi 48 -> Yapi 49 OTA sunumu, buildPending kapisi ve Yapi 49 uzerinde dongu yok
+        // Yapi 49 -> Yapi 50 (v1.2.0) OTA sunumu, buildPending kapisi ve Yapi 50 uzerinde dongu yok
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 49L,
-                currentCode = 48L,
-                remoteName = "1.0.0",
-                apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b49.apk",
-                currentName = "1.0.0"
-            )
-        )
-        assertFalse(
-            OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 49L,
+                remoteCode = 50L,
                 currentCode = 49L,
-                remoteName = "1.0.0",
+                remoteName = "1.2.0",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b49.apk",
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b50.apk",
                 currentName = "1.0.0"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 49L,
-                currentCode = 48L,
-                remoteName = "1.0.0",
+                remoteCode = 50L,
+                currentCode = 50L,
+                remoteName = "1.2.0",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b50.apk",
+                currentName = "1.2.0"
+            )
+        )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 50L,
+                currentCode = 49L,
+                remoteName = "1.2.0",
                 apkAvailable = false,
                 downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
                 currentName = "1.0.0",
                 buildPending = true
             )
         )
-        // Obtainium paket cozumlemesi
-        assertEquals(
-            "dev.imranr.obtainium",
-            OtaUpdateManager.resolveObtainiumPackage(setOf("dev.imranr.obtainium", "com.android.vending"))
+        // Ders modu kapatildiginda (studyScheduleOverrideActive = true) onbellekteki okul/rutin bloklamasi aninda serbest kalir
+        val studyOffState = GuardianUiState(
+            role = DeviceRole.CHILD,
+            childActivated = true,
+            isProtectionActive = true,
+            studyModeActive = false,
+            activeSchoolRoutine = true
         )
-        assertEquals(
-            "dev.imranr.obtainium.fdroid",
-            OtaUpdateManager.resolveObtainiumPackage(setOf("dev.imranr.obtainium.fdroid"))
+        val studyOffEval = PolicyEvaluator.evaluateAppAccess(
+            state = studyOffState,
+            rule = AppRule("com.whatsapp", "WhatsApp", AppCategory.COMMUNICATION),
+            packageName = "com.whatsapp",
+            isEssentialSystem = false,
+            isOtaAllowed = false,
+            isSchoolWhitelisted = false,
+            isBrowser = false,
+            isNewThirdPartyInstalledAfterSetup = false,
+            scheduleBlockingBedtime = false,
+            scheduleBlockingSchool = true,
+            studyScheduleOverrideActive = true,
+            nowMs = now
         )
-        assertNull(OtaUpdateManager.resolveObtainiumPackage(setOf("com.android.vending")))
+        assertFalse(studyOffEval.blocked)
         assertTrue(PolicyEvaluator.isTimerActive(now + 120_000L, now))
         assertFalse(PolicyEvaluator.isTimerActive(now - 1_000L, now))
         val dummyChild = ChildProfile(childId = "c1", name = "Deniz")
