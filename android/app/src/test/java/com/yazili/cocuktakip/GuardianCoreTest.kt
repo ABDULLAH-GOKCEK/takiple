@@ -1003,35 +1003,35 @@ class GuardianCoreTest {
         // SOS 180 sn spam korumasi
         assertTrue(GuardianRepository.isSosCooldownActive(now + 180_000L, now))
         assertFalse(GuardianRepository.isSosCooldownActive(now - 1L, now))
-        // Yapi 49 -> Yapi 50 (v1.2.0) OTA sunumu, buildPending kapisi ve Yapi 50 uzerinde dongu yok
+        // Yapi 50 -> Yapi 51 (v1.2.1) OTA sunumu, buildPending kapisi ve Yapi 51 uzerinde dongu yok
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 50L,
-                currentCode = 49L,
-                remoteName = "1.2.0",
-                apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b50.apk",
-                currentName = "1.0.0"
-            )
-        )
-        assertFalse(
-            OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 50L,
+                remoteCode = 51L,
                 currentCode = 50L,
-                remoteName = "1.2.0",
+                remoteName = "1.2.1",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b50.apk",
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b51.apk",
                 currentName = "1.2.0"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 50L,
-                currentCode = 49L,
-                remoteName = "1.2.0",
+                remoteCode = 51L,
+                currentCode = 51L,
+                remoteName = "1.2.1",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b51.apk",
+                currentName = "1.2.1"
+            )
+        )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 51L,
+                currentCode = 50L,
+                remoteName = "1.2.1",
                 apkAvailable = false,
                 downloadUrl = OtaUpdateManager.FALLBACK_APK_URL,
-                currentName = "1.0.0",
+                currentName = "1.2.0",
                 buildPending = true
             )
         )

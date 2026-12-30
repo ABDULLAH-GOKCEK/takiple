@@ -478,153 +478,173 @@ fun ParentStudyModeSubScreen(
             }
         }
     ) { pad ->
+        var studySubTab by remember { mutableIntStateOf(0) } // 0: İzinler, 1: Ödüller, 2: Sesli Mesaj
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(pad)
-                .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. İzin Verilen Uygulamalar ve Siteler
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            // 3 Tek-Ekran Sekmesi (hiçbir özellik kaybı olmadan karmaşasız)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0 to "📚 İzinler", 1 to "🎁 Ödüller", 2 to "🎙️ Sesli Mesaj").forEach { (idx, title) ->
+                    val sel = studySubTab == idx
+                    Surface(
+                        color = if (sel) StudyPurple else Color.White,
+                        border = BorderStroke(1.dp, if (sel) StudyPurple else BorderSubtle),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).clickable { studySubTab = idx }
                     ) {
-                        Text("📚 İzin Verilen Uygulamalar ve Siteler", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = NavyDeep, modifier = Modifier.weight(1f))
+                        AutoSizeText(
+                            text = title,
+                            maxFontSize = 11.5.sp,
+                            minFontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sel) Color.White else NavyDeep,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp)
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { showAppPickerDialog = true },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(38.dp)
-                        ) {
-                            Text("+ Cihazdan Seç", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = StudyPurple)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                linkInput = customUrl
-                                linkError = ""
-                                showLinkDialog = true
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(38.dp)
-                        ) {
-                            Text("+ Link Ekle", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
-                        }
-                    }
+                }
+            }
 
-                    STANDARD_EDU_PLATFORMS.forEach { plat ->
-                        val active = plat.id in selectedPlatforms
+            if (studySubTab == 0) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { showAppPickerDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(38.dp)
+                            ) {
+                                Text("+ Cihazdan Seç", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = StudyPurple)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    linkInput = customUrl
+                                    linkError = ""
+                                    showLinkDialog = true
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(38.dp)
+                            ) {
+                                Text("+ Link Ekle", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                            }
+                        }
+
+                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(STANDARD_EDU_PLATFORMS, key = { it.id }) { plat ->
+                                val active = plat.id in selectedPlatforms
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(plat.title, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = NavyDeep)
+                                        Text("${plat.domain} • ${if (active) "İzinli" else "Pasif"}", fontSize = 11.sp, color = if (active) SafeGreenDark else MutedText)
+                                    }
+                                    Switch(
+                                        checked = active,
+                                        onCheckedChange = { checked ->
+                                            selectedPlatforms = if (checked) selectedPlatforms + plat.id else (selectedPlatforms - plat.id)
+                                        }
+                                    )
+                                }
+                                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+                            }
+                            if (customUrl.isNotBlank()) {
+                                item {
+                                    Surface(color = Color(0xFFF0FDFA), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("🔗 Özel Link: $customUrl", fontSize = 11.5.sp, color = TealSecondary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            IconButton(onClick = { customUrl = "" }, modifier = Modifier.size(24.dp)) {
+                                                Icon(Icons.Default.Close, contentDescription = "Kaldır", tint = AlertRed, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            items(allowedPackages.toList(), key = { "pkg_$it" }) { pkg ->
+                                val label = state.appRules.find { it.packageName == pkg }?.appName ?: pkg
+                                Surface(color = Color(0xFFF8FAFC), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("📱 $label", fontSize = 12.sp, color = NavyDeep, modifier = Modifier.weight(1f))
+                                        IconButton(onClick = { allowedPackages = allowedPackages - pkg }, modifier = Modifier.size(24.dp)) {
+                                            Icon(Icons.Default.Close, contentDescription = "Kaldır", tint = AlertRed, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (studySubTab == 1) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("⭐ Ders Sonrası Ödül Süreleri", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = NavyDeep)
+                        Text("Ders tamamlandıktan sonra tanınan serbest zaman:", fontSize = 11.5.sp, color = MutedText)
+                        RewardDurationStepper("Eğlence (YouTube vb.)", rewardEntertainment) { rewardEntertainment = it }
+                        RewardDurationStepper("Sosyal Medya", rewardSocial) { rewardSocial = it }
+                        RewardDurationStepper("Oyun", rewardGame) { rewardGame = it }
+                    }
+                }
+            } else {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("🎙️ Süre Bitişi Sesli Veli Mesajı", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = NavyDeep)
+                        OutlinedTextField(
+                            value = endMessage,
+                            onValueChange = { endMessage = it },
+                            label = { Text("Süre dolduğunda çocuğa sesli okunacak mesaj") },
+                            minLines = 3,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(plat.title, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = NavyDeep)
-                                Text("${plat.domain} • ${if (active) "İzinli" else "Pasif"}", fontSize = 11.sp, color = if (active) SafeGreenDark else MutedText)
-                            }
-                            Switch(
-                                checked = active,
-                                onCheckedChange = { checked ->
-                                    selectedPlatforms = if (checked) selectedPlatforms + plat.id else (selectedPlatforms - plat.id)
-                                }
-                            )
-                        }
-                    }
-
-                    if (customUrl.isNotBlank()) {
-                        Surface(color = Color(0xFFF0FDFA), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            OutlinedButton(
+                                onClick = { GuardianVoiceService.speakAnnouncement(context, endMessage) },
+                                shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("🔗 Özel Link: $customUrl", fontSize = 11.5.sp, color = TealSecondary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                IconButton(onClick = { customUrl = "" }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Kaldır", tint = AlertRed, modifier = Modifier.size(16.dp))
-                                }
+                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sesli Dinle", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
-                        }
-                    }
-
-                    allowedPackages.forEach { pkg ->
-                        val label = state.appRules.find { it.packageName == pkg }?.appName ?: pkg
-                        Surface(color = Color(0xFFF8FAFC), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("📱 $label", fontSize = 12.sp, color = NavyDeep, modifier = Modifier.weight(1f))
-                                IconButton(onClick = { allowedPackages = allowedPackages - pkg }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Kaldır", tint = AlertRed, modifier = Modifier.size(16.dp))
-                                }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Sesli İletim", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyDeep)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Switch(checked = voiceEnabled, onCheckedChange = { voiceEnabled = it })
                             }
-                        }
-                    }
-                }
-            }
-
-            // 2. Ders Sonrası Ödül Süreleri
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("⭐ Ders Sonrası Ödül Süreleri", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = NavyDeep)
-                    Text("Ders tamamlandıktan sonra tanınan serbest zaman:", fontSize = 11.5.sp, color = MutedText)
-                    RewardDurationStepper("Eğlence (YouTube vb.)", rewardEntertainment) { rewardEntertainment = it }
-                    RewardDurationStepper("Sosyal Medya", rewardSocial) { rewardSocial = it }
-                    RewardDurationStepper("Oyun", rewardGame) { rewardGame = it }
-                }
-            }
-
-            // 3. Süre Bitişi Sesli Veli Mesajı
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("🎙️ Süre Bitişi Sesli Veli Mesajı", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = NavyDeep)
-                    OutlinedTextField(
-                        value = endMessage,
-                        onValueChange = { endMessage = it },
-                        label = { Text("Süre dolduğunda çocuğa sesli okunacak mesaj") },
-                        minLines = 2,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = { GuardianVoiceService.speakAnnouncement(context, endMessage) },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sesli Dinle", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Sesli İletim", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyDeep)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Switch(checked = voiceEnabled, onCheckedChange = { voiceEnabled = it })
                         }
                     }
                 }
@@ -740,7 +760,7 @@ private fun RewardDurationStepper(label: String, minutes: Int, onChange: (Int) -
 }
 
 // ============================================================================
-// EKRAN 4: UYKU VE OKUL RUTİNİ — TEK EKRAN (NO-SCROLL) SADE PLANLAYICI
+// EKRAN 4: UYKU VE OKUL RUTİNİ — 2 SEKMELİ TEK EKRAN PLANLAYICI
 // ============================================================================
 @Composable
 fun ParentSleepAndSchoolRoutineSubScreen(
@@ -751,10 +771,14 @@ fun ParentSleepAndSchoolRoutineSubScreen(
     var routine by remember(state.childId) { mutableStateOf(state.dailyRoutine) }
     var weekly by remember(state.childId) { mutableStateOf(state.weeklySchedules.ifEmpty { (1..7).map { WeeklyDaySchedule(it) } }) }
     var timetable by remember(state.childId) { mutableStateOf(state.schoolTimetable) }
-    // 0: Hafta İçi (Pzt-Cum), 1: Hafta Sonu (Cmt-Paz), 2: Tüm Hafta (Her Gün)
+    // İç Sekmeler: 0 = Kilit Rutinleri, 1 = Ders & Ödev Programı
+    var routineTabIdx by remember { mutableIntStateOf(0) }
+    // Gün Grubu: 0 = Hafta İçi, 1 = Hafta Sonu, 2 = Tüm Hafta, 3 = Özel Gün (Pzt..Paz)
     var selectedGroupIdx by remember { mutableIntStateOf(0) }
+    var customSelectedDays by remember { mutableStateOf(setOf(1, 2, 3, 4, 5)) }
+    var programFilterDay by remember { mutableIntStateOf(0) } // 0 = Tümü, 1..7 = Belirli Gün
     var editingTimeFor by remember { mutableStateOf<String?>(null) } // "BED" veya "SCHOOL"
-    var editingWeeklyGroup by remember { mutableStateOf<Int?>(null) }
+    var editingWeeklyTargetDays by remember { mutableStateOf<Set<Int>?>(null) }
     var programModalOpen by remember { mutableStateOf(false) }
     var editingProgramEntry by remember { mutableStateOf<SchoolClassEntry?>(null) }
     var showInfoDialog by remember { mutableStateOf(false) }
@@ -764,19 +788,27 @@ fun ParentSleepAndSchoolRoutineSubScreen(
     val groupDays: Set<Int> = when (selectedGroupIdx) {
         0 -> setOf(1, 2, 3, 4, 5)
         1 -> setOf(6, 7)
-        else -> (1..7).toSet()
+        2 -> (1..7).toSet()
+        else -> customSelectedDays.ifEmpty { setOf(1) }
     }
     val groupLabel = when (selectedGroupIdx) {
         0 -> "Hafta İçi (Pzt - Cum)"
         1 -> "Hafta Sonu (Cmt - Paz)"
-        else -> "Tüm Hafta (Her Gün)"
+        2 -> "Tüm Hafta (Her Gün)"
+        else -> {
+            val dNames = listOf("", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+            "Özel Gün (${groupDays.sorted().joinToString(", ") { dNames.getOrElse(it) { "" } }})"
+        }
     }
     val safeWeekly = remember(weekly) {
         (1..7).map { d -> weekly.find { it.dayOfWeek == d } ?: WeeklyDaySchedule(dayOfWeek = d) }
     }
     val sampleWeekly = safeWeekly.firstOrNull { it.dayOfWeek in groupDays } ?: WeeklyDaySchedule(dayOfWeek = 1)
-    val visibleEntries = remember(timetable, selectedGroupIdx) {
-        timetable.filter { it.dayOfWeek in groupDays }
+    val visibleEntries = remember(timetable, selectedGroupIdx, customSelectedDays, programFilterDay) {
+        when {
+            programFilterDay in 1..7 -> timetable.filter { it.dayOfWeek == programFilterDay }
+            else -> timetable.filter { it.dayOfWeek in groupDays }
+        }
     }
 
     Scaffold(
@@ -793,7 +825,7 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Uyku ve Okul Rutini", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, color = NavyDeep)
-                        Text("${selectedChild?.name ?: state.childName.ifBlank { "Çocuk" }} • Tek Ekran Sade Plan", fontSize = 11.sp, color = MutedText)
+                        Text("${selectedChild?.name ?: state.childName.ifBlank { "Çocuk" }} • Tek Ekran Planlayıcı", fontSize = 11.sp, color = MutedText)
                     }
                     IconButton(onClick = { showInfoDialog = true }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Default.Info, contentDescription = "Bilgi", tint = NavyPrimary)
@@ -835,7 +867,6 @@ fun ParentSleepAndSchoolRoutineSubScreen(
             }
         }
     ) { pad ->
-        // Tek Ekran (No-Scroll) Sade Planlayıcı Gövdesi
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -843,7 +874,7 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. Uyku & Okul Saati (2 kompakt kart yan yana)
+            // 1. Uyku (Hafta İçi + Hafta Sonu) & Okul Saati
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -851,7 +882,7 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).clickable { editingTimeFor = "BED" }
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("🌙 Uyku", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = NavyDeep)
                             Switch(
@@ -860,12 +891,16 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                             )
                         }
                         Text(
-                            "%02d:%02d - %02d:%02d".format(routine.weekdayBedStartHour, routine.weekdayBedStartMinute, routine.weekdayBedEndHour, routine.weekdayBedEndMinute),
+                            "İçi: %02d:%02d - %02d:%02d".format(routine.weekdayBedStartHour, routine.weekdayBedStartMinute, routine.weekdayBedEndHour, routine.weekdayBedEndMinute),
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp,
+                            fontSize = 12.sp,
                             color = NavyPrimary
                         )
-                        Text("Düzenle ›", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        Text(
+                            "Sonu: %02d:%02d - %02d:%02d".format(routine.weekendBedStartHour, routine.weekendBedStartMinute, routine.weekendBedEndHour, routine.weekendBedEndMinute),
+                            fontSize = 10.5.sp,
+                            color = MutedText
+                        )
                     }
                 }
 
@@ -875,7 +910,7 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).clickable { editingTimeFor = "SCHOOL" }
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("🏫 Okul", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = NavyDeep)
                             Switch(
@@ -886,153 +921,243 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                         Text(
                             "%02d:%02d - %02d:%02d".format(routine.weekdaySchoolStartHour, routine.weekdaySchoolStartMinute, routine.weekdaySchoolEndHour, routine.weekdaySchoolEndMinute),
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             color = TealSecondary
                         )
-                        Text("Düzenle ›", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TealSecondary)
+                        Text("Saati Düzenle ›", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TealSecondary)
                     }
                 }
             }
 
-            // 2. 3 Pratik Hızlı Seçim Chip'i (Hafta İçi / Hafta Sonu / Tüm Hafta) + Toplu Düzenle
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            0 to "Hafta İçi (Pzt-Cum)",
-                            1 to "Hafta Sonu (Cmt-Paz)",
-                            2 to "Tüm Hafta (Her Gün)"
-                        ).forEach { (idx, lbl) ->
-                            val isSel = selectedGroupIdx == idx
-                            Surface(
-                                color = if (isSel) NavyPrimary else Color(0xFFF1F5F9),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).clickable { selectedGroupIdx = idx }
-                            ) {
-                                AutoSizeText(
-                                    text = lbl,
-                                    maxFontSize = 11.sp,
-                                    minFontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSel) Color.White else NavyDeep,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-                                )
+            // 2. İki Sade İç Sekme Hapı: Kilit Rutinleri | Ders & Ödev Programı
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "🛡️ Kilit Rutinleri", 1 to "📚 Ders & Ödev (${timetable.size})").forEach { (idx, title) ->
+                    val sel = routineTabIdx == idx
+                    Surface(
+                        color = if (sel) NavyPrimary else Color.White,
+                        border = BorderStroke(1.dp, if (sel) NavyPrimary else BorderSubtle),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).clickable { routineTabIdx = idx }
+                    ) {
+                        AutoSizeText(
+                            text = title,
+                            maxFontSize = 12.sp,
+                            minFontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sel) Color.White else NavyDeep,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+
+            if (routineTabIdx == 0) {
+                // SEKME 1: Hafta İçi / Hafta Sonu / Tüm Hafta / Özel Gün (7 gün şerit + tek dokunuş Düzenle)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(
+                                0 to "Hafta İçi",
+                                1 to "Hafta Sonu",
+                                2 to "Tüm Hafta",
+                                3 to "Özel Gün"
+                            ).forEach { (idx, lbl) ->
+                                val isSel = selectedGroupIdx == idx
+                                Surface(
+                                    color = if (isSel) NavyPrimary else Color(0xFFF1F5F9),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).clickable { selectedGroupIdx = idx }
+                                ) {
+                                    AutoSizeText(
+                                        text = lbl,
+                                        maxFontSize = 11.sp,
+                                        minFontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSel) Color.White else NavyDeep,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(groupLabel, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = NavyDeep)
-                            Text(
-                                if (sampleWeekly.enabled) {
-                                    "${sampleWeekly.mode.label}: %02d:%02d - %02d:%02d".format(
-                                        sampleWeekly.startHour, sampleWeekly.startMinute,
-                                        sampleWeekly.endHour, sampleWeekly.endMinute
-                                    )
-                                } else "Otomatik haftalık kilit pasif",
-                                fontSize = 11.sp,
-                                color = if (sampleWeekly.enabled) SafeGreenDark else MutedText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { editingWeeklyGroup = selectedGroupIdx },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Icon(androidx.compose.material.icons.Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Düzenle", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // 3. Ders & Ödev Saatleri (Düzenle & Sil satırları, ekrana sığar)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            ) {
-                Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("📚 Ders & Ödev Saatleri", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyDeep)
-                        OutlinedButton(
-                            onClick = {
-                                editingProgramEntry = null
-                                programModalOpen = true
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text("+ Ekle", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
-                        }
-                    }
-
-                    if (visibleEntries.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            Text(
-                                "$groupLabel için kayıtlı ders/ödev saati yok. '+ Ekle' ile ekleyebilirsiniz.",
-                                fontSize = 11.5.sp,
-                                color = MutedText,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    } else {
-                        Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            visibleEntries.take(5).forEach { entry ->
-                                val dShort = listOf("", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").getOrElse(entry.dayOfWeek) { "Gün" }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text("$dShort ${entry.timeRange}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyDeep, modifier = Modifier.width(102.dp), maxLines = 1)
-                                    Text(entry.subject, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    OutlinedButton(
-                                        onClick = {
-                                            editingProgramEntry = entry
-                                            programModalOpen = true
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.height(28.dp)
-                                    ) {
-                                        Text("Düzenle", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                        // 7 Gün Durum Şeridi (özel günde tıklayarak seçilir; her zaman aktif/pasif durum noktasını gösterir)
+                        val dayShort = listOf(1 to "Pzt", 2 to "Sal", 3 to "Çar", 4 to "Per", 5 to "Cum", 6 to "Cmt", 7 to "Paz")
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            dayShort.forEach { (dNum, dLbl) ->
+                                val dPlan = safeWeekly.find { it.dayOfWeek == dNum }
+                                val inSelection = dNum in groupDays
+                                Surface(
+                                    color = if (inSelection) Color(0xFFE0E7FF) else Color(0xFFF8FAFC),
+                                    border = BorderStroke(if (inSelection) 1.5.dp else 1.dp, if (inSelection) NavyPrimary else BorderSubtle),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.weight(1f).clickable {
+                                        if (selectedGroupIdx == 3) {
+                                            customSelectedDays = if (dNum in customSelectedDays && customSelectedDays.size > 1) {
+                                                customSelectedDays - dNum
+                                            } else customSelectedDays + dNum
+                                        } else {
+                                            selectedGroupIdx = 3
+                                            customSelectedDays = setOf(dNum)
+                                        }
                                     }
-                                    IconButton(
-                                        onClick = {
-                                            val updated = timetable.filterNot { it.id == entry.id }
-                                            timetable = updated
-                                            saveFeedback = repo.saveSleepAndSchoolRoutines(routine, weekly, updated)
-                                        },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = AlertRed, modifier = Modifier.size(16.dp))
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 6.dp)) {
+                                        Text(dLbl, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                                        Text(
+                                            if (dPlan?.enabled == true) "●" else "○",
+                                            fontSize = 10.sp,
+                                            color = if (dPlan?.enabled == true) SafeGreen else MutedText
+                                        )
                                     }
                                 }
-                                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
                             }
-                            if (visibleEntries.size > 5) {
-                                Text("Toplam ${visibleEntries.size} program kaydı (ilk 5 gösteriliyor)", fontSize = 10.5.sp, color = MutedText)
+                        }
+
+                        Surface(
+                            color = SoftBackground,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(groupLabel, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyDeep)
+                                        Text(
+                                            if (sampleWeekly.enabled) {
+                                                "${sampleWeekly.mode.label} • %02d:%02d - %02d:%02d".format(
+                                                    sampleWeekly.startHour, sampleWeekly.startMinute,
+                                                    sampleWeekly.endHour, sampleWeekly.endMinute
+                                                )
+                                            } else "Otomatik haftalık kilit pasif",
+                                            fontSize = 11.5.sp,
+                                            color = if (sampleWeekly.enabled) SafeGreenDark else MutedText
+                                        )
+                                    }
+                                    Switch(
+                                        checked = sampleWeekly.enabled,
+                                        onCheckedChange = { checked ->
+                                            val nowTs = System.currentTimeMillis()
+                                            val updatedWeekly = safeWeekly.map {
+                                                if (it.dayOfWeek in groupDays) it.copy(enabled = checked, updatedAt = nowTs) else it
+                                            }
+                                            weekly = updatedWeekly
+                                            saveFeedback = repo.saveSleepAndSchoolRoutines(routine, updatedWeekly, timetable)
+                                        }
+                                    )
+                                }
+                                Button(
+                                    onClick = { editingWeeklyTargetDays = groupDays },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().height(38.dp)
+                                ) {
+                                    Icon(androidx.compose.material.icons.Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Seçili Günlerin Saatini Düzenle", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Text(
+                            "İpucu: Tek bir günün (ör. Çarşamba) saatini değiştirmek için yukarıdan güne dokunun.",
+                            fontSize = 11.sp,
+                            color = MutedText
+                        )
+                    }
+                }
+            } else {
+                // SEKME 2: Ders & Ödev Saatleri (Filtre + TÜM kayıtlar LazyColumn + Düzenle & Sil)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Ders & Ödev Programı", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyDeep)
+                            Button(
+                                onClick = {
+                                    editingProgramEntry = null
+                                    programModalOpen = true
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text("+ Yeni Ekle", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(selected = programFilterDay == 0 && selectedGroupIdx == 2, onClick = { programFilterDay = 0; selectedGroupIdx = 2 }, label = { Text("Tümü", fontSize = 10.5.sp) })
+                            FilterChip(selected = programFilterDay == 0 && selectedGroupIdx == 0, onClick = { programFilterDay = 0; selectedGroupIdx = 0 }, label = { Text("Hafta İçi", fontSize = 10.5.sp) })
+                            FilterChip(selected = programFilterDay == 0 && selectedGroupIdx == 1, onClick = { programFilterDay = 0; selectedGroupIdx = 1 }, label = { Text("Hafta Sonu", fontSize = 10.5.sp) })
+                            listOf(1 to "Pzt", 2 to "Sal", 3 to "Çar", 4 to "Per", 5 to "Cum", 6 to "Cmt", 7 to "Paz").forEach { (dNum, dLab) ->
+                                FilterChip(selected = programFilterDay == dNum, onClick = { programFilterDay = dNum }, label = { Text(dLab, fontSize = 10.5.sp) })
+                            }
+                        }
+
+                        if (visibleEntries.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                Text(
+                                    "Bu seçim için kayıtlı ders/ödev saati yok. '+ Yeni Ekle' ile ekleyebilirsiniz.",
+                                    fontSize = 11.5.sp,
+                                    color = MutedText,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(visibleEntries, key = { it.id }) { entry ->
+                                    val dShort = listOf("", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").getOrElse(entry.dayOfWeek) { "Gün" }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text("$dShort ${entry.timeRange}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyDeep, modifier = Modifier.width(102.dp), maxLines = 1)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(entry.subject, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (entry.notes.isNotBlank()) {
+                                                Text(entry.notes, fontSize = 10.sp, color = MutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                editingProgramEntry = entry
+                                                programModalOpen = true
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.height(28.dp)
+                                        ) {
+                                            Text("Düzenle", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val updated = timetable.filterNot { it.id == entry.id }
+                                                timetable = updated
+                                                saveFeedback = repo.saveSleepAndSchoolRoutines(routine, weekly, updated)
+                                            },
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = AlertRed, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+                                }
                             }
                         }
                     }
@@ -1041,22 +1166,17 @@ fun ParentSleepAndSchoolRoutineSubScreen(
         }
     }
 
-    editingWeeklyGroup?.let { grpIdx ->
-        val applyDays = when (grpIdx) {
-            0 -> setOf(1, 2, 3, 4, 5)
-            1 -> setOf(6, 7)
-            else -> (1..7).toSet()
-        }
+    editingWeeklyTargetDays?.let { applyDays ->
         val sample = safeWeekly.firstOrNull { it.dayOfWeek in applyDays } ?: WeeklyDaySchedule(dayOfWeek = applyDays.first())
-        var modalMode by remember(grpIdx) { mutableStateOf(sample.mode) }
-        var modalEnabled by remember(grpIdx) { mutableStateOf(true) }
-        var modalSH by remember(grpIdx) { mutableStateOf(sample.startHour.toString()) }
-        var modalSM by remember(grpIdx) { mutableStateOf(sample.startMinute.toString().padStart(2, '0')) }
-        var modalEH by remember(grpIdx) { mutableStateOf(sample.endHour.toString()) }
-        var modalEM by remember(grpIdx) { mutableStateOf(sample.endMinute.toString().padStart(2, '0')) }
+        var modalMode by remember(applyDays) { mutableStateOf(sample.mode) }
+        var modalEnabled by remember(applyDays) { mutableStateOf(true) }
+        var modalSH by remember(applyDays) { mutableStateOf(sample.startHour.toString()) }
+        var modalSM by remember(applyDays) { mutableStateOf(sample.startMinute.toString().padStart(2, '0')) }
+        var modalEH by remember(applyDays) { mutableStateOf(sample.endHour.toString()) }
+        var modalEM by remember(applyDays) { mutableStateOf(sample.endMinute.toString().padStart(2, '0')) }
 
         AlertDialog(
-            onDismissRequest = { editingWeeklyGroup = null },
+            onDismissRequest = { editingWeeklyTargetDays = null },
             title = { Text("Rutin Düzenle ($groupLabel)", fontWeight = FontWeight.Bold, color = NavyDeep) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1092,10 +1212,10 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                     }
                     weekly = updatedWeekly
                     saveFeedback = repo.saveSleepAndSchoolRoutines(routine, updatedWeekly, timetable)
-                    editingWeeklyGroup = null
+                    editingWeeklyTargetDays = null
                 }) { Text("Kaydet") }
             },
-            dismissButton = { TextButton(onClick = { editingWeeklyGroup = null }) { Text("İptal") } }
+            dismissButton = { TextButton(onClick = { editingWeeklyTargetDays = null }) { Text("İptal") } }
         )
     }
 
@@ -1104,7 +1224,14 @@ fun ParentSleepAndSchoolRoutineSubScreen(
         var progType by remember(editTarget) { mutableStateOf(editTarget?.subject ?: "Ödev Saati") }
         var progRange by remember(editTarget) { mutableStateOf(editTarget?.timeRange ?: "17:15 - 18:15") }
         var progNotes by remember(editTarget) { mutableStateOf(editTarget?.notes ?: "Ders Modu Aktif") }
-        var modalGroup by remember(editTarget, selectedGroupIdx) { mutableIntStateOf(selectedGroupIdx) }
+        var modalDays by remember(editTarget, groupDays, programFilterDay) {
+            mutableStateOf(
+                if (editTarget != null) setOf(editTarget.dayOfWeek)
+                else if (programFilterDay in 1..7) setOf(programFilterDay)
+                else groupDays
+            )
+        }
+        val dayBtns = listOf(1 to "Pzt", 2 to "Sal", 3 to "Çar", 4 to "Per", 5 to "Cum", 6 to "Cmt", 7 to "Paz")
 
         AlertDialog(
             onDismissRequest = {
@@ -1120,9 +1247,34 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                         }
                     }
                     if (editTarget == null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(0 to "Hafta İçi", 1 to "Hafta Sonu", 2 to "Tüm Hafta").forEach { (gIdx, gText) ->
-                                FilterChip(selected = modalGroup == gIdx, onClick = { modalGroup = gIdx }, label = { Text(gText, fontSize = 10.5.sp) })
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = modalDays == setOf(1, 2, 3, 4, 5), onClick = { modalDays = setOf(1, 2, 3, 4, 5) }, label = { Text("Hafta İçi", fontSize = 10.5.sp) })
+                            FilterChip(selected = modalDays == setOf(6, 7), onClick = { modalDays = setOf(6, 7) }, label = { Text("Hafta Sonu", fontSize = 10.5.sp) })
+                            FilterChip(selected = modalDays == (1..7).toSet(), onClick = { modalDays = (1..7).toSet() }, label = { Text("Tüm Hafta", fontSize = 10.5.sp) })
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        dayBtns.forEach { (dNum, dLab) ->
+                            val sel = dNum in modalDays
+                            Surface(
+                                color = if (sel) NavyPrimary else Color(0xFFF1F5F9),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f).clickable {
+                                    modalDays = if (editTarget != null) {
+                                        setOf(dNum)
+                                    } else if (sel && modalDays.size > 1) {
+                                        modalDays - dNum
+                                    } else modalDays + dNum
+                                }
+                            ) {
+                                Text(
+                                    dLab,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sel) Color.White else NavyDeep,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 5.dp)
+                                )
                             }
                         }
                     }
@@ -1138,6 +1290,7 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                             timetable.map {
                                 if (it.id == editTarget.id) {
                                     it.copy(
+                                        dayOfWeek = modalDays.firstOrNull() ?: editTarget.dayOfWeek,
                                         timeRange = progRange.trim(),
                                         subject = progType.trim(),
                                         notes = progNotes.trim(),
@@ -1146,12 +1299,7 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                                 } else it
                             }
                         } else {
-                            val targetDays = when (modalGroup) {
-                                0 -> listOf(1, 2, 3, 4, 5)
-                                1 -> listOf(6, 7)
-                                else -> (1..7).toList()
-                            }
-                            val newEntries = targetDays.map { d ->
+                            val newEntries = modalDays.sorted().map { d ->
                                 SchoolClassEntry(
                                     id = java.util.UUID.randomUUID().toString().take(8),
                                     dayOfWeek = d,
@@ -1185,11 +1333,16 @@ fun ParentSleepAndSchoolRoutineSubScreen(
         var sM by remember(kind) { mutableStateOf((if (isBed) routine.weekdayBedStartMinute else routine.weekdaySchoolStartMinute).toString().padStart(2, '0')) }
         var eH by remember(kind) { mutableStateOf((if (isBed) routine.weekdayBedEndHour else routine.weekdaySchoolEndHour).toString()) }
         var eM by remember(kind) { mutableStateOf((if (isBed) routine.weekdayBedEndMinute else routine.weekdaySchoolEndMinute).toString().padStart(2, '0')) }
+        var wndSH by remember(kind) { mutableStateOf(routine.weekendBedStartHour.toString()) }
+        var wndSM by remember(kind) { mutableStateOf(routine.weekendBedStartMinute.toString().padStart(2, '0')) }
+        var wndEH by remember(kind) { mutableStateOf(routine.weekendBedEndHour.toString()) }
+        var wndEM by remember(kind) { mutableStateOf(routine.weekendBedEndMinute.toString().padStart(2, '0')) }
         AlertDialog(
             onDismissRequest = { editingTimeFor = null },
             title = { Text(if (isBed) "🌙 Uyku Saati Ayarla" else "🏫 Okul Saati Ayarla", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isBed) Text("Hafta İçi (Pzt - Cum)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = sH, onValueChange = { sH = it.filter(Char::isDigit).take(2) }, label = { Text("Başl. Saat") }, modifier = Modifier.weight(1f), singleLine = true)
                         OutlinedTextField(value = sM, onValueChange = { sM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
@@ -1197,6 +1350,18 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = eH, onValueChange = { eH = it.filter(Char::isDigit).take(2) }, label = { Text("Bitiş Saat") }, modifier = Modifier.weight(1f), singleLine = true)
                         OutlinedTextField(value = eM, onValueChange = { eM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                    }
+                    if (isBed) {
+                        HorizontalDivider(color = BorderSubtle)
+                        Text("Hafta Sonu (Cmt - Paz)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TealSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = wndSH, onValueChange = { wndSH = it.filter(Char::isDigit).take(2) }, label = { Text("Başl. Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(value = wndSM, onValueChange = { wndSM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = wndEH, onValueChange = { wndEH = it.filter(Char::isDigit).take(2) }, label = { Text("Bitiş Saat") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(value = wndEM, onValueChange = { wndEM = it.filter(Char::isDigit).take(2) }, label = { Text("Dakika") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
                     }
                 }
             },
@@ -1206,11 +1371,23 @@ fun ParentSleepAndSchoolRoutineSubScreen(
                     val sm = (sM.toIntOrNull() ?: 30).coerceIn(0, 59)
                     val eh = (eH.toIntOrNull() ?: 7).coerceIn(0, 23)
                     val em = (eM.toIntOrNull() ?: 0).coerceIn(0, 59)
-                    routine = if (isBed) {
-                        routine.copy(bedtimeEnabled = true, weekdayBedStartHour = sh, weekdayBedStartMinute = sm, weekdayBedEndHour = eh, weekdayBedEndMinute = em)
+                    val updatedRoutine = if (isBed) {
+                        routine.copy(
+                            bedtimeEnabled = true,
+                            weekdayBedStartHour = sh,
+                            weekdayBedStartMinute = sm,
+                            weekdayBedEndHour = eh,
+                            weekdayBedEndMinute = em,
+                            weekendBedStartHour = (wndSH.toIntOrNull() ?: 23).coerceIn(0, 23),
+                            weekendBedStartMinute = (wndSM.toIntOrNull() ?: 30).coerceIn(0, 59),
+                            weekendBedEndHour = (wndEH.toIntOrNull() ?: 8).coerceIn(0, 23),
+                            weekendBedEndMinute = (wndEM.toIntOrNull() ?: 30).coerceIn(0, 59)
+                        )
                     } else {
                         routine.copy(schoolEnabled = true, weekdaySchoolStartHour = sh, weekdaySchoolStartMinute = sm, weekdaySchoolEndHour = eh, weekdaySchoolEndMinute = em)
                     }
+                    routine = updatedRoutine
+                    saveFeedback = repo.saveSleepAndSchoolRoutines(updatedRoutine, weekly, timetable)
                     editingTimeFor = null
                 }) { Text("Uygula") }
             },
@@ -1222,7 +1399,7 @@ fun ParentSleepAndSchoolRoutineSubScreen(
         AlertDialog(
             onDismissRequest = { showInfoDialog = false },
             title = { Text("Uyku & Okul Rutini Hakkında", fontWeight = FontWeight.Bold) },
-            text = { Text("Uyku saatinde cihaz tamamen kilitlenir; Okul saatinde yalnızca izinli eğitim uygulamaları açıktır. Hafta İçi, Hafta Sonu veya Tüm Hafta seçenekleriyle tüm rutini tek ekrandan yönetebilirsiniz.") },
+            text = { Text("Uyku saatinde (Hafta İçi / Hafta Sonu) cihaz tamamen kilitlenir; Okul saatinde yalnızca izinli eğitim uygulamaları açıktır. Kilit Rutinleri sekmesinden toplu veya özel gün seçip tek tıkla düzenleyebilirsiniz.") },
             confirmButton = { Button(onClick = { showInfoDialog = false }) { Text("Anladım") } }
         )
     }

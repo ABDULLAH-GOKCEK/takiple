@@ -676,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 50,
-    versionName: "1.2.0",
+    versionCode: 51,
+    versionName: "1.2.1",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.2.0 (Yapı 50): Tek ekran sadeleştirilmiş Uyku/Okul rutini, kesintisiz tek adımlı OTA güncelleme + otomatik yeniden açılış, anında Ders Modu kapatma, güç menüsü kilit koruma ve bildirim temizleme.",
+    releaseNotes: "EvlatGüvende v1.2.1 (Yapı 51): Kullanıcı dostu tek-ekran Veli & 2-sekmeli Uyku/Okul & 3-sekmeli Ders Modu arayüzleri, ultra minimalist çocuk izin/güncelleme konsolu ve tüm Yapı 50 OTA/kilit güvenceleri.",
     mandatory: false,
   };
   let merged = { ...fallback };

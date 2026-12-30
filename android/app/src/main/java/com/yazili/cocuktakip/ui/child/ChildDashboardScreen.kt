@@ -466,7 +466,9 @@ private fun ChildParentAdminConsole(
     onTriggerUpdate: () -> Unit,
     onLockConsole: () -> Unit
 ) {
-    var showPortals by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val installedName = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.1" } }
+    val installedCode = remember(context) { OtaUpdateManager.currentVersionCode(context) }
     var showChildAlertsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -487,14 +489,14 @@ private fun ChildParentAdminConsole(
                         )
                         Column {
                             Text(
-                                "Veli Ayar & İzin Konsolu",
+                                "Veli İzin & Güncelleme Paneli",
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "${state.childName.ifBlank { "Öğrenci" }} • Aile: ${state.familyCode}",
+                                "${state.childName.ifBlank { "Çocuk" }} • v$installedName (#$installedCode)",
                                 fontSize = 11.sp,
                                 color = Color(0xFFCBD5E1),
                                 maxLines = 1,
@@ -507,11 +509,6 @@ private fun ChildParentAdminConsole(
                     IconButton(onClick = { showChildAlertsDialog = true }) {
                         BadgedBox(badge = { if (state.riskAlerts.isNotEmpty()) Badge { Text("${state.riskAlerts.size}") } }) {
                             Icon(Icons.Default.Notifications, contentDescription = "Bildirimler", tint = Color.White)
-                        }
-                    }
-                    if (state.availableUpdate != null) {
-                        IconButton(onClick = onTriggerUpdate) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = "Güncelleme", tint = AmberGold)
                         }
                     }
                     TextButton(onClick = onLockConsole) {
@@ -537,7 +534,7 @@ private fun ChildParentAdminConsole(
                 border = BorderStroke(1.dp, BorderSubtle),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
@@ -550,22 +547,30 @@ private fun ChildParentAdminConsole(
                     Column(modifier = Modifier.weight(1f)) {
                         LicenseStatusBanner(repo = repo, onClick = {})
                         Text(
-                            text = if (state.serverConnected) "Bağlantı: Sunucuya Bağlı • Cihaz: ${state.thisDeviceName}" else "Bağlantı: Bekleniyor • Cihaz: ${state.thisDeviceName}",
+                            text = if (state.serverConnected) "Bağlantı Aktif • ${state.thisDeviceName}" else "Bağlantı Bekleniyor • ${state.thisDeviceName}",
                             fontSize = 11.sp,
                             color = MutedText
                         )
                     }
-                    TextButton(onClick = { showPortals = !showPortals }) {
-                        Text(if (showPortals) "İzinler" else "Eğitim Test", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedButton(
+                        onClick = onTriggerUpdate,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (state.availableUpdate != null) AmberGold else NavyPrimary)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            if (state.availableUpdate != null) "Güncelle" else "Güncelleme",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NavyPrimary
+                        )
                     }
                 }
             }
 
-            if (showPortals) {
-                ChildDevelopmentTab(state, repo, onOpenPortal)
-            } else {
-                ChildProtectionTab(state, repo)
-            }
+            ChildProtectionTab(state, repo)
         }
     }
 

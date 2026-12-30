@@ -525,13 +525,14 @@ private fun MasterDashboardHomeContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // 1. Süre <= 3 gün yenileme uyarı şeridi
         LicenseRenewalWarningCard(state = state, repo = repo)
 
-        // 2. Canlı İzin & Sağlık Şeridi
+        // 2. Canlı İzin & Sağlık Şeridi (kompakt)
         if (state.children.isNotEmpty()) {
             val hasMissing = missingPerms.isNotEmpty()
             val stripBg = if (hasMissing) Color(0xFFFEF2F2) else Color(0xFFFFFBEB)
@@ -539,35 +540,35 @@ private fun MasterDashboardHomeContent(
             Surface(
                 color = stripBg,
                 border = BorderStroke(1.dp, stripBorder),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().clickable { onOpenPermissionGuide() }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     val text = if (hasMissing) {
-                        "⚠️ ${activeDev?.deviceName ?: "Cihaz"}: Eksik İzin (${missingPerms.joinToString(", ")})"
+                        "⚠️ ${activeDev?.deviceName ?: "Cihaz"}: Eksik (${missingPerms.joinToString(", ")})"
                     } else if (activeDev != null) {
                         val onl = if (activeDev.online) "Çevrimiçi" else "Son Durum"
-                        "🛡️ ${activeDev.deviceName} %${activeDev.batteryPercent}: Erişilebilirlik, Konum & Pil Aktif • $onl"
+                        "🛡️ ${activeDev.deviceName} %${activeDev.batteryPercent} • İzinler Aktif · $onl"
                     } else {
-                        "🛡️ Çocuk cihazından canlı izin ve pil verisi bekleniyor"
+                        "🛡️ Çocuk cihazından canlı veri bekleniyor"
                     }
                     Text(
                         text = text,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (hasMissing) AlertRed else NavyDeep,
                         modifier = Modifier.weight(1f),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        if (hasMissing) "Nasıl Açılır?" else "Detay ›",
-                        fontSize = 11.sp,
+                        if (hasMissing) "Aç?" else "Detay ›",
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (hasMissing) AlertRed else SafeGreenDark
                     )
@@ -575,26 +576,25 @@ private fun MasterDashboardHomeContent(
             }
         }
 
-        // 3. Hızlı Aile Kontrolleri Barı
-        Text("HIZLI AİLE KONTROLLERİ", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = MutedText)
+        // 3. Hızlı Aile Kontrolleri Barı (kompakt)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
                 onClick = onLockAllClick,
                 colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier.weight(1f).height(42.dp)
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1f).height(36.dp)
             ) {
-                AutoSizeText("🔒 Tümünü Kilitle", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                AutoSizeText("🔒 Tümünü Kilitle", maxFontSize = 11.sp, minFontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
             Button(
                 onClick = onOpenSosHistory,
                 colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = NavyDeep),
                 shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier.weight(1f).height(42.dp)
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1f).height(36.dp)
             ) {
-                AutoSizeText("🚨 Acil SOS", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                AutoSizeText("🚨 Acil SOS", maxFontSize = 11.sp, minFontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
             }
             BadgedBox(
                 badge = {
@@ -608,10 +608,10 @@ private fun MasterDashboardHomeContent(
                     onClick = onOpenTimeRequests,
                     colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().height(36.dp)
                 ) {
-                    AutoSizeText("🕒 İstek ($pendingTimeReqCount)", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    AutoSizeText("🕒 İstek ($pendingTimeReqCount)", maxFontSize = 11.sp, minFontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
@@ -622,17 +622,17 @@ private fun MasterDashboardHomeContent(
             Surface(
                 color = Color(0xFFF0FDFA),
                 border = BorderStroke(1.dp, TealSecondary),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "📚 ${child.name} görev onayı bekliyor: ${child.educationTask.physicalTaskTitle}",
-                        fontSize = 11.5.sp,
+                        "📚 ${child.name} görev onayı: ${child.educationTask.physicalTaskTitle}",
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = NavyDeep,
                         modifier = Modifier.weight(1f)
@@ -640,29 +640,16 @@ private fun MasterDashboardHomeContent(
                     Button(
                         onClick = { repo.approveEducationTaskForChild(child.childId) },
                         colors = ButtonDefaults.buttonColors(containerColor = SafeGreenDark),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
                     ) {
-                        Text("Onayla / Aç", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Onayla / Aç", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // ÇOCUKLAR Başlık Hapı
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Surface(color = Color(0xFFE0E7FF), shape = RoundedCornerShape(16.dp)) {
-                Text(
-                    "ÇOCUKLAR (${state.children.size})",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = NavyPrimary,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 5.dp)
-                )
-            }
-        }
-
-        // 4. DİNAMİK ÇOCUK VE CİHAZ YERLEŞİMİ (0, 1, 2, 3+)
+        // 4. DİNAMİK ÇOCUK VE CİHAZ YERLEŞİMİ (0, 1, 2+ Kompakt Şerit -> İlk Bakışta Tüm Kontroller Sığar)
         when (state.children.size) {
             0 -> {
                 // İlk Kurulum / Boş Durum (Empty State)
@@ -723,56 +710,51 @@ private fun MasterDashboardHomeContent(
                 )
             }
 
-            2 -> {
-                // 2 Çocuk: Üstte 50%-50% özet profil kartları + altta segmente cihaz sekmeli tam genişlik kart
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.children.forEach { child ->
-                        val isSelected = child.childId == state.childId
-                        val firstDev = child.devices.firstOrNull()
-                        val remMins = if (child.childId == state.childId) (state.liveRemainingSeconds / 60) else ((child.dailyLimitMinutes + child.bonusMinutesToday - child.usedMinutesToday).coerceAtLeast(0))
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = if (isSelected) Color.White else Color(0xFFF1F5F9)),
-                            border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) NavyPrimary else BorderSubtle),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f).clickable { repo.selectChildProfile(child.childId) }
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ProfileAvatarView(emoji = child.avatarEmoji, imageUri = child.avatarImageUri, size = 34.dp, borderColor = if (isSelected) NavyPrimary else BorderSubtle)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        AutoSizeText(child.name, maxFontSize = 13.5.sp, minFontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = NavyDeep)
-                                        Text("${child.gradeLevel}. Sınıf", fontSize = 10.sp, color = MutedText)
-                                    }
-                                }
-                                Text(
-                                    "🔋 %${firstDev?.batteryPercent ?: 85} · ${if (child.isDeviceLocked) "Kilitli" else "Aktif"}",
-                                    fontSize = 10.5.sp,
-                                    color = if (child.isDeviceLocked) AlertRed else SafeGreenDark,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${remMins} dk", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyPrimary)
-                                    Surface(
-                                        color = NavyPrimary,
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.clickable { repo.addMinutesQuickForChild(child.childId, 15) }
-                                    ) {
-                                        Text("+15 dk", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
-                                    }
+            else -> {
+                // 2+ Çocuk: Üstte kompakt tek satır seçici haplar + seçili çocuğun tam kontrol kartı (alt butonlar kesilmez)
+                if (state.children.size >= 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        state.children.forEach { child ->
+                            val isSelected = child.childId == state.childId
+                            val firstDev = child.devices.firstOrNull()
+                            Surface(
+                                color = if (isSelected) NavyPrimary else Color.White,
+                                border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) NavyPrimary else BorderSubtle),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.clickable { repo.selectChildProfile(child.childId) }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    ProfileAvatarView(
+                                        emoji = child.avatarEmoji,
+                                        imageUri = child.avatarImageUri,
+                                        size = 24.dp,
+                                        borderColor = if (isSelected) Color.White else BorderSubtle
+                                    )
+                                    Text(
+                                        text = "${child.name} · %${firstDev?.batteryPercent ?: 85}",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) Color.White else NavyDeep,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
                     }
                 }
-
                 val selectedChild = state.children.find { it.childId == state.childId } ?: state.children.first()
                 FullChildControlCard(
                     child = selectedChild,
                     state = state,
                     repo = repo,
-                    useTwoColumnsForTwoDevices = false, // 2 çocukta cihazlar dar sıkışma yapmaması için segmente sekme olarak sunulur
+                    useTwoColumnsForTwoDevices = state.children.size == 1,
                     onEditAvatar = { onEditChildAvatar(selectedChild) },
                     onOpenCountdown = { onOpenCountdown(selectedChild.childId) },
                     onOpenStudyMode = { onOpenStudyMode(selectedChild.childId) },
@@ -780,68 +762,6 @@ private fun MasterDashboardHomeContent(
                     onOpenRoutines = { onOpenRoutines(selectedChild.childId) },
                     onOpenVoiceMessage = { onOpenVoiceMessage(selectedChild.childId) }
                 )
-            }
-
-            else -> {
-                // 3 veya Daha Fazla Çocuk: Hızlı avatar seçim şeridi + Yatay kaydırılabilir HorizontalPager (sekme dönüşünde seçili çocuk korunur)
-                val initialPage = remember(state.children.size) {
-                    state.children.indexOfFirst { it.childId == state.childId }.coerceAtLeast(0)
-                }
-                val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { state.children.size })
-                val scope = rememberCoroutineScope()
-                LaunchedEffect(state.childId, state.children.size) {
-                    val idx = state.children.indexOfFirst { it.childId == state.childId }
-                    if (idx >= 0 && pagerState.currentPage != idx && !pagerState.isScrollInProgress) {
-                        pagerState.scrollToPage(idx)
-                    }
-                }
-                LaunchedEffect(pagerState.settledPage) {
-                    val target = state.children.getOrNull(pagerState.settledPage)
-                    if (target != null && target.childId != state.childId && !pagerState.isScrollInProgress) {
-                        repo.selectChildProfile(target.childId)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    state.children.forEachIndexed { idx, cp ->
-                        val isSel = pagerState.currentPage == idx
-                        Surface(
-                            color = if (isSel) NavyPrimary else Color.White,
-                            border = BorderStroke(1.dp, if (isSel) NavyPrimary else BorderSubtle),
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier.clickable {
-                                scope.launch { pagerState.animateScrollToPage(idx) }
-                                repo.selectChildProfile(cp.childId)
-                            }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                ProfileAvatarView(emoji = cp.avatarEmoji, imageUri = cp.avatarImageUri, size = 24.dp)
-                                Text(cp.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (isSel) Color.White else NavyDeep)
-                            }
-                        }
-                    }
-                }
-                HorizontalPager(state = pagerState, pageSpacing = 10.dp, modifier = Modifier.fillMaxWidth()) { pageIdx ->
-                    val cp = state.children[pageIdx]
-                    FullChildControlCard(
-                        child = cp,
-                        state = state,
-                        repo = repo,
-                        useTwoColumnsForTwoDevices = false,
-                        onEditAvatar = { onEditChildAvatar(cp) },
-                        onOpenCountdown = { onOpenCountdown(cp.childId) },
-                        onOpenStudyMode = { onOpenStudyMode(cp.childId) },
-                        onOpenAppControl = { onOpenAppControl(cp.childId) },
-                        onOpenRoutines = { onOpenRoutines(cp.childId) },
-                        onOpenVoiceMessage = { onOpenVoiceMessage(cp.childId) }
-                    )
-                }
             }
         }
     }
