@@ -12,6 +12,97 @@ enum class AgeGroup(val label: String) {
     TEEN_15_17("15-17 Yaş (Lise)")
 }
 
+const val DEFAULT_DAILY_LIMIT_MINUTES = 90
+
+enum class ScheduleActivityType(
+    val label: String,
+    val shortLabel: String,
+    val colorHex: Long,
+    val textOnColorHex: Long
+) {
+    FREE_TIME("Serbest Zaman", "Serbest", 0xFF10B981, 0xFFFFFFFF),
+    ONLINE_CLASS("Online Ders", "Online", 0xFF2563EB, 0xFFFFFFFF),
+    SCHOOL_TIME("Okul Saati", "Okul", 0xFF4F46E5, 0xFFFFFFFF),
+    SLEEP_TIME("Uyku Zamanı", "Uyku", 0xFF1E293B, 0xFFFFFFFF),
+    STUDY_TIME("Ders Çalışma", "Ders", 0xFF7C3AED, 0xFFFFFFFF),
+    HOMEWORK_TIME("Ödev Saati", "Ödev", 0xFFD97706, 0xFFFFFFFF),
+    BOOK_READING("Kitap Okuma", "Kitap", 0xFF0D9488, 0xFFFFFFFF)
+}
+
+data class ScheduleTimeSlot(
+    val slotId: String,
+    val label: String,
+    val startHour: Int,
+    val startMinute: Int,
+    val endHour: Int,
+    val endMinute: Int
+)
+
+data class WeeklyTimeSlotCell(
+    val dayOfWeek: Int, // 1=Pazartesi .. 7=Pazar
+    val slotId: String,
+    val activity: ScheduleActivityType = ScheduleActivityType.FREE_TIME
+)
+
+data class ActivityPermissionConfig(
+    val activity: ScheduleActivityType,
+    val allowedPackages: List<String> = emptyList(),
+    val allowedDomains: List<String> = emptyList()
+)
+
+val DEFAULT_WEEKLY_TIME_SLOTS: List<ScheduleTimeSlot> = listOf(
+    ScheduleTimeSlot("s1", "07-09", 7, 0, 9, 0),
+    ScheduleTimeSlot("s2", "09-12", 9, 0, 12, 0),
+    ScheduleTimeSlot("s3", "12-15", 12, 0, 15, 0),
+    ScheduleTimeSlot("s4", "15-18", 15, 0, 18, 0),
+    ScheduleTimeSlot("s5", "18-21", 18, 0, 21, 0),
+    ScheduleTimeSlot("s6", "21-07", 21, 0, 7, 0)
+)
+
+val DEFAULT_WEEKLY_GRID_CELLS: List<WeeklyTimeSlotCell> = (1..7).flatMap { day ->
+    DEFAULT_WEEKLY_TIME_SLOTS.map { slot ->
+        WeeklyTimeSlotCell(
+            dayOfWeek = day,
+            slotId = slot.slotId,
+            activity = if (slot.slotId == "s6") ScheduleActivityType.SLEEP_TIME else ScheduleActivityType.FREE_TIME
+        )
+    }
+}
+
+val DEFAULT_ACTIVITY_PERMISSIONS: List<ActivityPermissionConfig> = listOf(
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.ONLINE_CLASS,
+        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "derslig.com", "zoom.us", "meet.google.com")
+    ),
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.SCHOOL_TIME,
+        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tdk.gov.tr")
+    ),
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.SLEEP_TIME,
+        allowedDomains = emptyList()
+    ),
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.STUDY_TIME,
+        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tr.khanacademy.org", "derslig.com", "ogmmateryal.eba.gov.tr")
+    ),
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.HOMEWORK_TIME,
+        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tdk.gov.tr", "bilimgenc.tubitak.gov.tr")
+    ),
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.BOOK_READING,
+        allowedDomains = listOf("bilimgenc.tubitak.gov.tr", "tdk.gov.tr")
+    )
+)
+
+data class WeeklyScheduleGridConfig(
+    val timeSlots: List<ScheduleTimeSlot> = DEFAULT_WEEKLY_TIME_SLOTS,
+    val cells: List<WeeklyTimeSlotCell> = DEFAULT_WEEKLY_GRID_CELLS,
+    val activityPermissions: List<ActivityPermissionConfig> = DEFAULT_ACTIVITY_PERMISSIONS,
+    val updatedAt: Long = 0L
+)
+
 enum class SecurityLevel(
     val label: String,
     val description: String,
@@ -22,8 +113,8 @@ enum class SecurityLevel(
     val blockSocial: Boolean
 ) {
     STRICT("Sıkı", "90 dk limit • Sosyal medya & yetişkin engelli", 90, true, true, true, true),
-    BALANCED("Dengeli", "120 dk limit • Zararlı siteler engelli", 120, true, true, true, false),
-    LIGHT("Esnek", "180 dk limit • Temel güvenli internet", 180, true, true, false, false)
+    BALANCED("Dengeli", "90 dk limit • Zararlı siteler engelli", 90, true, true, true, false),
+    LIGHT("Esnek", "120 dk limit • Temel güvenli internet", 120, true, true, false, false)
 }
 
 enum class AudioDangerSensitivity(
@@ -33,8 +124,8 @@ enum class AudioDangerSensitivity(
     val description: String
 ) {
     OFF("Kapalı", "Kapalı", 999.0, "Ortam sesi analizi kapalı"),
-    BALANCED("Dengeli (Önerilen)", "Dengeli", 82.0, "~82 dB · Okul ve sokak için ideal"),
-    HIGH("Yüksek Hassasiyet", "Yüksek", 75.0, "~75 dB · Sessiz ortamlar için")
+    BALANCED("Dengeli (Önerilen)", "Dengeli", 86.0, "~86 dB · Dış ortam çığlık/arbede"),
+    HIGH("Yüksek Hassasiyet", "Yüksek", 85.0, "~85 dB · Hassas dış ortam")
 }
 
 enum class AppCategory(val label: String) {
@@ -586,7 +677,8 @@ data class ChildProfile(
     val autoLockSuppressed: Boolean = false,
     val isProtectionActive: Boolean = true,
     val isManualUnlocked: Boolean = false,
-    val dailyLimitMinutes: Int = 120,
+    val dailyLimitMinutes: Int = DEFAULT_DAILY_LIMIT_MINUTES,
+    val dailyLimitUpdatedAt: Long = 0L,
     val usedMinutesToday: Int = 0,
     val bonusMinutesToday: Int = 0,
     val countdownEndMessage: String = "Ekran molası zamanı",
@@ -608,6 +700,8 @@ data class ChildProfile(
     val schedules: List<ScheduleRule> = emptyList(),
     val weeklySchedules: List<WeeklyDaySchedule> = emptyList(),
     val schoolTimetable: List<SchoolClassEntry> = emptyList(),
+    val weeklyGrid: WeeklyScheduleGridConfig = WeeklyScheduleGridConfig(),
+    val activeScheduleActivity: ScheduleActivityType = ScheduleActivityType.FREE_TIME,
     val rewardApps: List<RewardAppRule> = emptyList(),
     val childGoals: List<ChildGoal> = emptyList(),
     val maarifRewardMinutes: Int = 15,
@@ -686,7 +780,8 @@ data class GuardianUiState(
     val countdownElapsedDeadlineMs: Long = 0L,
     val countdownRemainingSeconds: Int = 0,
     val countdownEndMessage: String = "Ekran molası zamanı",
-    val dailyLimitMinutes: Int = 120,
+    val dailyLimitMinutes: Int = DEFAULT_DAILY_LIMIT_MINUTES,
+    val dailyLimitUpdatedAt: Long = 0L,
     val usedMinutesToday: Int = 0,
     val bonusMinutesToday: Int = 0,
     // v3.6.0: Çocuk bazlı ortak ekran süresi havuzu & günlük ödül takibi
@@ -712,6 +807,8 @@ data class GuardianUiState(
     val schedules: List<ScheduleRule> = emptyList(),
     val weeklySchedules: List<WeeklyDaySchedule> = emptyList(),
     val schoolTimetable: List<SchoolClassEntry> = emptyList(),
+    val weeklyGrid: WeeklyScheduleGridConfig = WeeklyScheduleGridConfig(),
+    val activeScheduleActivity: ScheduleActivityType = ScheduleActivityType.FREE_TIME,
     val eyeRestReminderVisible: Boolean = false,
 
     // Uygulamalar, Ödül Uygulamaları & Web
@@ -740,6 +837,8 @@ data class GuardianUiState(
     // Aktiviteler, Zaman Grafikleri & Risk Uyarıları
     val activityLogs: List<ActivityLog> = emptyList(),
     val riskAlerts: List<RiskAlert> = emptyList(),
+    val clearedAlertTimestampMs: Long = 0L,
+    val deletedAlertIds: List<String> = emptyList(),
     val dailyCategoryUsage: Map<String, CategoryUsageRecord> = emptyMap(),
 
     // Ödül, Ceza, Hedefler & Maarif Günlük Görev Kilidi

@@ -181,14 +181,51 @@ fun UnifiedChildProtectionScreen(
         color = Color(0xFFF6FBF9),
         modifier = Modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Box(modifier = Modifier.fillMaxSize().imePadding()) {
+            // Sağ üstte kalıcı "Veli Girişi (PIN)" butonu -> sunucusuz yerel Veli Yönetimini açar
+            if (!lockedMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopEnd)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = Color(state.activeScheduleActivity.colorHex).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(state.activeScheduleActivity.colorHex)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "🕒 ${state.activeScheduleActivity.label}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NavyPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                    Button(
+                        onClick = onRequestParentLogin,
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Veli Girişi (PIN)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 border = BorderStroke(
@@ -253,12 +290,12 @@ fun UnifiedChildProtectionScreen(
                         text = when {
                             lockedMode -> "🔒 Ekran Kilitli"
                             !protectionOn -> "✅ Serbest Mod (Kullanıma Açık)"
-                            else -> "🛡️ Koruma Aktif"
+                            else -> "🛡️ ${state.activeScheduleActivity.label} · Kalan ${state.remainingMinutes} dk"
                         },
                         bgColor = when {
                             lockedMode -> AlertRed
                             !protectionOn -> TealSecondary
-                            else -> SafeGreen
+                            else -> Color(state.activeScheduleActivity.colorHex)
                         },
                         textColor = Color.White
                     )
@@ -439,6 +476,80 @@ fun UnifiedChildProtectionScreen(
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun ChildLocalAppRulesTab(
+    state: GuardianUiState,
+    repo: GuardianRepository,
+    modifier: Modifier = Modifier
+) {
+    var query by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val filtered = remember(state.appRules, query) {
+        val q = query.trim()
+        if (q.isBlank()) state.appRules
+        else state.appRules.filter { it.appName.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true) }
+    }
+    Column(
+        modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Uygulama ara...", fontSize = 12.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { feedback = repo.setAllAppsBlocked(false).second },
+                colors = ButtonDefaults.buttonColors(containerColor = SafeGreen, contentColor = Color.White),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f).height(38.dp)
+            ) { Text("Tümünü Aç", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { feedback = repo.setAllAppsBlocked(true).second },
+                colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f).height(38.dp)
+            ) { Text("Tümünü Kapat", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+        }
+        feedback?.let { msg ->
+            Text("✅ $msg", fontSize = 11.sp, color = SafeGreen, fontWeight = FontWeight.SemiBold)
+        }
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(filtered, key = { it.packageName }) { rule ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rule.appName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NavyPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (rule.isBlocked) "Kalıcı Yasaklı" else "Serbest Zaman Açık · Bugün ${rule.usedMinutesToday} dk",
+                                fontSize = 10.5.sp,
+                                color = if (rule.isBlocked) AlertRed else MutedText
+                            )
+                        }
+                        Switch(
+                            checked = !rule.isBlocked,
+                            onCheckedChange = { repo.toggleAppBlocked(rule.packageName) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -469,6 +580,7 @@ private fun ChildParentAdminConsole(
     val context = LocalContext.current
     val installedName = remember(context) { OtaUpdateManager.currentVersionName(context).ifBlank { "1.2.1" } }
     val installedCode = remember(context) { OtaUpdateManager.currentVersionCode(context) }
+    var selectedLocalTab by remember { mutableIntStateOf(0) } // 0: Haftalık Program & 90 Dk, 1: Uygulama İzinleri, 2: Sistem & Güncelleme
     var showChildAlertsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -489,7 +601,7 @@ private fun ChildParentAdminConsole(
                         )
                         Column {
                             Text(
-                                "Veli İzin & Güncelleme Paneli",
+                                "Yerel Veli Yönetimi",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 14.5.sp,
                                 maxLines = 1,
@@ -514,7 +626,7 @@ private fun ChildParentAdminConsole(
                     TextButton(onClick = onLockConsole) {
                         Icon(Icons.Default.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Gizle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Kapat", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -529,48 +641,92 @@ private fun ChildParentAdminConsole(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            Surface(
-                color = Color.White,
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(14.dp)
+            // 3 Sekmeli Çift Yönetim Çubuğu: Haftalık Program & 90 Dk | Uygulamalar | İzin & Güncelleme
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        LicenseStatusBanner(repo = repo, onClick = {})
-                        Text(
-                            text = if (state.serverConnected) "Bağlantı Aktif • ${state.thisDeviceName}" else "Bağlantı Bekleniyor • ${state.thisDeviceName}",
-                            fontSize = 11.sp,
-                            color = MutedText
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onTriggerUpdate,
+                listOf(
+                    0 to "📅 Program & 90 Dk",
+                    1 to "📱 Uygulamalar",
+                    2 to "🛡️ İzinler"
+                ).forEach { (idx, title) ->
+                    val sel = selectedLocalTab == idx
+                    Surface(
+                        color = if (sel) NavyPrimary else Color.White,
+                        border = BorderStroke(1.dp, if (sel) NavyPrimary else BorderSubtle),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.weight(1f).clickable { selectedLocalTab = idx }
                     ) {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (state.availableUpdate != null) AmberGold else NavyPrimary)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            if (state.availableUpdate != null) "Güncelle" else "Güncelleme",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NavyPrimary
-                        )
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                            Text(
+                                text = title,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) Color.White else NavyPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
 
-            ChildProtectionTab(state, repo)
+            when (selectedLocalTab) {
+                0 -> com.yazili.cocuktakip.ui.components.UnifiedWeeklyScheduleGridSection(
+                    state = state,
+                    repo = repo,
+                    modifier = Modifier.weight(1f)
+                )
+                1 -> ChildLocalAppRulesTab(
+                    state = state,
+                    repo = repo,
+                    modifier = Modifier.weight(1f)
+                )
+                else -> {
+                    Surface(
+                        color = Color.White,
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                LicenseStatusBanner(repo = repo, onClick = {})
+                                Text(
+                                    text = if (state.serverConnected) "Bağlantı Aktif • ${state.thisDeviceName}" else "Çevrimdışı / Yerel LWW Kayıt",
+                                    fontSize = 11.sp,
+                                    color = MutedText
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onTriggerUpdate,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (state.availableUpdate != null) AmberGold else NavyPrimary)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (state.availableUpdate != null) "Güncelle" else "Güncelleme",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NavyPrimary
+                                )
+                            }
+                        }
+                    }
+                    ChildProtectionTab(state, repo)
+                }
+            }
         }
     }
 

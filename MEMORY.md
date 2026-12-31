@@ -1,8 +1,23 @@
-# EvlatGüvende v1.2.1 (Yapı 51) — Kullanıcı Dostu Tek-Ekran Paneller & Ultra-Minimalist Çocuk İzin Konsolu
+# EvlatGüvende v1.2.2 (Yapı 52) — Tek APK Çift Yönetim, Özgür Ana Ekran & Birleşik Haftalık Program Tablosu
 
 ## Proje Özeti ve Teknoloji Yığını:
 - **Otomatik Dağıtım Onayı:** Kullanıcı, doğrulanan güncellemelerde `git add -A`, `git commit`, `git push origin HEAD:main` ve `.\deploy-hf.ps1` adımlarının onay beklemeden otomatik yürütülmesini kalıcı olarak onaylamıştır (30 Aralık 2026).
-- **Nihai Sürüm:** `1.2.1` (`versionCode = 51`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b51.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.2` (`versionCode = 52`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b52.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.2 (Yapı 52 — 31 Aralık 2026) Tek APK Çift Yönetim & Birleşik Program Revizyonu:**
+  1. **Tek APK Çift Yönetim Modu (`ChildDashboardScreen.kt`, `WeeklyScheduleGridComponents.kt`, `GuardianRepository.kt`):**
+     - Uzaktan Veli Paneli'ne ek olarak çocuk cihazı ana ekranının sağ üstünde **"Veli Girişi (PIN)"** butonu eklendi; doğru PIN ile sunucuya gerek kalmadan doğrudan cihazda **Yerel Veli Yönetimi** (*Program & 90 Dk*, *Uygulamalar*, *İzinler & Güncelleme* + *Bildirimler*) açılır ve değişiklikler LWW (`updatedAt`) ile yerel hafızaya ve sunucuya işlenir.
+  2. **Özgür Telefon Kullanımı (Kiosk Kilidi Yok) & 2 Net Uygulama Kuralı (`Models.kt`, `WellbeingCalculator.kt`, `GuardianRepository.kt`, `GuardianMonitorService.kt`, `MainActivity.kt`):**
+     - Çocuk normal Android ana ekranını özgürce kullanır; normal saat dilimleri veya uyku/ders saati cihazı kiosk kilidine hapsetmez (yalnız yasaklı uygulama açılırsa Ana Ekrana dön + uyarı gösterilir).
+     - **Kural 1 (`FREE_TIME` / Serbest Zaman):** Kalıcı olarak yasaklanmış (`isBlocked`) uygulamalar dışındaki tüm uygulamalar açıktır ve günlük kullanım süresi işler.
+     - **Kural 2 (Diğer Tüm Dilimler — `ONLINE_CLASS`, `SCHOOL_TIME`, `SLEEP_TIME`, `STUDY_TIME`, `HOMEWORK_TIME`, `BOOK_READING`):** Tüm uygulamalar otomatik kısıtlanır; yalnızca velinin o etkinlik (`ActivityPermissionConfig`) için izin verdiği uygulama ve web siteleri açılır.
+  3. **Tek Ekran Renk Kodlu Haftalık Çalışma Programı Tablosu (`WeeklyScheduleGridComponents.kt`, `ParentDashboardScreen.kt`, `ParentRedesignScreens.kt`):**
+     - Eski ayrı *Ders Modu*, *Uyku Rutini*, *Okul Rutini*, *Kilit Rutinleri* ve *Ders & Ödev* ekranları kaldırıldı; yerine dikey kaydırmasız `Pzt–Paz` × 6 saat dilimli (`07-09`, `09-12`, `12-15`, `15-18`, `18-21`, `21-07`) renk kodlu matris, saat/hücre/izin düzenleme diyalogları ve **"Hafta İçi Bloğu Uygula" / "Hafta Sonu Bloğu Uygula"** toplu butonları getirildi.
+  4. **Ortak 90 Dakika Günlük Süre & `00:00` Otomatik Yenileme (`Models.kt`, `GuardianRepository.kt`, `server/server.js`):**
+     - Varsayılan günlük kullanım süresi `DEFAULT_DAILY_LIMIT_MINUTES = 90` (`STRICT = 90`, `BALANCED = 90`) olarak belirlendi; hem uzaktan hem yerel veli paneline `-15 dk / +15 dk` anlık ayar düğmeleri eklendi; `00:00` (`performDailyResetIfNeeded`) sıfırlamasında kullanılan süre sıfırlanıp bakiye tekrar `90 dk` yapılır.
+  5. **Dış Ortam Ses Filtresi, Yorum Hariç İçerik Denetimi & Kalıcı Bildirim Temizleme (`AudioDangerAnalyzer.kt`, `AudioDangerMonitorService.kt`, `WellbeingCalculator.kt`, `GuardianAccessibilityService.kt`, `GuardianRepository.kt`):**
+     - `AudioManager.isMusicActive` (veya arama/medya) aktifken ses analizi tamamen duraklatılır (`SILENT_OR_SAFE`); yalnızca dış ortamdan gelen `~85–86 dB` ve `>= 3.0 sn` (`REQUIRED_ACTIVE_IN_WINDOW_MS = 3_000L`) çığlık/arbede uyarısı iletilir.
+     - `ContentInspectionFilter` YouTube/sosyal medya yorum ve yanıt konteynerlerini atlar; yalnızca çocuğun bizzat yazdığı `EditText` metinleri ve izlediği ana video/sayfa başlığı taranır.
+     - `deleteRiskAlert`, `clearAllRiskAlerts` (`clearedAlertTimestampMs`, `deletedAlertIds` + `NotificationManager.cancelAll()`) sayesinde temizlenen bildirimler bir daha geri gelmez.
 - **v1.2.1 (Yapı 51 — 30 Aralık 2026) Kullanıcı Dostu Tek-Ekran Revizyonu (Özellik Kaybı Sıfır):**
   1. **Veli Ana Ekranı Kesilme Çözümü (`ParentDashboardScreen.kt`):** Çok çocukta tek satır kompakt avatar hapları + tam kontrol kartında uyarlanabilir kaydırma güvenliği ile `Canlı Seslen`, `Sesli Mesaj`, `Uyku/Okul` ve `Tehlikeli Ses Algılama` asla alttan kesilmez.
   2. **2 Sekmeli Sade Uyku ve Okul Rutini (`ParentRedesignScreens.kt`):** `🌙 Uyku` (Hafta İçi + Hafta Sonu ayrı saatler) ve `🏫 Okul` üst kartları altında **🛡️ Kilit Rutinleri** (*Hafta İçi*, *Hafta Sonu*, *Tüm Hafta*, *Özel Gün Pzt..Paz* + 7 gün durum noktaları) ve **📚 Ders & Ödev** (tüm kayıtlar `LazyColumn`, `Düzenle`/`Sil`, grup+gün seçici `+ Yeni Ekle`) sekmeleri.

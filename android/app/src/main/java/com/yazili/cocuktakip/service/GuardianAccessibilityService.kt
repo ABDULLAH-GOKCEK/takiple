@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.yazili.cocuktakip.data.ContentInspectionFilter
 import com.yazili.cocuktakip.data.GuardianRepository
 import com.yazili.cocuktakip.data.RiskAnalyzer
 import com.yazili.cocuktakip.model.ActivityType
@@ -256,31 +257,23 @@ class GuardianAccessibilityService : AccessibilityService() {
                     )
                 } else if (!curAfter.isDeviceLocked) {
                     OverlayLockManager.noteHomeRedirect(pkg)
-                    if (curAfter.eduRedirectGateActive) {
-                        val redirectIntent = Intent(this, com.yazili.cocuktakip.MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                        }
-                        startActivity(redirectIntent)
-                    } else {
-                        val studyActive = repo.isStudyOrSchoolModeActive(curAfter) || (reason?.startsWith("Okul") == true)
-                        if (!studyActive) {
-                            repo.reportBlockedAppAttempt(pkg, reason ?: "Yasaklı uygulama")
-                        }
-                        performGlobalAction(GLOBAL_ACTION_HOME)
-                        OverlayLockManager.showSmartAppWarning(
-                            this,
-                            if (studyActive) "🏫 Okul / Ders Modu Aktif" else "Uygulama Kısıtlaması",
-                            reason ?: "Bu uygulama erişimi veliniz tarafından yasaklanmıştır."
-                        )
+                    val studyActive = repo.isStudyOrSchoolModeActive(curAfter) || (reason?.startsWith("Okul") == true)
+                    if (!studyActive) {
+                        repo.reportBlockedAppAttempt(pkg, reason ?: "Yasaklı uygulama")
                     }
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    OverlayLockManager.showSmartAppWarning(
+                        this,
+                        if (studyActive) "⏳ ${curAfter.activeScheduleActivity.label} Aktif" else "Uygulama Kısıtlaması",
+                        reason ?: "Bu uygulama erişimi veliniz tarafından yasaklanmıştır."
+                    )
                 }
                 return
             }
         }
 
-        // 2. Tarayıcı URL ve Video Başlığı / Arama Analizi (2.5 saniyede bir throttle)
-        // Ders Odaklanma Modundayken yalnızca ön plandaki gerçek pencere değişikliklerini analiz et;
-        // klavye/sistem yazım olayları veya arka plan pencerelerinden sahte bildirim üretme.
+        // 2. Tarayıcı URL, İzlenen Ana Video Başlığı ve Çocuğun Bizzat Yazdığı Metin (EditText) Analizi
+        // YouTube / sosyal medya yorum alanları kesinlikle hariç tutulur.
         val now = System.currentTimeMillis()
         if (now - lastAnalyzeTimeMs < 2500L) return
         if (!repo.isScreenActivelyInUse()) return
@@ -292,6 +285,22 @@ class GuardianAccessibilityService : AccessibilityService() {
 
         val root = rootInActiveWindow ?: return
         val captured = StringBuilder()
+
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+            ContentInspectionFilter.isUserTypedInputEvent(
+                event.eventType,
+                event.className,
+                event.source?.isEditable == true
+            )
+        ) {
+            val typed = event.text?.joinToString(" ")?.trim().orEmpty()
+            if (typed.length > 5 && typed.hashCode() != lastAnalyzedHash) {
+                lastAnalyzedHash = typed.hashCode()
+                lastAnalyzeTimeMs = now
+                repo.recordObservedContent(ActivityType.CONVERSATION, "Yazılan / Aranan Metin", typed, pkg, fromForegroundUser = true)
+                return
+            }
+        }
 
         if (pkg in browserPackages) {
             collectUrlAndTitle(root, captured, maxNodes = 40)
@@ -322,7 +331,8 @@ class GuardianAccessibilityService : AccessibilityService() {
                 }
             }
         } else if (!studyActiveNow && pkg in videoPackages) {
-            collectVisibleTexts(root, captured, maxNodes = 25)
+            // Sadece izlenen ana video başlığı/linki taranır; yorum bölümü ve yanıtlar atlanır.
+            collectMainWatchedContentTexts(root, captured, maxNodes = 20, maxChars = 180)
             val text = captured.toString().trim()
             if (text.length > 5 && text.hashCode() != lastAnalyzedHash) {
                 lastAnalyzedHash = text.hashCode()
@@ -333,25 +343,26 @@ class GuardianAccessibilityService : AccessibilityService() {
                 it.packageName == pkg && (it.category == AppCategory.GAME || it.category == AppCategory.SOCIAL || it.category == AppCategory.COMMUNICATION)
             })
         ) {
-            collectVisibleTexts(root, captured, maxNodes = 40, maxChars = 420)
+            // Sosyal/oyun uygulamalarında sadece ana başlıklar & çocuğun yazdığı alanlar alınır; yorum akışı atlanır.
+            collectMainWatchedContentTexts(root, captured, maxNodes = 25, maxChars = 240)
             val text = captured.toString().trim()
             if (text.length > 5 && text.hashCode() != lastAnalyzedHash) {
                 lastAnalyzedHash = text.hashCode()
                 lastAnalyzeTimeMs = now
                 repo.recordObservedContent(ActivityType.CONVERSATION, "Oyun / Sosyal Sohbet ($pkg)", text, pkg, fromForegroundUser = true)
             }
-        } else if (!studyActiveNow && event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-            val typed = event.text?.joinToString(" ")?.trim().orEmpty()
-            if (typed.length > 6 && typed.hashCode() != lastAnalyzedHash) {
-                lastAnalyzedHash = typed.hashCode()
-                lastAnalyzeTimeMs = now
-                repo.recordObservedContent(ActivityType.CONVERSATION, "Yazılan / Aranan Metin", typed, pkg, fromForegroundUser = true)
-            }
         }
     }
 
     private fun collectUrlAndTitle(node: AccessibilityNodeInfo?, out: StringBuilder, maxNodes: Int) {
         if (node == null || out.length > 260) return
+        if (ContentInspectionFilter.isCommentOrReplyContainer(
+                node.viewIdResourceName,
+                node.contentDescription?.toString()
+            )
+        ) {
+            return
+        }
         val id = node.viewIdResourceName.orEmpty().lowercase()
         val text = node.text?.toString().orEmpty()
         if (text.isNotBlank() && (id.contains("url") || id.contains("address") || id.contains("search") || id.contains("title"))) {
@@ -360,6 +371,30 @@ class GuardianAccessibilityService : AccessibilityService() {
         val limit = minOf(node.childCount, maxNodes)
         for (i in 0 until limit) {
             collectUrlAndTitle(node.getChild(i), out, maxNodes)
+        }
+    }
+
+    private fun collectMainWatchedContentTexts(node: AccessibilityNodeInfo?, out: StringBuilder, maxNodes: Int, maxChars: Int = 200) {
+        if (node == null || out.length > maxChars) return
+        val vid = node.viewIdResourceName.orEmpty().lowercase()
+        val desc = node.contentDescription?.toString()
+        if (ContentInspectionFilter.isCommentOrReplyContainer(vid, desc)) {
+            return
+        }
+        val text = node.text?.toString().orEmpty()
+        val isTypedOrTitle = node.isEditable ||
+            vid.contains("title") ||
+            vid.contains("player") ||
+            vid.contains("channel") ||
+            vid.contains("search") ||
+            vid.contains("input") ||
+            vid.contains("watch")
+        if (text.length in 3..120 && (isTypedOrTitle || vid.isBlank())) {
+            out.append(text).append(" | ")
+        }
+        val limit = minOf(node.childCount, maxNodes)
+        for (i in 0 until limit) {
+            collectMainWatchedContentTexts(node.getChild(i), out, maxNodes, maxChars)
         }
     }
 

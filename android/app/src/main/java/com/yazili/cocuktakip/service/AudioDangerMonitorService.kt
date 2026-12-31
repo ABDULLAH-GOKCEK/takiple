@@ -166,13 +166,22 @@ class AudioDangerMonitorService : Service() {
 
                     val actualSlice = if (readCount == frame.size) frame else frame.copyOf(readCount)
                     val actualDurationMs = ((readCount * 1000L) / sampleRate).coerceAtLeast(20L)
-                    val musicPlaying = runCatching { am.isMusicActive }.getOrDefault(false)
+                    val musicPlaying = runCatching {
+                        am.isMusicActive ||
+                            am.mode == AudioManager.MODE_IN_CALL ||
+                            am.mode == AudioManager.MODE_IN_COMMUNICATION
+                    }.getOrDefault(false)
+                    if (musicPlaying) {
+                        analyzer.resetWindow()
+                        Thread.sleep(400L)
+                        continue
+                    }
 
                     val result = analyzer.processFrame(
                         samples = actualSlice,
                         nowMs = System.currentTimeMillis(),
                         sensitivity = st.audioDangerSensitivity,
-                        isMusicActive = musicPlaying,
+                        isMusicActive = false,
                         isSpeechOrRecorderBusy = false,
                         frameDurationMs = actualDurationMs
                     )

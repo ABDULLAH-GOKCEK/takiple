@@ -310,7 +310,10 @@ class GuardianCoreTest {
         assertEquals(90, SecurityLevel.STRICT.defaultDailyLimit)
         assertTrue(SecurityLevel.STRICT.blockSocial)
         assertFalse(SecurityLevel.BALANCED.blockSocial)
-        assertEquals(180, SecurityLevel.LIGHT.defaultDailyLimit)
+        assertEquals(90, SecurityLevel.BALANCED.defaultDailyLimit)
+        assertEquals(120, SecurityLevel.LIGHT.defaultDailyLimit)
+        assertEquals(90, DEFAULT_DAILY_LIMIT_MINUTES)
+        assertEquals(90, state.dailyLimitMinutes)
     }
 
     @Test
@@ -1105,7 +1108,7 @@ class GuardianCoreTest {
         }
         assertFalse(tvAlarm)
 
-        // 3. Medya acikken (isMusicActive == true) ~87.5 dB oyun sesi -> +12 dB baskilama (82+12=94 dB) eler (FALSE)
+        // 3. Medya acikken (isMusicActive == true) oyun/video sesi sirasinda tespit DURAKLATILIR (SILENT_OR_SAFE, alarm FALSE)
         val gameAnalyzer = AudioDangerAnalyzer()
         t = 3_000_000L
         var gameAlarm = false
@@ -1115,8 +1118,9 @@ class GuardianCoreTest {
             t += 100L
         }
         assertFalse(gameAlarm)
+        assertEquals(999.0, AudioDangerAnalyzer.effectiveThresholdDb(AudioDangerSensitivity.BALANCED, isMusicActive = true), 0.1)
 
-        // 4. Gercek 3 sn yuksek frekansli ciglik (2100 Hz, ~87.5 dB, isMusicActive == false) -> ONAYLAR (TRUE)
+        // 4. Gercek 3 sn (~86-88 dB) dis ortam cigligi (2100 Hz, isMusicActive == false) -> ONAYLAR (TRUE)
         val screamAnalyzer = AudioDangerAnalyzer()
         t = 4_000_000L
         var confirmed = false
@@ -1134,5 +1138,145 @@ class GuardianCoreTest {
             screamAnalyzer.processFrame(screamFrame, t + 60_000L, AudioDangerSensitivity.BALANCED, isMusicActive = false)
         )
         assertFalse(GuardianRepository.isAudioDangerCooldownActive(screamAnalyzer.cooldownUntilMs, t + 305_000L))
+    }
+
+    @Test
+    fun `v122 weekly schedule two-rule policy comment exclusion and b52 OTA gate work cleanly`() {
+        val grid = WeeklyScheduleGridConfig(
+            cells = DEFAULT_WEEKLY_GRID_CELLS.map { c ->
+                when {
+                    c.dayOfWeek == 1 && c.slotId == "s2" -> c.copy(activity = ScheduleActivityType.ONLINE_CLASS)
+                    c.dayOfWeek == 1 && c.slotId == "s5" -> c.copy(activity = ScheduleActivityType.FREE_TIME)
+                    else -> c
+                }
+            },
+            activityPermissions = listOf(
+                ActivityPermissionConfig(
+                    activity = ScheduleActivityType.ONLINE_CLASS,
+                    allowedPackages = listOf("us.zoom.videomeetings"),
+                    allowedDomains = listOf("eba.gov.tr")
+                )
+            )
+        )
+        assertEquals(ScheduleActivityType.ONLINE_CLASS, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 1, hourOfDay = 10, minute = 15))
+        assertEquals(ScheduleActivityType.FREE_TIME, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 1, hourOfDay = 19, minute = 30))
+
+        val childState = GuardianUiState(
+            role = DeviceRole.CHILD,
+            childActivated = true,
+            isProtectionActive = true,
+            weeklyGrid = grid,
+            dailyLimitMinutes = 90
+        )
+        val blockedGameRule = AppRule("com.roblox.client", "Roblox", AppCategory.GAME, isBlocked = true)
+        val openGameRule = AppRule("com.supercell.brawlstars", "Brawl Stars", AppCategory.GAME, isBlocked = false)
+        val zoomRule = AppRule("us.zoom.videomeetings", "Zoom", AppCategory.EDUCATION, isBlocked = false)
+
+        // Kural 1 (Serbest Zaman): Yasakli oyun kapali, yasakli olmayan acik
+        assertTrue(
+            PolicyEvaluator.evaluateAppAccess(
+                state = childState,
+                rule = blockedGameRule,
+                packageName = "com.roblox.client",
+                isEssentialSystem = false,
+                isOtaAllowed = false,
+                isSchoolWhitelisted = false,
+                isBrowser = false,
+                isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false,
+                scheduleBlockingSchool = false,
+                currentSlotActivity = ScheduleActivityType.FREE_TIME
+            ).blocked
+        )
+        assertFalse(
+            PolicyEvaluator.evaluateAppAccess(
+                state = childState,
+                rule = openGameRule,
+                packageName = "com.supercell.brawlstars",
+                isEssentialSystem = false,
+                isOtaAllowed = false,
+                isSchoolWhitelisted = false,
+                isBrowser = false,
+                isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false,
+                scheduleBlockingSchool = false,
+                currentSlotActivity = ScheduleActivityType.FREE_TIME
+            ).blocked
+        )
+
+        // Kural 2 (Online Ders): Oyun kapatilir, yalnizca izinli uygulama (Zoom) acilir
+        assertTrue(
+            PolicyEvaluator.evaluateAppAccess(
+                state = childState,
+                rule = openGameRule,
+                packageName = "com.supercell.brawlstars",
+                isEssentialSystem = false,
+                isOtaAllowed = false,
+                isSchoolWhitelisted = false,
+                isBrowser = false,
+                isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false,
+                scheduleBlockingSchool = false,
+                currentSlotActivity = ScheduleActivityType.ONLINE_CLASS
+            ).blocked
+        )
+        assertFalse(
+            PolicyEvaluator.evaluateAppAccess(
+                state = childState,
+                rule = zoomRule,
+                packageName = "us.zoom.videomeetings",
+                isEssentialSystem = false,
+                isOtaAllowed = false,
+                isSchoolWhitelisted = false,
+                isBrowser = false,
+                isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false,
+                scheduleBlockingSchool = false,
+                currentSlotActivity = ScheduleActivityType.ONLINE_CLASS
+            ).blocked
+        )
+
+        // YouTube / sosyal medya yorum konteyneri haric tutulur; EditText kullanici yazisi incelenir
+        assertTrue(
+            com.yazili.cocuktakip.data.ContentInspectionFilter.isCommentOrReplyContainer(
+                "com.google.android.youtube:id/comment_thread",
+                "Yorumlar bölümü"
+            )
+        )
+        assertFalse(
+            com.yazili.cocuktakip.data.ContentInspectionFilter.isCommentOrReplyContainer(
+                "com.google.android.youtube:id/watch_player",
+                "Ana video"
+            )
+        )
+        assertTrue(
+            com.yazili.cocuktakip.data.ContentInspectionFilter.isUserTypedInputEvent(
+                0,
+                "android.widget.EditText",
+                isEditable = true
+            )
+        )
+
+        // Yapı 51 -> Yapı 52 (v1.2.2) OTA sunumu
+        assertTrue(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 52L,
+                currentCode = 51L,
+                remoteName = "1.2.2",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b52.apk",
+                currentName = "1.2.1"
+            )
+        )
+        assertFalse(
+            OtaUpdateManager.shouldOfferUpdate(
+                remoteCode = 52L,
+                currentCode = 52L,
+                remoteName = "1.2.2",
+                apkAvailable = true,
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b52.apk",
+                currentName = "1.2.2"
+            )
+        )
     }
 }

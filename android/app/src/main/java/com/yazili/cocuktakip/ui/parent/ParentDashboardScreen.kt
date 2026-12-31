@@ -48,8 +48,7 @@ import kotlinx.coroutines.launch
 
 private enum class ParentSubScreen {
     APP_CONTROL,
-    STUDY_MODE,
-    ROUTINES
+    WEEKLY_SCHEDULE
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -101,18 +100,14 @@ fun ParentDashboardScreen(
         }
     }
 
-    // Tam ekran alt sayfalar (2: Uygulama Aç/Kapa, 3: Ders Modu, 4: Uyku & Okul Rutini)
+    // Tam ekran alt sayfalar (2: Uygulama Aç/Kapa, 3: Tek Ekran Haftalık Çalışma Programı)
     when (activeSubScreen) {
         ParentSubScreen.APP_CONTROL -> {
             ParentAppControlSubScreen(state = state, repo = repo, onBack = { activeSubScreen = null })
             return
         }
-        ParentSubScreen.STUDY_MODE -> {
-            ParentStudyModeSubScreen(state = state, repo = repo, onBack = { activeSubScreen = null })
-            return
-        }
-        ParentSubScreen.ROUTINES -> {
-            ParentSleepAndSchoolRoutineSubScreen(state = state, repo = repo, onBack = { activeSubScreen = null })
+        ParentSubScreen.WEEKLY_SCHEDULE -> {
+            com.yazili.cocuktakip.ui.components.ParentWeeklyScheduleSubScreen(state = state, repo = repo, onBack = { activeSubScreen = null })
             return
         }
         null -> Unit
@@ -190,17 +185,13 @@ fun ParentDashboardScreen(
                         repo.selectChildProfile(cId)
                         countdownTargetChildId = cId
                     },
-                    onOpenStudyMode = { cId ->
+                    onOpenWeeklySchedule = { cId ->
                         repo.selectChildProfile(cId)
-                        activeSubScreen = ParentSubScreen.STUDY_MODE
+                        activeSubScreen = ParentSubScreen.WEEKLY_SCHEDULE
                     },
                     onOpenAppControl = { cId ->
                         repo.selectChildProfile(cId)
                         activeSubScreen = ParentSubScreen.APP_CONTROL
-                    },
-                    onOpenRoutines = { cId ->
-                        repo.selectChildProfile(cId)
-                        activeSubScreen = ParentSubScreen.ROUTINES
                     },
                     onOpenVoiceMessage = { cId ->
                         repo.selectChildProfile(cId)
@@ -508,9 +499,8 @@ private fun MasterDashboardHomeContent(
     onAddChildManual: () -> Unit,
     onEditChildAvatar: (ChildProfile) -> Unit,
     onOpenCountdown: (String) -> Unit,
-    onOpenStudyMode: (String) -> Unit,
+    onOpenWeeklySchedule: (String) -> Unit,
     onOpenAppControl: (String) -> Unit,
-    onOpenRoutines: (String) -> Unit,
     onOpenVoiceMessage: (String) -> Unit
 ) {
     val activeDev = state.childDevices.find { it.deviceId == state.selectedDeviceId } ?: state.childDevices.firstOrNull()
@@ -703,9 +693,8 @@ private fun MasterDashboardHomeContent(
                     useTwoColumnsForTwoDevices = true,
                     onEditAvatar = { onEditChildAvatar(child) },
                     onOpenCountdown = { onOpenCountdown(child.childId) },
-                    onOpenStudyMode = { onOpenStudyMode(child.childId) },
+                    onOpenWeeklySchedule = { onOpenWeeklySchedule(child.childId) },
                     onOpenAppControl = { onOpenAppControl(child.childId) },
-                    onOpenRoutines = { onOpenRoutines(child.childId) },
                     onOpenVoiceMessage = { onOpenVoiceMessage(child.childId) }
                 )
             }
@@ -757,9 +746,8 @@ private fun MasterDashboardHomeContent(
                     useTwoColumnsForTwoDevices = state.children.size == 1,
                     onEditAvatar = { onEditChildAvatar(selectedChild) },
                     onOpenCountdown = { onOpenCountdown(selectedChild.childId) },
-                    onOpenStudyMode = { onOpenStudyMode(selectedChild.childId) },
+                    onOpenWeeklySchedule = { onOpenWeeklySchedule(selectedChild.childId) },
                     onOpenAppControl = { onOpenAppControl(selectedChild.childId) },
-                    onOpenRoutines = { onOpenRoutines(selectedChild.childId) },
                     onOpenVoiceMessage = { onOpenVoiceMessage(selectedChild.childId) }
                 )
             }
@@ -775,9 +763,8 @@ private fun FullChildControlCard(
     useTwoColumnsForTwoDevices: Boolean,
     onEditAvatar: () -> Unit,
     onOpenCountdown: () -> Unit,
-    onOpenStudyMode: () -> Unit,
+    onOpenWeeklySchedule: () -> Unit,
     onOpenAppControl: () -> Unit,
-    onOpenRoutines: () -> Unit,
     onOpenVoiceMessage: () -> Unit
 ) {
     val devices = child.devices.ifEmpty {
@@ -848,14 +835,24 @@ private fun FullChildControlCard(
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Kalan: $remFormatted", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyPrimary)
                     Spacer(modifier = Modifier.height(3.dp))
-                    Button(
-                        onClick = { repo.addMinutesQuickForChild(child.childId, 15) },
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(30.dp)
-                    ) {
-                        Text("+15 dk", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = { repo.adjustDailyLimitMinutes(-15) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("-15 dk", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = AlertRed)
+                        }
+                        Button(
+                            onClick = { repo.adjustDailyLimitMinutes(15) },
+                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("+15 dk", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -903,7 +900,7 @@ private fun FullChildControlCard(
                             repo = repo,
                             compactHeader = true,
                             onOpenCountdown = { repo.selectChildDevice(dev.deviceId); onOpenCountdown() },
-                            onOpenStudyMode = { repo.selectChildDevice(dev.deviceId); onOpenStudyMode() },
+                            onOpenWeeklySchedule = { repo.selectChildDevice(dev.deviceId); onOpenWeeklySchedule() },
                             onOpenAppControl = { repo.selectChildDevice(dev.deviceId); onOpenAppControl() },
                             modifier = Modifier.weight(1f)
                         )
@@ -941,13 +938,13 @@ private fun FullChildControlCard(
                     repo = repo,
                     compactHeader = false,
                     onOpenCountdown = { repo.selectChildDevice(focusedDev.deviceId); onOpenCountdown() },
-                    onOpenStudyMode = { repo.selectChildDevice(focusedDev.deviceId); onOpenStudyMode() },
+                    onOpenWeeklySchedule = { repo.selectChildDevice(focusedDev.deviceId); onOpenWeeklySchedule() },
                     onOpenAppControl = { repo.selectChildDevice(focusedDev.deviceId); onOpenAppControl() },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // Alt Hızlı Eylemler: Canlı Seslen, Sesli Mesaj, Uyku ve Okul Rutini
+            // Alt Hızlı Eylemler: Canlı Seslen, Sesli Mesaj, Birleşik Haftalık Çalışma Programı
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
                     onClick = { repo.startVoiceOrSignalForChild(child.childId, loudSignal = false) },
@@ -971,13 +968,14 @@ private fun FullChildControlCard(
                 ) {
                     AutoSizeText("💬 Sesli Mesaj", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
                 }
-                OutlinedButton(
-                    onClick = onOpenRoutines,
+                Button(
+                    onClick = onOpenWeeklySchedule,
+                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    AutoSizeText("🌙 Uyku/Okul", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = TealSecondary)
+                    AutoSizeText("📅 Program", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
 
@@ -1067,7 +1065,7 @@ private fun DeviceControlBlock(
     repo: GuardianRepository,
     compactHeader: Boolean,
     onOpenCountdown: () -> Unit,
-    onOpenStudyMode: () -> Unit,
+    onOpenWeeklySchedule: () -> Unit,
     onOpenAppControl: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1147,13 +1145,13 @@ private fun DeviceControlBlock(
                     AutoSizeText("⏱ SAYAÇ", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
                 }
                 Button(
-                    onClick = onOpenStudyMode,
-                    colors = ButtonDefaults.buttonColors(containerColor = StudyPurple, contentColor = Color.White),
+                    onClick = onOpenWeeklySchedule,
+                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f).height(40.dp)
                 ) {
-                    AutoSizeText("📚 DERS MODU", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    AutoSizeText("📅 PROGRAM", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
 

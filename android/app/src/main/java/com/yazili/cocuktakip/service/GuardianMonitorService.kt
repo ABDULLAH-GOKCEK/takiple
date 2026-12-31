@@ -373,27 +373,20 @@ class GuardianMonitorService : Service() {
                 } else if (currentPkg != lastWarnedPkg || now - lastWarnedMs > 4000L) {
                     lastWarnedPkg = currentPkg
                     lastWarnedMs = now
-                    if (curState.eduRedirectGateActive) {
-                        val redirectIntent = Intent(this, com.yazili.cocuktakip.MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                        }
-                        startActivity(redirectIntent)
-                    } else {
-                        val isSchoolBlock = repo.isStudyOrSchoolModeActive(curState) || (reason?.startsWith("Okul") == true)
-                        if (!isSchoolBlock) {
-                            repo.reportBlockedAppAttempt(currentPkg, reason ?: "Yasaklı uygulama")
-                        }
-                        val home = Intent(Intent.ACTION_MAIN).apply {
-                            addCategory(Intent.CATEGORY_HOME)
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        startActivity(home)
-                        OverlayLockManager.showSmartAppWarning(
-                            this,
-                            if (isSchoolBlock) "🏫 Okul / Ders Modu Aktif" else "Uygulama Kısıtlaması",
-                            reason ?: "Bu uygulama erişimi veliniz tarafından yasaklanmıştır."
-                        )
+                    val isSchoolBlock = repo.isStudyOrSchoolModeActive(curState) || (reason?.startsWith("Okul") == true)
+                    if (!isSchoolBlock) {
+                        repo.reportBlockedAppAttempt(currentPkg, reason ?: "Yasaklı uygulama")
                     }
+                    val home = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    startActivity(home)
+                    OverlayLockManager.showSmartAppWarning(
+                        this,
+                        if (isSchoolBlock) "⏳ ${curState.activeScheduleActivity.label} Aktif" else "Uygulama Kısıtlaması",
+                        reason ?: "Bu uygulama erişimi veliniz tarafından yasaklanmıştır."
+                    )
                 }
             }
         }

@@ -370,6 +370,70 @@ object PolicyEvaluator {
     fun isTimerActive(countdownEndMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
         countdownEndMs > nowMs
 
+    fun isHalfOpenTimeWithinRange(
+        nowHour: Int,
+        nowMinute: Int,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ): Boolean {
+        val now = nowHour * 60 + nowMinute
+        val start = startHour * 60 + startMinute
+        val end = endHour * 60 + endMinute
+        if (start == end) return true
+        return if (start < end) now >= start && now < end else now >= start || now < end
+    }
+
+    /**
+     * Gün ve saate göre haftalık tablodan aktif etkinlik türünü çözer.
+     * dayOfWeek: 1 = Pazartesi .. 7 = Pazar
+     */
+    fun resolveScheduleActivity(
+        grid: WeeklyScheduleGridConfig,
+        dayOfWeek: Int,
+        hourOfDay: Int,
+        minute: Int
+    ): ScheduleActivityType {
+        val matchedSlot = grid.timeSlots.firstOrNull { slot ->
+            isHalfOpenTimeWithinRange(hourOfDay, minute, slot.startHour, slot.startMinute, slot.endHour, slot.endMinute)
+        } ?: return ScheduleActivityType.FREE_TIME
+        return grid.cells.firstOrNull { it.dayOfWeek == dayOfWeek && it.slotId == matchedSlot.slotId }?.activity
+            ?: ScheduleActivityType.FREE_TIME
+    }
+
+    fun isPackageAllowedForActivity(
+        grid: WeeklyScheduleGridConfig,
+        activity: ScheduleActivityType,
+        packageName: String,
+        isBrowser: Boolean,
+        isEducationWhitelisted: Boolean
+    ): Boolean {
+        if (activity == ScheduleActivityType.FREE_TIME) return true
+        val perm = grid.activityPermissions.firstOrNull { it.activity == activity }
+        if (perm != null && packageName in perm.allowedPackages) return true
+        if (isBrowser && perm != null && perm.allowedDomains.isNotEmpty()) return true
+        // Veli belirli bir uygulama listesi seçmediyse, uyku hariç eğitim/ders saatlerinde standart eğitim uygulamaları açık kalabilir
+        val hasCustomPackages = perm != null && perm.allowedPackages.isNotEmpty()
+        if (!hasCustomPackages && activity != ScheduleActivityType.SLEEP_TIME && isEducationWhitelisted) {
+            return true
+        }
+        return false
+    }
+
+    fun isDomainAllowedForActivity(
+        grid: WeeklyScheduleGridConfig,
+        activity: ScheduleActivityType,
+        domain: String,
+        fallbackStudyWhitelistAllowed: Boolean
+    ): Boolean {
+        if (activity == ScheduleActivityType.FREE_TIME) return true
+        val clean = RiskAnalyzer.normalizeDomain(domain)
+        val perm = grid.activityPermissions.firstOrNull { it.activity == activity } ?: return fallbackStudyWhitelistAllowed
+        if (perm.allowedDomains.any { allowed -> clean == allowed || clean.endsWith(".$allowed") }) return true
+        return activity != ScheduleActivityType.SLEEP_TIME && perm.allowedDomains.isEmpty() && fallbackStudyWhitelistAllowed
+    }
+
     fun evaluateAppAccess(
         state: GuardianUiState,
         rule: AppRule?,
@@ -382,7 +446,8 @@ object PolicyEvaluator {
         scheduleBlockingBedtime: Boolean,
         scheduleBlockingSchool: Boolean,
         studyScheduleOverrideActive: Boolean = false,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        currentSlotActivity: ScheduleActivityType? = null
     ): AppPolicyEvaluation {
         if (state.role != DeviceRole.CHILD || !state.childActivated) {
             return AppPolicyEvaluation(
@@ -402,7 +467,7 @@ object PolicyEvaluator {
 
         val timerActive = isTimerActive(state.countdownEndMs, nowMs)
         if (timerActive) {
-            // Öncelik #1: Sayaç aktifken uyku, okul, günlük limit ve eğitim yönlendirmesi BYPASSED;
+            // Öncelik #1: Sayaç aktifken uyku, okul, günlük limit ve zaman dilimi kısıtları BYPASSED;
             // sadece velinin bireysel olarak kalıcı kapattığı (isBlocked == true) uygulamalar kapalı kalır.
             if (rule?.isBlocked == true) {
                 return AppPolicyEvaluation(
@@ -424,17 +489,6 @@ object PolicyEvaluator {
             )
         }
 
-        if (state.eduRedirectGateActive && !state.isDeviceLocked) {
-            return if (isSchoolWhitelisted) {
-                AppPolicyEvaluation(false, false, false, false, false, null)
-            } else {
-                AppPolicyEvaluation(
-                    false, false, false, false, true,
-                    "Eğitim Yönlendirmesi Aktif: ${state.educationTask.requiredEduMinutes} dk MEBİ/EBA veya atanmış görevinizi tamamlayın."
-                )
-            }
-        }
-
         if (state.isDeviceLocked) {
             return AppPolicyEvaluation(
                 false, false, false, false, true,
@@ -442,41 +496,102 @@ object PolicyEvaluator {
             )
         }
 
-        if (rule?.isBlocked == true) {
+        val effectiveActivity = currentSlotActivity ?: state.activeScheduleActivity
+
+        // Kural 1: Serbest Zaman Diliminde yalnızca velinin kalıcı yasakladığı / yeni onaysız uygulamalar engellenir; diğer tüm uygulamalar açıktır.
+        if (effectiveActivity == ScheduleActivityType.FREE_TIME && !state.studyModeActive && !state.webFilter.studyModeWhitelistOnly) {
+            if (rule?.isBlocked == true) {
+                return AppPolicyEvaluation(
+                    false, false, false, false, true,
+                    "Bu uygulama erişimi veliniz tarafından yasaklanmıştır (${rule.appName})"
+                )
+            }
+            if (rule == null && state.autoBlockNewApps && !isSchoolWhitelisted && !isBrowser && isNewThirdPartyInstalledAfterSetup) {
+                return AppPolicyEvaluation(
+                    false, false, false, false, true,
+                    "Yeni kurulan uygulama veli onayı bekliyor ($packageName)"
+                )
+            }
+            if (rule != null && rule.dailyLimitMinutes > 0 && rule.usedMinutesToday >= rule.dailyLimitMinutes) {
+                return AppPolicyEvaluation(
+                    false, false, false, false, true,
+                    "Bu uygulama için günlük süreniz dolmuştur (${rule.appName} - ${rule.dailyLimitMinutes} dk)"
+                )
+            }
+            if (scheduleBlockingBedtime) {
+                return AppPolicyEvaluation(false, false, false, false, true, "Uyku Zamanı — İzinli olmayan uygulama kısıtlı")
+            }
+            if (!studyScheduleOverrideActive && (state.activeSchoolRoutine || scheduleBlockingSchool) && !isSchoolWhitelisted) {
+                return AppPolicyEvaluation(
+                    false, false, false, false, true,
+                    "Program Dilimi Aktif: Yalnızca izinli uygulamalar açıktır."
+                )
+            }
+            return AppPolicyEvaluation(false, false, false, false, false, null)
+        }
+
+        // Kural 2: Diğer Tüm Dilimlerde (Online Ders, Okul Saati, Uyku Zamanı, Ders Çalışma, Ödev Saati, Kitap Okuma)
+        // yalnızca velinin o etkinlik için izin verdiği uygulama ve siteler açılır.
+        val restrictedActivity = if (effectiveActivity != ScheduleActivityType.FREE_TIME) {
+            effectiveActivity
+        } else {
+            ScheduleActivityType.STUDY_TIME
+        }
+        val allowedNow = isPackageAllowedForActivity(
+            grid = state.weeklyGrid,
+            activity = restrictedActivity,
+            packageName = packageName,
+            isBrowser = isBrowser,
+            isEducationWhitelisted = isSchoolWhitelisted
+        )
+        if (!allowedNow) {
             return AppPolicyEvaluation(
                 false, false, false, false, true,
-                "Bu uygulama erişimi veliniz tarafından yasaklanmıştır (${rule.appName})"
+                "${restrictedActivity.label} Aktif: Yalnızca velinin izin verdiği uygulamalar kullanılabilir."
             )
         }
-
-        if (rule == null && state.autoBlockNewApps && !isSchoolWhitelisted && !isBrowser && isNewThirdPartyInstalledAfterSetup) {
-            return AppPolicyEvaluation(
-                false, false, false, false, true,
-                "Yeni kurulan uygulama veli onayı bekliyor ($packageName)"
-            )
-        }
-
-        if (rule != null && rule.dailyLimitMinutes > 0 && rule.usedMinutesToday >= rule.dailyLimitMinutes) {
-            return AppPolicyEvaluation(
-                false, false, false, false, true,
-                "Bu uygulama için günlük süreniz dolmuştur (${rule.appName} - ${rule.dailyLimitMinutes} dk)"
-            )
-        }
-
-        if (scheduleBlockingBedtime) {
-            return AppPolicyEvaluation(false, false, false, false, true, "Uyku Vakti — İyi Geceler")
-        }
-
-        val studyActiveNow = state.studyModeActive ||
-            state.webFilter.studyModeWhitelistOnly ||
-            (!studyScheduleOverrideActive && (state.activeSchoolRoutine || scheduleBlockingSchool))
-        if (studyActiveNow && !isSchoolWhitelisted) {
-            return AppPolicyEvaluation(
-                false, false, false, false, true,
-                "Okul / Ders Saati Aktif: Yalnızca MEBİ, EBA, Derslig, Okulistik, Morpa, sözlük/hesap makinesi ve izinli eğitim uygulamaları açıktır."
-            )
-        }
-
         return AppPolicyEvaluation(false, false, false, false, false, null)
+    }
+}
+
+/**
+ * İçerik denetimi için erişilebilirlik düğümü ve metin filtresi:
+ * YouTube/sosyal medya yorum alanlarını hariç tutar; yalnızca çocuğun bizzat yazdığı
+ * EditText metinlerini ve izlediği ana video/sayfa başlığını analize alır.
+ */
+object ContentInspectionFilter {
+    private val ignoredContainerTokens = listOf(
+        "comment",
+        "comments",
+        "yorum",
+        "yorumlar",
+        "reply",
+        "replies",
+        "yanıt",
+        "yanit",
+        "live_chat",
+        "chat_message",
+        "comment_thread",
+        "comments_entry",
+        "engagement_panel"
+    )
+
+    fun isCommentOrReplyContainer(viewId: String?, contentDescription: String?): Boolean {
+        val vid = viewId.orEmpty().lowercase()
+        val desc = contentDescription.orEmpty().lowercase()
+        return ignoredContainerTokens.any { token ->
+            vid.contains(token) || desc.contains(token)
+        }
+    }
+
+    fun isUserTypedInputEvent(
+        eventType: Int,
+        className: CharSequence?,
+        isEditable: Boolean
+    ): Boolean {
+        val cls = className?.toString().orEmpty()
+        return isEditable ||
+            cls.contains("EditText", ignoreCase = true) ||
+            eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
     }
 }

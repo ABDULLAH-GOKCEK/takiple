@@ -676,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 51,
-    versionName: "1.2.1",
+    versionCode: 52,
+    versionName: "1.2.2",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.2.1 (Yapı 51): Kullanıcı dostu tek-ekran Veli & 2-sekmeli Uyku/Okul & 3-sekmeli Ders Modu arayüzleri, ultra minimalist çocuk izin/güncelleme konsolu ve tüm Yapı 50 OTA/kilit güvenceleri.",
+    releaseNotes: "EvlatGüvende v1.2.2 (Yapı 52): Tek APK çift yönetim, özgür ana ekran, tek ekran Haftalık Çalışma Programı tablosu, 90 dk günlük otomatik yenileme ve dış ortam ses/yorum filtresi.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -1015,9 +1015,9 @@ function buildParentActionSummary(msg, actorTitle, room) {
   const child = childLabel || "Çocuk";
   if (msg.type === "POLICY_UPDATE") {
     if (msg.audioDangerSensitivity) {
-      return `${actor}, ${child} için ses/ayarları (${msg.dailyLimitMinutes || 120} dk · ${msg.audioDangerSensitivity}) güncelledi`;
+      return `${actor}, ${child} için ses/ayarları (${msg.dailyLimitMinutes || 90} dk · ${msg.audioDangerSensitivity}) güncelledi`;
     }
-    return `${actor}, ${child} için ayarları (${msg.dailyLimitMinutes || 120} dk) güncelledi`;
+    return `${actor}, ${child} için ayarları (${msg.dailyLimitMinutes || 90} dk) güncelledi`;
   }
   const cmd = String(msg.command || "");
   if (cmd === "LOCK_DEVICE") return `${actor}, ${child}'ın cihazını kilitledi`;
@@ -1058,7 +1058,7 @@ function getOrCreateChildPool(room, childId, dateKey, defaultDailyLimit) {
   if (!pool) {
     pool = {
       dateKey: cleanDate,
-      dailyLimitMinutes: typeof defaultDailyLimit === "number" && defaultDailyLimit > 0 ? defaultDailyLimit : 120,
+      dailyLimitMinutes: typeof defaultDailyLimit === "number" && defaultDailyLimit > 0 ? defaultDailyLimit : 90,
       limitSetByParent: false,
       parentBonusMinutes: 0,
       deviceUsedSeconds: new Map(),
@@ -2033,13 +2033,13 @@ class WsClient {
           broadcastChildPoolSync(room, targetChildId);
         } else if (msg.type === "COMMAND") {
           if (msg.command === "ADJUST_MINUTES" && !msg.forCountdown) {
-            const pool = getOrCreateChildPool(room, targetChildId, currentTurkeyDateKey(), 120);
+            const pool = getOrCreateChildPool(room, targetChildId, currentTurkeyDateKey(), 90);
             pool.parentBonusMinutes += Number(msg.deltaMinutes) || 0;
             broadcastChildPoolSync(room, targetChildId);
           } else if (msg.command === "GRANT_REWARD" || msg.command === "BEHAVIOR_FEEDBACK") {
             const delta = Number(msg.bonusMinutes ?? msg.deltaMinutes) || 0;
             if (delta !== 0) {
-              const pool = getOrCreateChildPool(room, targetChildId, currentTurkeyDateKey(), 120);
+              const pool = getOrCreateChildPool(room, targetChildId, currentTurkeyDateKey(), 90);
               pool.parentBonusMinutes += delta;
               broadcastChildPoolSync(room, targetChildId);
             }

@@ -1,7 +1,7 @@
 {
-  "versionCode": 51,
-  "versionName": "1.2.1",
-  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b51.apk",
-  "releaseNotes": "EvlatGüvende v1.2.1 (Yapı 51): Kullanıcı dostu tek-ekran Veli & 2-sekmeli Uyku/Okul & 3-sekmeli Ders Modu arayüzleri, ultra minimalist çocuk izin/güncelleme konsolu ve tüm Yapı 50 OTA/kilit güvenceleri.",
+  "versionCode": 52,
+  "versionName": "1.2.2",
+  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b52.apk",
+  "releaseNotes": "EvlatGüvende v1.2.2 (Yapı 52): Tek APK ile uzaktan + yerel Veli PIN çift yönetim, özgür ana ekran, tek ekran renk kodlu Haftalık Çalışma Programı tablosu, 90 dk günlük otomatik yenileme, dış ortam ses filtresi, yorum hariç içerik denetimi ve kalıcı bildirim temizleme.",
   "mandatory": false
 }

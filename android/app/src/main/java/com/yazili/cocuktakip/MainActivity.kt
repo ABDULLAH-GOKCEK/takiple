@@ -154,7 +154,8 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             DeviceRole.CHILD -> {
-                                // Tek ve birleşik koruma ekranı: kilitliyken PIN ile açma, açıkken koruma + veli girişi aynı tasarımda sunulur.
+                                // Özgür telefon kullanımı: açıkken veya zaman dilimi kısıtlaması varken Launcher serbest kalır,
+                                // sadece açık Veli kilidi / dolan süre varsa tam ekran kilit açılır.
                                 if (state.isDeviceLocked && !state.isManualUnlocked) {
                                     UnifiedChildProtectionScreen(
                                         state = state,
@@ -164,14 +165,6 @@ class MainActivity : ComponentActivity() {
                                         onSos = { repo.sendChildSos() },
                                         onRequestExtraTime = { repo.requestExtraTimeFromChild(15, "Ekran kilidinden süre talebi") },
                                         onTriggerUpdate = { repo.checkForAppUpdate(notifyIfAvailable = true, forceManual = true) }
-                                    )
-                                } else if (state.eduRedirectGateActive && !state.isManualUnlocked && state.isProtectionActive) {
-                                    EducationRedirectGateScreen(
-                                        state = state,
-                                        onOpenPortal = { activeBrowserSite = it },
-                                        onRequestPhysicalApproval = { repo.requestPhysicalTaskApproval() },
-                                        onUnlockWithPin = { pin -> repo.unlockByParentPin(pin) },
-                                        onSos = { repo.sendChildSos() }
                                     )
                                 } else {
                                     ChildDashboardScreen(

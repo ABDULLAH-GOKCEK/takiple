@@ -96,7 +96,7 @@ class AudioDangerAnalyzer {
         isSpeechOrRecorderBusy: Boolean = false,
         frameDurationMs: Long = DEFAULT_FRAME_DURATION_MS
     ): AudioDetectionResult {
-        if (sensitivity == AudioDangerSensitivity.OFF || isSpeechOrRecorderBusy) {
+        if (sensitivity == AudioDangerSensitivity.OFF || isMusicActive || isSpeechOrRecorderBusy) {
             window.clear()
             return AudioDetectionResult.SILENT_OR_SAFE
         }
@@ -150,10 +150,10 @@ class AudioDangerAnalyzer {
         const val FRAME_SAMPLES = 1600
         const val FFT_SIZE = 512
 
-        // Katman 1: 4 sn kayan pencere içinde >= 2.5 sn yoğun tehlike; < 1.2 sn tekil pikler reddedilir
-        const val SLIDING_WINDOW_MS = 4_000L
-        const val REQUIRED_ACTIVE_IN_WINDOW_MS = 2_500L
-        const val MIN_BURST_SPAN_MS = 1_200L
+        // Katman 1: 4.5 sn kayan pencere içinde >= 3.0 sn yoğun dış ortam çığlık/arbede; anlık pikler reddedilir
+        const val SLIDING_WINDOW_MS = 4_500L
+        const val REQUIRED_ACTIVE_IN_WINDOW_MS = 3_000L
+        const val MIN_BURST_SPAN_MS = 2_800L
 
         // Katman 2: 1000 Hz – 3500 Hz bant enerji yoğunluğu + ZCR + spektral ağırlık merkezi
         const val MIN_SCREAM_BAND_RATIO = 0.36
@@ -161,7 +161,7 @@ class AudioDangerAnalyzer {
         const val MAX_SCREAM_ZCR = 0.58
         const val MIN_SPECTRAL_CENTROID_HZ = 850.0
 
-        // Katman 3 & 4: Medya çalarken +12 dB baskılama, alarm sonrası 5 dk (300 sn) bekleme
+        // Katman 3 & 4: Medya çalarken tespit duraklatılır, alarm sonrası 5 dk (300 sn) bekleme
         const val MUSIC_ACTIVE_PENALTY_DB = 12.0
         const val DANGER_COOLDOWN_MS = 300_000L
         const val SPL_CALIBRATION_OFFSET_DB = 100.0
@@ -171,8 +171,8 @@ class AudioDangerAnalyzer {
         }
 
         fun effectiveThresholdDb(sensitivity: AudioDangerSensitivity, isMusicActive: Boolean): Double {
-            if (sensitivity == AudioDangerSensitivity.OFF) return 999.0
-            return sensitivity.thresholdDb + if (isMusicActive) MUSIC_ACTIVE_PENALTY_DB else 0.0
+            if (sensitivity == AudioDangerSensitivity.OFF || isMusicActive) return 999.0
+            return sensitivity.thresholdDb
         }
 
         fun computeEstimatedDbSpl(samples: ShortArray): Double {
