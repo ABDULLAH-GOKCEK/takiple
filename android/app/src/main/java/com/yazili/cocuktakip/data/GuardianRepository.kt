@@ -1370,6 +1370,8 @@ class GuardianRepository private constructor(private val appContext: Context) {
         if (current.countdownEndMs <= 0L && current.countdownElapsedDeadlineMs <= 0L) return
         if (computeRemainingCountdownSeconds(current) > 0) return
         val reason = current.countdownEndMessage.ifBlank { "Ekran molası zamanı" }
+        // Özgür kullanım (Kiosk Kilidi Yok): süre bitiminde cihaz kiosk kilidine girmez,
+        // ana ekrana yönlendirilir ve normal program dilimi kuralları devreye girer.
         _state.update { st ->
             val devId = st.thisDeviceId.takeIf { it.isNotBlank() } ?: resolveActiveDevice(st)?.deviceId
             val withDevice = if (!devId.isNullOrBlank() && st.childId.isNotBlank()) {
@@ -1377,10 +1379,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     d.copy(
                         countdownEndMs = 0L,
                         countdownElapsedDeadlineMs = 0L,
-                        isLocked = true,
+                        isLocked = false,
                         isManualUnlocked = false,
-                        isProtectionActive = true,
-                        remainingSecondsToday = 0
+                        isProtectionActive = true
                     )
                 }
             } else st
@@ -1390,24 +1391,26 @@ class GuardianRepository private constructor(private val appContext: Context) {
                         countdownEndMs = 0L,
                         countdownElapsedDeadlineMs = 0L,
                         countdownRemainingSeconds = 0,
-                        remainingSecondsToday = 0,
-                        isDeviceLocked = true,
+                        isDeviceLocked = false,
                         isProtectionActive = true,
                         isManualUnlocked = false,
-                        lockReason = reason,
-                        autoLockSuppressed = false
+                        lockReason = "",
+                        autoLockSuppressed = false,
+                        returnHomeNonce = System.nanoTime(),
+                        statusBanner = "⏰ $reason"
                     )
                 )
             )
         }
         OverlayLockManager.hideCountdownPill(appContext)
-        OverlayLockManager.showLock(appContext, reason)
+        OverlayLockManager.hide(appContext)
+        OverlayLockManager.showSmartAppWarning(appContext, "⏰ Süre Doldu", reason)
         NotificationHelper.showParentAlert(appContext, 9102, "⏰ Süre Doldu!", reason)
         GuardianVoiceService.speakAnnouncement(appContext, reason)
         evaluateDailyRoutines()
-        persistConfig()
+        persistConfig(immediate = true)
         syncVpnLifecycle()
-        sendChildSnapshot()
+        sendChildSnapshot(force = true)
     }
 
     fun sendParentChat(text: String) {
@@ -1604,6 +1607,131 @@ class GuardianRepository private constructor(private val appContext: Context) {
         )
     }
 
+    fun setWeeklyRoomEntry(
+        dayOfWeek: Int,
+        roomIndex: Int,
+        activity: ScheduleActivityType,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ) {
+        val dow = dayOfWeek.coerceIn(1, 7)
+        val idx = roomIndex.coerceIn(0, MAX_WEEKLY_ROOMS_PER_DAY - 1)
+        val entry = ScheduleRoomEntry(
+            dayOfWeek = dow,
+            roomIndex = idx,
+            activity = activity,
+            startHour = startHour.coerceIn(0, 23),
+            startMinute = startMinute.coerceIn(0, 59),
+            endHour = endHour.coerceIn(0, 23),
+            endMinute = endMinute.coerceIn(0, 59)
+        )
+        val now = System.currentTimeMillis()
+        _state.update { st ->
+            val currentRooms = st.weeklyGrid.rooms
+            val replaced = (currentRooms.filterNot { it.dayOfWeek == dow && it.roomIndex == idx } + entry)
+                .sortedWith(compareBy({ it.dayOfWeek }, { it.roomIndex }))
+            val nextGrid = st.weeklyGrid.copy(rooms = replaced, updatedAt = now)
+            syncActiveIntoChildren(
+                st.copy(
+                    weeklyGrid = nextGrid,
+                    statusBanner = "✅ Oda kaydedildi: ${entry.timeRangeLabel} ${activity.label}"
+                )
+            )
+        }
+        if (_state.value.role == DeviceRole.CHILD) {
+            evaluateDailyRoutines()
+            sendChildSnapshot(force = true)
+        } else {
+            pushPolicyToChild()
+        }
+        persistConfig(immediate = true)
+    }
+
+    fun clearWeeklyRoomEntry(dayOfWeek: Int, roomIndex: Int) {
+        val dow = dayOfWeek.coerceIn(1, 7)
+        val idx = roomIndex.coerceIn(0, MAX_WEEKLY_ROOMS_PER_DAY - 1)
+        val now = System.currentTimeMillis()
+        _state.update { st ->
+            val filtered = st.weeklyGrid.rooms.filterNot { it.dayOfWeek == dow && it.roomIndex == idx }
+            val nextGrid = st.weeklyGrid.copy(rooms = filtered, updatedAt = now)
+            syncActiveIntoChildren(
+                st.copy(
+                    weeklyGrid = nextGrid,
+                    statusBanner = "🗑️ Oda temizlendi"
+                )
+            )
+        }
+        if (_state.value.role == DeviceRole.CHILD) {
+            evaluateDailyRoutines()
+            sendChildSnapshot(force = true)
+        } else {
+            pushPolicyToChild()
+        }
+        persistConfig(immediate = true)
+    }
+
+    fun copyDayRoomsToTargets(sourceDayOfWeek: Int, targetDays: Set<Int>): Pair<Boolean, String> {
+        val srcDay = sourceDayOfWeek.coerceIn(1, 7)
+        val cleanTargets = targetDays.map { it.coerceIn(1, 7) }.filter { it != srcDay }.toSet()
+        if (cleanTargets.isEmpty()) return false to "Kopyalanacak hedef gün bulunamadı."
+        val now = System.currentTimeMillis()
+        _state.update { st ->
+            val sourceRooms = st.weeklyGrid.rooms.filter { it.dayOfWeek == srcDay && it.isFilled }
+            val keptOtherDays = st.weeklyGrid.rooms.filterNot { it.dayOfWeek in cleanTargets }
+            val cloned = cleanTargets.flatMap { d ->
+                sourceRooms.map { r -> r.copy(dayOfWeek = d) }
+            }
+            val nextRooms = (keptOtherDays + cloned).sortedWith(compareBy({ it.dayOfWeek }, { it.roomIndex }))
+            val nextGrid = st.weeklyGrid.copy(rooms = nextRooms, updatedAt = now)
+            syncActiveIntoChildren(
+                st.copy(
+                    weeklyGrid = nextGrid,
+                    statusBanner = "✅ Gün programı ${cleanTargets.size} güne kopyalandı"
+                )
+            )
+        }
+        if (_state.value.role == DeviceRole.CHILD) {
+            evaluateDailyRoutines()
+            sendChildSnapshot(force = true)
+        } else {
+            pushPolicyToChild()
+        }
+        persistConfig(immediate = true)
+        return true to "Gün satırı ${cleanTargets.size} güne kopyalandı."
+    }
+
+    fun applyPresetRoomsForBlock(days: Set<Int>, roomsForDay: List<ScheduleRoomEntry>): Pair<Boolean, String> {
+        val targetDays = days.map { it.coerceIn(1, 7) }.toSet()
+        if (targetDays.isEmpty()) return false to "Uygulanacak gün seçilmedi."
+        val now = System.currentTimeMillis()
+        _state.update { st ->
+            val keptOtherDays = st.weeklyGrid.rooms.filterNot { it.dayOfWeek in targetDays }
+            val generated = targetDays.flatMap { d ->
+                roomsForDay.take(MAX_WEEKLY_ROOMS_PER_DAY).mapIndexed { idx, r ->
+                    r.copy(dayOfWeek = d, roomIndex = idx)
+                }
+            }
+            val nextRooms = (keptOtherDays + generated).sortedWith(compareBy({ it.dayOfWeek }, { it.roomIndex }))
+            val nextGrid = st.weeklyGrid.copy(rooms = nextRooms, updatedAt = now)
+            syncActiveIntoChildren(
+                st.copy(
+                    weeklyGrid = nextGrid,
+                    statusBanner = "✅ ${targetDays.size} günlük program bloğu uygulandı"
+                )
+            )
+        }
+        if (_state.value.role == DeviceRole.CHILD) {
+            evaluateDailyRoutines()
+            sendChildSnapshot(force = true)
+        } else {
+            pushPolicyToChild()
+        }
+        persistConfig(immediate = true)
+        return true to "${targetDays.size} gün için çalışma bloğu kaydedildi."
+    }
+
     fun setWeeklyGridCell(dayOfWeek: Int, slotId: String, activity: ScheduleActivityType) {
         val dow = dayOfWeek.coerceIn(1, 7)
         val now = System.currentTimeMillis()
@@ -1642,31 +1770,20 @@ class GuardianRepository private constructor(private val appContext: Context) {
         if (targetDays.isEmpty() || slotActivities.isEmpty()) {
             return false to "Uygulanacak gün veya saat dilimi bulunamadı."
         }
-        val now = System.currentTimeMillis()
-        _state.update { st ->
-            val map = LinkedHashMap<Pair<Int, String>, WeeklyTimeSlotCell>()
-            st.weeklyGrid.cells.forEach { map[it.dayOfWeek to it.slotId] = it }
-            targetDays.forEach { d ->
-                slotActivities.forEach { (sid, act) ->
-                    map[d to sid] = WeeklyTimeSlotCell(d, sid, act)
-                }
-            }
-            val nextGrid = st.weeklyGrid.copy(cells = map.values.toList(), updatedAt = now)
-            syncActiveIntoChildren(
-                st.copy(
-                    weeklyGrid = nextGrid,
-                    statusBanner = "✅ Haftalık program (${targetDays.size} gün) güncellendi"
-                )
+        val slots = _state.value.weeklyGrid.timeSlots.ifEmpty { DEFAULT_WEEKLY_TIME_SLOTS }
+        val templateRooms = slotActivities.entries.mapIndexedNotNull { idx, (sid, act) ->
+            val sl = slots.firstOrNull { it.slotId == sid } ?: return@mapIndexedNotNull null
+            ScheduleRoomEntry(
+                dayOfWeek = 1,
+                roomIndex = idx,
+                activity = act,
+                startHour = sl.startHour,
+                startMinute = sl.startMinute,
+                endHour = sl.endHour,
+                endMinute = sl.endMinute
             )
         }
-        if (_state.value.role == DeviceRole.CHILD) {
-            evaluateDailyRoutines()
-            sendChildSnapshot(force = true)
-        } else {
-            pushPolicyToChild()
-        }
-        persistConfig(immediate = true)
-        return true to "Haftalık blok (${targetDays.size} gün) kaydedildi ve eşitlendi."
+        return applyPresetRoomsForBlock(targetDays, templateRooms)
     }
 
     fun applyActivityToDayBlock(days: Set<Int>, activity: ScheduleActivityType, slotIds: Set<String>): Pair<Boolean, String> {
@@ -4440,9 +4557,17 @@ class GuardianRepository private constructor(private val appContext: Context) {
         var eduAppLabel: String? = null
         val today = todayDateKey()
         lastUsageSecondStampMs = System.currentTimeMillis()
+        val activeSlotActivity = resolveCurrentScheduleActivity(_state.value)
+        val countTowardsFreeQuota = activeSlotActivity == ScheduleActivityType.FREE_TIME
         _state.update { state ->
             val poolSec = state.localUsedSecondsToday + state.otherDevicesUsedSecondsToday
-            val newUsed = if (poolSec > 0) maxOf(state.usedMinutesToday, poolSec / 60) else state.usedMinutesToday + 1
+            val newUsed = if (!countTowardsFreeQuota) {
+                state.usedMinutesToday
+            } else if (poolSec > 0) {
+                maxOf(state.usedMinutesToday, poolSec / 60)
+            } else {
+                state.usedMinutesToday + 1
+            }
             var activeCat = AppCategory.OTHER
             val updatedApps = if (activePackage != null) {
                 state.appRules.map { rule ->
@@ -4461,23 +4586,6 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 "com.microsoft.emmx", "com.opera.browser", "com.brave.browser"
             )
             val isBrowserUsage = activePackage != null && activePackage in entertainmentBrowsers && !activeInAppEduPortal
-            val isEducationSafe = activeCat == AppCategory.EDUCATION ||
-                activeCat == AppCategory.COMMUNICATION ||
-                activeInAppEduPortal ||
-                (activePackage != null && isEducationWhitelistedPackage(activePackage))
-            val isEntertainment = activeCat == AppCategory.GAME ||
-                activeCat == AppCategory.VIDEO ||
-                activeCat == AppCategory.SOCIAL ||
-                isBrowserUsage ||
-                (activePackage != null && !isEducationSafe && !isEssentialSystemPackage(activePackage))
-            val nextEntMin = if (isEntertainment) state.entertainmentMinutesToday + 1 else state.entertainmentMinutesToday
-            val shouldTriggerEduRedirect = state.isProtectionActive &&
-                !state.isManualUnlocked &&
-                state.educationTask.enabled &&
-                !state.eduRedirectGateActive &&
-                state.eduRedirectCompletedDateKey != today &&
-                nextEntMin >= state.educationTask.entertainmentThresholdMinutes
-
             val existingDay = state.dailyCategoryUsage[today] ?: CategoryUsageRecord("Bugün")
             val updatedDay = when {
                 activeCat == AppCategory.EDUCATION -> existingDay.copy(educationMinutes = existingDay.educationMinutes + 1)
@@ -4488,31 +4596,6 @@ class GuardianRepository private constructor(private val appContext: Context) {
                 else -> existingDay.copy(otherMinutes = existingDay.otherMinutes + 1)
             }
             val newUsageMap = state.dailyCategoryUsage + (today to updatedDay)
-
-            val timerOverrideNow = isCountdownOverrideActive(state)
-            val totalAllowed = state.dailyLimitMinutes + state.bonusMinutesToday
-            val limitExceeded = !timerOverrideNow && state.isProtectionActive && !state.isManualUnlocked && (newUsed >= totalAllowed)
-            val activeScheduleLock = !timerOverrideNow && state.isProtectionActive && !state.isManualUnlocked && (
-                isScheduleBlockingNow(state.schedules, ScheduleMode.BEDTIME_LOCK) ||
-                    isWeeklyScheduleBlockingNow(state.weeklySchedules, ScheduleMode.BEDTIME_LOCK)
-                )
-
-            // Veli manuel kilit açtıysa (isManualUnlocked) veya kilit açıldıktan sonra (autoLockSuppressed = true)
-            // veya Öncelik #1 Aktif Sayaç çalışıyorsa arka plan döngüsü otomatik kilitlemez.
-            val shouldLock = if (!isStrictChildExecutionTarget() || timerOverrideNow || !state.isProtectionActive || state.isManualUnlocked) {
-                false
-            } else if (state.autoLockSuppressed) {
-                state.isDeviceLocked
-            } else {
-                state.isDeviceLocked || limitExceeded || activeScheduleLock
-            }
-            val lockReason = when {
-                !shouldLock -> ""
-                state.isDeviceLocked && state.lockReason.isNotBlank() -> state.lockReason
-                activeScheduleLock -> "Planlı Uyku / Mola Saati"
-                limitExceeded -> state.countdownEndMessage.ifBlank { "Günlük Ekran Süresi Doldu ($totalAllowed dk)" }
-                else -> state.lockReason
-            }
             val showEyeRest = state.eyeRestReminderVisible || (newUsed > 0 && newUsed % 20 == 0)
 
             syncActiveIntoChildren(
@@ -4520,10 +4603,6 @@ class GuardianRepository private constructor(private val appContext: Context) {
                     usedMinutesToday = newUsed,
                     appRules = updatedApps,
                     dailyCategoryUsage = newUsageMap,
-                    entertainmentMinutesToday = if (timerOverrideNow) state.entertainmentMinutesToday else nextEntMin,
-                    eduRedirectGateActive = if (timerOverrideNow) false else (state.eduRedirectGateActive || shouldTriggerEduRedirect),
-                    isDeviceLocked = shouldLock,
-                    lockReason = lockReason,
                     eyeRestReminderVisible = showEyeRest
                 )
             )
@@ -4609,6 +4688,10 @@ class GuardianRepository private constructor(private val appContext: Context) {
     fun isEssentialSystemPackage(packageName: String): Boolean {
         if (packageName.isBlank()) return false
         if (StudyModeAlertFilter.isSystemOrBackgroundPackage(packageName, appContext.packageName)) return true
+        val lower = packageName.lowercase()
+        if (lower.contains("deskclock") || lower.contains("clockpackage") || lower == "com.android.clock") {
+            return true
+        }
         val launcher = resolveDefaultLauncherPackage()
         return launcher.isNotBlank() && packageName == launcher
     }
@@ -5052,9 +5135,9 @@ class GuardianRepository private constructor(private val appContext: Context) {
         val now = System.currentTimeMillis()
         val digest = "${s.childId}|${s.gradeLevel}|${s.securityLevel}|$battery|$sound|" +
             "${s.isDeviceLocked}|${s.isProtectionActive}|${s.isManualUnlocked}|${s.countdownEndMs}|" +
-            "${s.usedMinutesToday}|${s.dailyLimitMinutes}|${s.bonusMinutesToday}|$liveRemSec|" +
-            "${s.totalStars}|${s.currentPlaceLabel}|${s.appRules.sumOf { it.usedMinutesToday }}|" +
-            "${s.eduRedirectGateActive}|${s.eduRedirectProgressSeconds}|${s.physicalTaskCompletedRequested}"
+            "${s.usedMinutesToday}|${s.dailyLimitMinutes}|${s.dailyLimitUpdatedAt}|${s.bonusMinutesToday}|$liveRemSec|" +
+            "${s.weeklyGrid.updatedAt}|${s.activeScheduleActivity.name}|" +
+            "${s.totalStars}|${s.currentPlaceLabel}|${s.appRules.sumOf { it.usedMinutesToday }}"
         if (!force && digest == lastSnapshotDigest && (now - lastSnapshotSentMs) < 45_000L) {
             return
         }
@@ -7821,37 +7904,38 @@ class GuardianRepository private constructor(private val appContext: Context) {
         } else 1
         lastUsageSecondStampMs = now
         lastUsageElapsedStampMs = nowElapsed
-        if (!isCountdownOverrideActive(st) && st.countdownElapsedDeadlineMs <= 0L && st.isProtectionActive && !st.isManualUnlocked && !st.isDeviceLocked) {
+        val slotActivity = resolveCurrentScheduleActivity(st)
+        if (!isCountdownOverrideActive(st) &&
+            st.countdownElapsedDeadlineMs <= 0L &&
+            st.isProtectionActive &&
+            !st.isManualUnlocked &&
+            !st.isDeviceLocked &&
+            slotActivity == ScheduleActivityType.FREE_TIME
+        ) {
             val nextLocalSec = st.localUsedSecondsToday + deltaSec
             val totalUsedSec = nextLocalSec + st.otherDevicesUsedSecondsToday
             val totalAllowedSec = ((st.dailyLimitMinutes + st.bonusMinutesToday).coerceAtLeast(0)) * 60
             val liveSec = (totalAllowedSec - totalUsedSec).coerceAtLeast(0)
-            val lockNow = liveSec <= 0 && !st.autoLockSuppressed
-            val endMsg = st.countdownEndMessage.ifBlank { "Günlük ekran süresi doldu" }
+            // Kiosk kilidi yok: süre 0'a inse bile tam ekran kilit açılmaz; PolicyEvaluator Serbest Zamanı engeller.
             _state.update { s ->
                 val base = s.copy(
                     localUsedSecondsToday = nextLocalSec,
                     usedMinutesToday = totalUsedSec / 60,
                     remainingSecondsToday = liveSec,
-                    lastSeenOnlineMs = now,
-                    isDeviceLocked = if (lockNow) true else s.isDeviceLocked,
-                    lockReason = if (lockNow) endMsg else s.lockReason
+                    lastSeenOnlineMs = now
                 )
                 if (s.thisDeviceId.isNotBlank() && s.childId.isNotBlank()) {
                     updateDeviceInChildren(base, s.childId, s.thisDeviceId) { d ->
                         d.copy(
                             usedMinutesToday = totalUsedSec / 60,
                             remainingSecondsToday = liveSec,
-                            lastSeenOnlineMs = now,
-                            isLocked = if (lockNow) true else d.isLocked
+                            lastSeenOnlineMs = now
                         )
                     }
                 } else base
             }
-            if (lockNow) {
+            if (liveSec <= 0) {
                 OverlayLockManager.hideCountdownPill(appContext)
-                OverlayLockManager.showLock(appContext, endMsg)
-                GuardianVoiceService.speakAnnouncement(appContext, endMsg)
                 persistConfig()
                 sendChildSnapshot()
             } else if (tickCount > 0 && tickCount % 10 == 0) {
@@ -8453,6 +8537,19 @@ class GuardianRepository private constructor(private val appContext: Context) {
 
     private fun weeklyGridToJson(g: WeeklyScheduleGridConfig) = JSONObject().apply {
         put("updatedAt", g.updatedAt)
+        put("rooms", JSONArray().apply {
+            g.rooms.forEach { r ->
+                put(JSONObject().apply {
+                    put("d", r.dayOfWeek)
+                    put("i", r.roomIndex)
+                    put("a", r.activity?.name ?: "")
+                    put("sh", r.startHour)
+                    put("sm", r.startMinute)
+                    put("eh", r.endHour)
+                    put("em", r.endMinute)
+                })
+            }
+        })
         put("timeSlots", JSONArray().apply {
             g.timeSlots.forEach { sl ->
                 put(JSONObject().apply {
@@ -8486,6 +8583,27 @@ class GuardianRepository private constructor(private val appContext: Context) {
     }
 
     private fun jsonToWeeklyGrid(o: JSONObject): WeeklyScheduleGridConfig {
+        val rooms = mutableListOf<ScheduleRoomEntry>()
+        o.optJSONArray("rooms")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val actStr = item.optString("a", "")
+                val act = if (actStr.isBlank()) null else runCatching { ScheduleActivityType.valueOf(actStr) }.getOrNull()
+                if (act != null) {
+                    rooms.add(
+                        ScheduleRoomEntry(
+                            dayOfWeek = item.optInt("d", 1).coerceIn(1, 7),
+                            roomIndex = item.optInt("i", 0).coerceIn(0, MAX_WEEKLY_ROOMS_PER_DAY - 1),
+                            activity = act,
+                            startHour = item.optInt("sh", 9).coerceIn(0, 23),
+                            startMinute = item.optInt("sm", 0).coerceIn(0, 59),
+                            endHour = item.optInt("eh", 10).coerceIn(0, 23),
+                            endMinute = item.optInt("em", 0).coerceIn(0, 59)
+                        )
+                    )
+                }
+            }
+        }
         val slots = mutableListOf<ScheduleTimeSlot>()
         o.optJSONArray("timeSlots")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -8530,6 +8648,7 @@ class GuardianRepository private constructor(private val appContext: Context) {
             }
         }
         return WeeklyScheduleGridConfig(
+            rooms = rooms,
             timeSlots = slots.ifEmpty { DEFAULT_WEEKLY_TIME_SLOTS },
             cells = cells.ifEmpty { DEFAULT_WEEKLY_GRID_CELLS },
             activityPermissions = perms.ifEmpty { DEFAULT_ACTIVITY_PERMISSIONS },

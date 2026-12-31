@@ -109,7 +109,22 @@ class GuardianVpnService : VpnService() {
         val st = repo.state.value
         val filterConfig = st.webFilter
         val (blocked, reason) = if (st.isProtectionActive && !st.isManualUnlocked && filterConfig.vpnFilterEnabled) {
-            RiskAnalyzer.isDomainBlocked(req.domainName, filterConfig)
+            val activeAct = repo.resolveCurrentScheduleActivity(st)
+            if (activeAct != com.yazili.cocuktakip.model.ScheduleActivityType.FREE_TIME) {
+                val allowed = com.yazili.cocuktakip.data.PolicyEvaluator.isDomainAllowedForActivity(
+                    grid = st.weeklyGrid,
+                    activity = activeAct,
+                    domain = req.domainName,
+                    fallbackStudyWhitelistAllowed = false
+                )
+                if (!allowed) {
+                    true to "${activeAct.label}: Yalnızca velinin izin verdiği web siteleri açık"
+                } else {
+                    false to null
+                }
+            } else {
+                RiskAnalyzer.isDomainBlocked(req.domainName, filterConfig.copy(studyModeWhitelistOnly = false))
+            }
         } else {
             false to null
         }

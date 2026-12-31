@@ -1141,98 +1141,117 @@ class GuardianCoreTest {
     }
 
     @Test
-    fun `v122 weekly schedule two-rule policy comment exclusion and b52 OTA gate work cleanly`() {
+    fun `v123 ten-room schedule handles overnight sleep spillover, Rule A free quota and Rule B whitelist cleanly`() {
         val grid = WeeklyScheduleGridConfig(
-            cells = DEFAULT_WEEKLY_GRID_CELLS.map { c ->
-                when {
-                    c.dayOfWeek == 1 && c.slotId == "s2" -> c.copy(activity = ScheduleActivityType.ONLINE_CLASS)
-                    c.dayOfWeek == 1 && c.slotId == "s5" -> c.copy(activity = ScheduleActivityType.FREE_TIME)
-                    else -> c
-                }
-            },
+            rooms = listOf(
+                // Pazartesi 10:00 - 11:30 Online Ders + 22:00 - 07:30 Uyku (Salı sabahına sarkar!)
+                ScheduleRoomEntry(dayOfWeek = 1, roomIndex = 0, activity = ScheduleActivityType.ONLINE_CLASS, startHour = 10, startMinute = 0, endHour = 11, endMinute = 30),
+                ScheduleRoomEntry(dayOfWeek = 1, roomIndex = 1, activity = ScheduleActivityType.SLEEP_TIME, startHour = 22, startMinute = 0, endHour = 7, endMinute = 30),
+                // Salı 21:00 - 21:30 Ödev
+                ScheduleRoomEntry(dayOfWeek = 2, roomIndex = 0, activity = ScheduleActivityType.HOMEWORK_TIME, startHour = 21, startMinute = 0, endHour = 21, endMinute = 30)
+            ),
             activityPermissions = listOf(
                 ActivityPermissionConfig(
                     activity = ScheduleActivityType.ONLINE_CLASS,
                     allowedPackages = listOf("us.zoom.videomeetings"),
                     allowedDomains = listOf("eba.gov.tr")
+                ),
+                ActivityPermissionConfig(
+                    activity = ScheduleActivityType.HOMEWORK_TIME,
+                    allowedPackages = listOf("tr.gov.meb.mebi"),
+                    allowedDomains = listOf("mebi.eba.gov.tr")
+                ),
+                ActivityPermissionConfig(
+                    activity = ScheduleActivityType.SLEEP_TIME,
+                    allowedPackages = emptyList(),
+                    allowedDomains = emptyList()
                 )
             )
         )
+        // Pzt 10:15 -> Online Ders; Pzt 14:00 (bos) -> Serbest Zaman
         assertEquals(ScheduleActivityType.ONLINE_CLASS, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 1, hourOfDay = 10, minute = 15))
-        assertEquals(ScheduleActivityType.FREE_TIME, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 1, hourOfDay = 19, minute = 30))
+        assertEquals(ScheduleActivityType.FREE_TIME, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 1, hourOfDay = 14, minute = 0))
+        // Gece yarısı aşan aralık: Pzt 22:30 -> Uyku, Salı 06:45 (ertesi gün!) -> Uyku, Salı 08:00 -> Serbest Zaman
+        assertEquals(ScheduleActivityType.SLEEP_TIME, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 1, hourOfDay = 22, minute = 30))
+        assertEquals(ScheduleActivityType.SLEEP_TIME, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 2, hourOfDay = 6, minute = 45))
+        assertEquals(ScheduleActivityType.FREE_TIME, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 2, hourOfDay = 8, minute = 0))
+        // Salı 21:15 -> Ödev
+        assertEquals(ScheduleActivityType.HOMEWORK_TIME, PolicyEvaluator.resolveScheduleActivity(grid, dayOfWeek = 2, hourOfDay = 21, minute = 15))
 
         val childState = GuardianUiState(
             role = DeviceRole.CHILD,
             childActivated = true,
             isProtectionActive = true,
             weeklyGrid = grid,
-            dailyLimitMinutes = 90
+            dailyLimitMinutes = 90,
+            localUsedSecondsToday = 1800
         )
         val blockedGameRule = AppRule("com.roblox.client", "Roblox", AppCategory.GAME, isBlocked = true)
         val openGameRule = AppRule("com.supercell.brawlstars", "Brawl Stars", AppCategory.GAME, isBlocked = false)
         val zoomRule = AppRule("us.zoom.videomeetings", "Zoom", AppCategory.EDUCATION, isBlocked = false)
 
-        // Kural 1 (Serbest Zaman): Yasakli oyun kapali, yasakli olmayan acik
+        // KURAL A (Serbest Zaman): Yasaklı kapalı, yasaklı olmayan açık; 90 dk dolunca serbest kullanım engellenir
         assertTrue(
             PolicyEvaluator.evaluateAppAccess(
-                state = childState,
-                rule = blockedGameRule,
-                packageName = "com.roblox.client",
-                isEssentialSystem = false,
-                isOtaAllowed = false,
-                isSchoolWhitelisted = false,
-                isBrowser = false,
-                isNewThirdPartyInstalledAfterSetup = false,
-                scheduleBlockingBedtime = false,
-                scheduleBlockingSchool = false,
+                state = childState, rule = blockedGameRule, packageName = "com.roblox.client",
+                isEssentialSystem = false, isOtaAllowed = false, isSchoolWhitelisted = false,
+                isBrowser = false, isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false, scheduleBlockingSchool = false,
                 currentSlotActivity = ScheduleActivityType.FREE_TIME
             ).blocked
         )
         assertFalse(
             PolicyEvaluator.evaluateAppAccess(
-                state = childState,
-                rule = openGameRule,
-                packageName = "com.supercell.brawlstars",
-                isEssentialSystem = false,
-                isOtaAllowed = false,
-                isSchoolWhitelisted = false,
-                isBrowser = false,
-                isNewThirdPartyInstalledAfterSetup = false,
-                scheduleBlockingBedtime = false,
-                scheduleBlockingSchool = false,
+                state = childState, rule = openGameRule, packageName = "com.supercell.brawlstars",
+                isEssentialSystem = false, isOtaAllowed = false, isSchoolWhitelisted = false,
+                isBrowser = false, isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false, scheduleBlockingSchool = false,
+                currentSlotActivity = ScheduleActivityType.FREE_TIME
+            ).blocked
+        )
+        val exhaustedState = childState.copy(localUsedSecondsToday = 90 * 60)
+        assertTrue(
+            PolicyEvaluator.evaluateAppAccess(
+                state = exhaustedState, rule = openGameRule, packageName = "com.supercell.brawlstars",
+                isEssentialSystem = false, isOtaAllowed = false, isSchoolWhitelisted = false,
+                isBrowser = false, isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false, scheduleBlockingSchool = false,
                 currentSlotActivity = ScheduleActivityType.FREE_TIME
             ).blocked
         )
 
-        // Kural 2 (Online Ders): Oyun kapatilir, yalnizca izinli uygulama (Zoom) acilir
+        // KURAL B (Online Ders & Uyku): Sadece Beyaz Listedekiler açık; Uyku listesi boşsa hepsi kapalı
         assertTrue(
             PolicyEvaluator.evaluateAppAccess(
-                state = childState,
-                rule = openGameRule,
-                packageName = "com.supercell.brawlstars",
-                isEssentialSystem = false,
-                isOtaAllowed = false,
-                isSchoolWhitelisted = false,
-                isBrowser = false,
-                isNewThirdPartyInstalledAfterSetup = false,
-                scheduleBlockingBedtime = false,
-                scheduleBlockingSchool = false,
+                state = childState, rule = openGameRule, packageName = "com.supercell.brawlstars",
+                isEssentialSystem = false, isOtaAllowed = false, isSchoolWhitelisted = false,
+                isBrowser = false, isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false, scheduleBlockingSchool = false,
                 currentSlotActivity = ScheduleActivityType.ONLINE_CLASS
             ).blocked
         )
         assertFalse(
             PolicyEvaluator.evaluateAppAccess(
-                state = childState,
-                rule = zoomRule,
-                packageName = "us.zoom.videomeetings",
-                isEssentialSystem = false,
-                isOtaAllowed = false,
-                isSchoolWhitelisted = false,
-                isBrowser = false,
-                isNewThirdPartyInstalledAfterSetup = false,
-                scheduleBlockingBedtime = false,
-                scheduleBlockingSchool = false,
+                state = childState, rule = zoomRule, packageName = "us.zoom.videomeetings",
+                isEssentialSystem = false, isOtaAllowed = false, isSchoolWhitelisted = false,
+                isBrowser = false, isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false, scheduleBlockingSchool = false,
                 currentSlotActivity = ScheduleActivityType.ONLINE_CLASS
+            ).blocked
+        )
+        assertTrue(
+            PolicyEvaluator.isDomainAllowedForActivity(grid, ScheduleActivityType.ONLINE_CLASS, "eba.gov.tr", false)
+        )
+        assertFalse(
+            PolicyEvaluator.isDomainAllowedForActivity(grid, ScheduleActivityType.ONLINE_CLASS, "youtube.com", false)
+        )
+        assertTrue(
+            PolicyEvaluator.evaluateAppAccess(
+                state = childState, rule = zoomRule, packageName = "us.zoom.videomeetings",
+                isEssentialSystem = false, isOtaAllowed = false, isSchoolWhitelisted = true,
+                isBrowser = false, isNewThirdPartyInstalledAfterSetup = false,
+                scheduleBlockingBedtime = false, scheduleBlockingSchool = false,
+                currentSlotActivity = ScheduleActivityType.SLEEP_TIME
             ).blocked
         )
 
@@ -1257,25 +1276,25 @@ class GuardianCoreTest {
             )
         )
 
-        // Yapı 51 -> Yapı 52 (v1.2.2) OTA sunumu
+        // Yapı 52 -> Yapı 53 (v1.2.3) OTA sunumu
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 52L,
-                currentCode = 51L,
-                remoteName = "1.2.2",
+                remoteCode = 53L,
+                currentCode = 52L,
+                remoteName = "1.2.3",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b52.apk",
-                currentName = "1.2.1"
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b53.apk",
+                currentName = "1.2.2"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 52L,
-                currentCode = 52L,
-                remoteName = "1.2.2",
+                remoteCode = 53L,
+                currentCode = 53L,
+                remoteName = "1.2.3",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b52.apk",
-                currentName = "1.2.2"
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b53.apk",
+                currentName = "1.2.3"
             )
         )
     }

@@ -214,12 +214,12 @@ async function run() {
     assert(landingPage.body.includes("Cihaz Bazlı Tam İzolasyon"));
     assert(landingPage.body.includes("Sesli SOS"));
 
-    // Pre-announce Release kapisi: APK asset henuz 404 ise yeni versionCode (52) yayinlanmaz!
+    // Pre-announce Release kapisi: APK asset henuz 404 ise yeni versionCode (53) yayinlanmaz!
     setReleaseAssetProbe(async () => false);
     const pendingVerRes = await httpGetText(`http://127.0.0.1:${port}/version.json`);
     const pendingVerJson = JSON.parse(pendingVerRes.body);
     assert.strictEqual(pendingVerJson.buildPending, true);
-    assert.strictEqual(pendingVerJson.versionCode, 51);
+    assert.strictEqual(pendingVerJson.versionCode, 52);
     setReleaseAssetProbe(async () => true);
 
     const guidePage = await httpGetText(`http://127.0.0.1:${port}/kilavuz`);
@@ -1279,6 +1279,16 @@ async function run() {
       targetChildId: "child-edu-1",
       targetDeviceId: "",
       dailyLimitMinutes: 90,
+      weeklyGrid: {
+        updatedAt: Date.now(),
+        rooms: [
+          { d: 1, i: 0, a: "HOMEWORK_TIME", sh: 21, sm: 0, eh: 21, em: 30 },
+          { d: 1, i: 1, a: "SLEEP_TIME", sh: 22, sm: 0, eh: 7, em: 30 },
+        ],
+        activityPermissions: [
+          { activity: "HOMEWORK_TIME", pkgs: ["tr.gov.meb.mebi"], domains: ["eba.gov.tr"] },
+        ],
+      },
       educationTask: {
         enabled: true,
         entertainmentThresholdMinutes: 30,
@@ -1306,15 +1316,18 @@ async function run() {
     assert.strictEqual(replayedPolicy.data.targetChildId, "child-edu-1");
     assert.strictEqual(replayedPolicy.data.educationTask.customEduUrl, "https://derslig.com");
     assert.strictEqual(replayedPolicy.data.educationTask.physicalTaskTitle, "Kitap okuma");
+    assert(replayedPolicy.data.weeklyGrid && Array.isArray(replayedPolicy.data.weeklyGrid.rooms), "10-room weeklyGrid must sync in POLICY_UPDATE");
+    assert.strictEqual(replayedPolicy.data.weeklyGrid.rooms[0].a, "HOMEWORK_TIME");
+    assert.strictEqual(replayedPolicy.data.weeklyGrid.rooms[1].sh, 22);
     eduParent.close();
     eduChild.close();
 
     const verJsonRes100 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
     assert.strictEqual(verJsonRes100.status, 200);
     const verJson100 = JSON.parse(verJsonRes100.body);
-    assert.strictEqual(verJson100.versionCode, 52);
-    assert.strictEqual(verJson100.versionName, "1.2.2");
-    assert(String(verJson100.downloadUrl).includes("EvlatGuvende-b52.apk"));
+    assert.strictEqual(verJson100.versionCode, 53);
+    assert.strictEqual(verJson100.versionName, "1.2.3");
+    assert(String(verJson100.downloadUrl).includes("EvlatGuvende-b53.apk"));
     setReleaseAssetProbe(null);
 
     qrParent.close();

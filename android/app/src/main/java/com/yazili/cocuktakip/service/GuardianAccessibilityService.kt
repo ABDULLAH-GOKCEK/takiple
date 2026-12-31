@@ -311,17 +311,32 @@ class GuardianAccessibilityService : AccessibilityService() {
 
                 val possibleDomain = extractDomainCandidate(text)
                 if (possibleDomain != null) {
-                    val (webBlocked, webReason) = RiskAnalyzer.isDomainBlocked(
-                        possibleDomain,
-                        repo.state.value.webFilter
-                    )
+                    val activeSlot = repo.resolveCurrentScheduleActivity(cur)
+                    val (webBlocked, webReason) = if (activeSlot != com.yazili.cocuktakip.model.ScheduleActivityType.FREE_TIME) {
+                        val allowedSite = com.yazili.cocuktakip.data.PolicyEvaluator.isDomainAllowedForActivity(
+                            grid = cur.weeklyGrid,
+                            activity = activeSlot,
+                            domain = possibleDomain,
+                            fallbackStudyWhitelistAllowed = false
+                        )
+                        if (!allowedSite) {
+                            true to "${activeSlot.label}: Sadece izinli web siteleri açıktır"
+                        } else {
+                            false to null
+                        }
+                    } else {
+                        RiskAnalyzer.isDomainBlocked(
+                            possibleDomain,
+                            repo.state.value.webFilter.copy(studyModeWhitelistOnly = false)
+                        )
+                    }
                     if (webBlocked) {
                         repo.recordBlockedDomain(possibleDomain, webReason ?: "Web İçerik Filtresi", fromForegroundUser = true)
                         performGlobalAction(GLOBAL_ACTION_HOME)
                         OverlayLockManager.showSmartAppWarning(
                             this,
                             "Güvenli İnternet Uyarısı",
-                            "$possibleDomain adresi veli web filtresi tarafından yasaklanmıştır ($webReason)."
+                            "$possibleDomain adresi kısıtlıdır ($webReason)."
                         )
                         return
                     }

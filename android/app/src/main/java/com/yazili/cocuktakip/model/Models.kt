@@ -13,6 +13,7 @@ enum class AgeGroup(val label: String) {
 }
 
 const val DEFAULT_DAILY_LIMIT_MINUTES = 90
+const val MAX_WEEKLY_ROOMS_PER_DAY = 10
 
 enum class ScheduleActivityType(
     val label: String,
@@ -21,13 +22,22 @@ enum class ScheduleActivityType(
     val textOnColorHex: Long
 ) {
     FREE_TIME("Serbest Zaman", "Serbest", 0xFF10B981, 0xFFFFFFFF),
-    ONLINE_CLASS("Online Ders", "Online", 0xFF2563EB, 0xFFFFFFFF),
-    SCHOOL_TIME("Okul Saati", "Okul", 0xFF4F46E5, 0xFFFFFFFF),
-    SLEEP_TIME("Uyku Zamanı", "Uyku", 0xFF1E293B, 0xFFFFFFFF),
-    STUDY_TIME("Ders Çalışma", "Ders", 0xFF7C3AED, 0xFFFFFFFF),
-    HOMEWORK_TIME("Ödev Saati", "Ödev", 0xFFD97706, 0xFFFFFFFF),
-    BOOK_READING("Kitap Okuma", "Kitap", 0xFF0D9488, 0xFFFFFFFF)
+    HOMEWORK_TIME("Ödev", "Ödev", 0xFFF59E0B, 0xFFFFFFFF),
+    ONLINE_CLASS("Online Ders", "Online Ders", 0xFF2563EB, 0xFFFFFFFF),
+    SCHOOL_TIME("Okul", "Okul", 0xFF4F46E5, 0xFFFFFFFF),
+    BOOK_READING("Kitap Okuma", "Kitap Okuma", 0xFF0D9488, 0xFFFFFFFF),
+    SLEEP_TIME("Uyku", "Uyku", 0xFF1E293B, 0xFFFFFFFF),
+    STUDY_TIME("Ödev", "Ödev", 0xFF7C3AED, 0xFFFFFFFF)
 }
+
+val PRIMARY_SCHEDULE_ACTIVITIES: List<ScheduleActivityType> = listOf(
+    ScheduleActivityType.FREE_TIME,
+    ScheduleActivityType.HOMEWORK_TIME,
+    ScheduleActivityType.ONLINE_CLASS,
+    ScheduleActivityType.SCHOOL_TIME,
+    ScheduleActivityType.BOOK_READING,
+    ScheduleActivityType.SLEEP_TIME
+)
 
 data class ScheduleTimeSlot(
     val slotId: String,
@@ -44,6 +54,20 @@ data class WeeklyTimeSlotCell(
     val activity: ScheduleActivityType = ScheduleActivityType.FREE_TIME
 )
 
+/** 7 Gün x 10 Oda (Sütun) haftalık program hücresi. activity == null -> Boş Oda */
+data class ScheduleRoomEntry(
+    val dayOfWeek: Int, // 1=Pzt .. 7=Paz
+    val roomIndex: Int, // 0..9
+    val activity: ScheduleActivityType? = null,
+    val startHour: Int = 9,
+    val startMinute: Int = 0,
+    val endHour: Int = 10,
+    val endMinute: Int = 0
+) {
+    val isFilled: Boolean get() = activity != null
+    val timeRangeLabel: String get() = "%02d:%02d-%02d:%02d".format(startHour, startMinute, endHour, endMinute)
+}
+
 data class ActivityPermissionConfig(
     val activity: ScheduleActivityType,
     val allowedPackages: List<String> = emptyList(),
@@ -59,44 +83,38 @@ val DEFAULT_WEEKLY_TIME_SLOTS: List<ScheduleTimeSlot> = listOf(
     ScheduleTimeSlot("s6", "21-07", 21, 0, 7, 0)
 )
 
-val DEFAULT_WEEKLY_GRID_CELLS: List<WeeklyTimeSlotCell> = (1..7).flatMap { day ->
-    DEFAULT_WEEKLY_TIME_SLOTS.map { slot ->
-        WeeklyTimeSlotCell(
-            dayOfWeek = day,
-            slotId = slot.slotId,
-            activity = if (slot.slotId == "s6") ScheduleActivityType.SLEEP_TIME else ScheduleActivityType.FREE_TIME
-        )
-    }
-}
+val DEFAULT_WEEKLY_GRID_CELLS: List<WeeklyTimeSlotCell> = emptyList()
 
 val DEFAULT_ACTIVITY_PERMISSIONS: List<ActivityPermissionConfig> = listOf(
     ActivityPermissionConfig(
+        activity = ScheduleActivityType.HOMEWORK_TIME,
+        allowedPackages = listOf("tr.gov.meb.mebi", "tr.gov.eba.hesap", "com.derslig"),
+        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tdk.gov.tr", "bilimgenc.tubitak.gov.tr")
+    ),
+    ActivityPermissionConfig(
         activity = ScheduleActivityType.ONLINE_CLASS,
+        allowedPackages = listOf("us.zoom.videomeetings", "com.google.android.apps.meetings", "tr.gov.meb.mebi", "tr.gov.eba.hesap", "com.derslig"),
         allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "derslig.com", "zoom.us", "meet.google.com")
     ),
     ActivityPermissionConfig(
         activity = ScheduleActivityType.SCHOOL_TIME,
+        allowedPackages = listOf("tr.gov.meb.mebi", "tr.gov.eba.hesap"),
         allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tdk.gov.tr")
     ),
     ActivityPermissionConfig(
-        activity = ScheduleActivityType.SLEEP_TIME,
-        allowedDomains = emptyList()
-    ),
-    ActivityPermissionConfig(
-        activity = ScheduleActivityType.STUDY_TIME,
-        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tr.khanacademy.org", "derslig.com", "ogmmateryal.eba.gov.tr")
-    ),
-    ActivityPermissionConfig(
-        activity = ScheduleActivityType.HOMEWORK_TIME,
-        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tdk.gov.tr", "bilimgenc.tubitak.gov.tr")
-    ),
-    ActivityPermissionConfig(
         activity = ScheduleActivityType.BOOK_READING,
+        allowedPackages = emptyList(),
         allowedDomains = listOf("bilimgenc.tubitak.gov.tr", "tdk.gov.tr")
+    ),
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.SLEEP_TIME,
+        allowedPackages = emptyList(),
+        allowedDomains = emptyList()
     )
 )
 
 data class WeeklyScheduleGridConfig(
+    val rooms: List<ScheduleRoomEntry> = emptyList(),
     val timeSlots: List<ScheduleTimeSlot> = DEFAULT_WEEKLY_TIME_SLOTS,
     val cells: List<WeeklyTimeSlotCell> = DEFAULT_WEEKLY_GRID_CELLS,
     val activityPermissions: List<ActivityPermissionConfig> = DEFAULT_ACTIVITY_PERMISSIONS,

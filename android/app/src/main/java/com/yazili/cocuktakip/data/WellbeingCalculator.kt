@@ -386,7 +386,8 @@ object PolicyEvaluator {
     }
 
     /**
-     * Gün ve saate göre haftalık tablodan aktif etkinlik türünü çözer.
+     * Gün ve saat:dakika bilgisine göre haftalık 10 odalı tablodan aktif etkinlik türünü çözer.
+     * Gece yarısını aşan (ör. 22:00 - 07:30) aralıklar ertesi güne doğru sarkar.
      * dayOfWeek: 1 = Pazartesi .. 7 = Pazar
      */
     fun resolveScheduleActivity(
@@ -395,6 +396,47 @@ object PolicyEvaluator {
         hourOfDay: Int,
         minute: Int
     ): ScheduleActivityType {
+        val rooms = grid.rooms.filter { it.isFilled }
+        if (rooms.isNotEmpty()) {
+            val nowMin = hourOfDay * 60 + minute
+            val prevDay = if (dayOfWeek <= 1) 7 else dayOfWeek - 1
+
+            // 1. Bugün içinde gün içi normal aralıklar (start < end, örn. 08:30 - 15:30)
+            val sameDayMatch = rooms
+                .filter { it.dayOfWeek == dayOfWeek }
+                .firstOrNull { r ->
+                    val s = r.startHour * 60 + r.startMinute
+                    val e = r.endHour * 60 + r.endMinute
+                    s < e && nowMin in s until e
+                }
+            if (sameDayMatch?.activity != null) return sameDayMatch.activity
+
+            // 2. Bugün başlayıp gece yarısını aşan aralıkların gece bölümü (start > end, now >= start)
+            val tonightOvernightMatch = rooms
+                .filter { it.dayOfWeek == dayOfWeek }
+                .firstOrNull { r ->
+                    val s = r.startHour * 60 + r.startMinute
+                    val e = r.endHour * 60 + r.endMinute
+                    s > e && nowMin >= s
+                }
+            if (tonightOvernightMatch?.activity != null) return tonightOvernightMatch.activity
+
+            // 3. Dün gece başlayıp bugüne sarkan gece yarısı aşan aralıklar (start > end, now < end)
+            val spilloverMatch = rooms
+                .filter { it.dayOfWeek == prevDay }
+                .firstOrNull { r ->
+                    val s = r.startHour * 60 + r.startMinute
+                    val e = r.endHour * 60 + r.endMinute
+                    s > e && nowMin < e
+                }
+            if (spilloverMatch?.activity != null) return spilloverMatch.activity
+
+            // Tanımlı başka özel dilim yoksa KURAL A (Serbest Zaman) geçerlidir
+            return ScheduleActivityType.FREE_TIME
+        }
+
+        // Eski şema geriye dönük uyumluluk
+        if (grid.cells.isEmpty()) return ScheduleActivityType.FREE_TIME
         val matchedSlot = grid.timeSlots.firstOrNull { slot ->
             isHalfOpenTimeWithinRange(hourOfDay, minute, slot.startHour, slot.startMinute, slot.endHour, slot.endMinute)
         } ?: return ScheduleActivityType.FREE_TIME
@@ -410,14 +452,12 @@ object PolicyEvaluator {
         isEducationWhitelisted: Boolean
     ): Boolean {
         if (activity == ScheduleActivityType.FREE_TIME) return true
-        val perm = grid.activityPermissions.firstOrNull { it.activity == activity }
-        if (perm != null && packageName in perm.allowedPackages) return true
-        if (isBrowser && perm != null && perm.allowedDomains.isNotEmpty()) return true
-        // Veli belirli bir uygulama listesi seçmediyse, uyku hariç eğitim/ders saatlerinde standart eğitim uygulamaları açık kalabilir
-        val hasCustomPackages = perm != null && perm.allowedPackages.isNotEmpty()
-        if (!hasCustomPackages && activity != ScheduleActivityType.SLEEP_TIME && isEducationWhitelisted) {
-            return true
-        }
+        val effectiveAct = if (activity == ScheduleActivityType.STUDY_TIME) ScheduleActivityType.HOMEWORK_TIME else activity
+        val perm = grid.activityPermissions.firstOrNull { it.activity == effectiveAct || it.activity == activity }
+        // KURAL B (Uyku ve tüm özel dilimler): İzinli listede yoksa kapalı tutulur
+        if (perm == null) return false
+        if (packageName in perm.allowedPackages) return true
+        if (isBrowser && perm.allowedDomains.isNotEmpty()) return true
         return false
     }
 
@@ -429,9 +469,21 @@ object PolicyEvaluator {
     ): Boolean {
         if (activity == ScheduleActivityType.FREE_TIME) return true
         val clean = RiskAnalyzer.normalizeDomain(domain)
-        val perm = grid.activityPermissions.firstOrNull { it.activity == activity } ?: return fallbackStudyWhitelistAllowed
-        if (perm.allowedDomains.any { allowed -> clean == allowed || clean.endsWith(".$allowed") }) return true
-        return activity != ScheduleActivityType.SLEEP_TIME && perm.allowedDomains.isEmpty() && fallbackStudyWhitelistAllowed
+        val effectiveAct = if (activity == ScheduleActivityType.STUDY_TIME) ScheduleActivityType.HOMEWORK_TIME else activity
+        val perm = grid.activityPermissions.firstOrNull { it.activity == effectiveAct || it.activity == activity }
+            ?: return false
+        return perm.allowedDomains.any { allowed ->
+            val a = RiskAnalyzer.normalizeDomain(allowed)
+            a.isNotBlank() && (clean == a || clean.endsWith(".$a"))
+        }
+    }
+
+    fun isFreeTimeQuotaExhausted(state: GuardianUiState): Boolean {
+        if (state.dailyLimitMinutes <= 0) return false
+        val totalAllowedSec = ((state.dailyLimitMinutes + state.bonusMinutesToday).coerceAtLeast(0)) * 60
+        val poolUsedSec = (state.localUsedSecondsToday + state.otherDevicesUsedSecondsToday)
+            .coerceAtLeast(state.usedMinutesToday * 60)
+        return poolUsedSec >= totalAllowedSec
     }
 
     fun evaluateAppAccess(
@@ -467,8 +519,6 @@ object PolicyEvaluator {
 
         val timerActive = isTimerActive(state.countdownEndMs, nowMs)
         if (timerActive) {
-            // Öncelik #1: Sayaç aktifken uyku, okul, günlük limit ve zaman dilimi kısıtları BYPASSED;
-            // sadece velinin bireysel olarak kalıcı kapattığı (isBlocked == true) uygulamalar kapalı kalır.
             if (rule?.isBlocked == true) {
                 return AppPolicyEvaluation(
                     timerOverrideActive = true,
@@ -498,8 +548,8 @@ object PolicyEvaluator {
 
         val effectiveActivity = currentSlotActivity ?: state.activeScheduleActivity
 
-        // Kural 1: Serbest Zaman Diliminde yalnızca velinin kalıcı yasakladığı / yeni onaysız uygulamalar engellenir; diğer tüm uygulamalar açıktır.
-        if (effectiveActivity == ScheduleActivityType.FREE_TIME && !state.studyModeActive && !state.webFilter.studyModeWhitelistOnly) {
+        // KURAL A: Serbest Zaman diliminde (veya özel dilim yoksa) sadece kara liste ve günlük 90 dk kota işler
+        if (effectiveActivity == ScheduleActivityType.FREE_TIME) {
             if (rule?.isBlocked == true) {
                 return AppPolicyEvaluation(
                     false, false, false, false, true,
@@ -518,28 +568,21 @@ object PolicyEvaluator {
                     "Bu uygulama için günlük süreniz dolmuştur (${rule.appName} - ${rule.dailyLimitMinutes} dk)"
                 )
             }
-            if (scheduleBlockingBedtime) {
-                return AppPolicyEvaluation(false, false, false, false, true, "Uyku Zamanı — İzinli olmayan uygulama kısıtlı")
-            }
-            if (!studyScheduleOverrideActive && (state.activeSchoolRoutine || scheduleBlockingSchool) && !isSchoolWhitelisted) {
+            if (isFreeTimeQuotaExhausted(state) && rule?.category != AppCategory.EDUCATION && !isSchoolWhitelisted) {
+                val quotaMin = (state.dailyLimitMinutes + state.bonusMinutesToday).coerceAtLeast(0)
                 return AppPolicyEvaluation(
                     false, false, false, false, true,
-                    "Program Dilimi Aktif: Yalnızca izinli uygulamalar açıktır."
+                    "Günlük Serbest Süre Doldu ($quotaMin dk). Kota saat 00:00'da otomatik yenilenir."
                 )
             }
             return AppPolicyEvaluation(false, false, false, false, false, null)
         }
 
-        // Kural 2: Diğer Tüm Dilimlerde (Online Ders, Okul Saati, Uyku Zamanı, Ders Çalışma, Ödev Saati, Kitap Okuma)
-        // yalnızca velinin o etkinlik için izin verdiği uygulama ve siteler açılır.
-        val restrictedActivity = if (effectiveActivity != ScheduleActivityType.FREE_TIME) {
-            effectiveActivity
-        } else {
-            ScheduleActivityType.STUDY_TIME
-        }
+        // KURAL B: Diğer tüm seçeneklerde (Ödev, Online Ders, Okul, Kitap Okuma, Uyku)
+        // kiosk kilidi olmadan yalnızca velinin İZİNLİ (Beyaz Liste) seçtiği uygulama ve siteler açılır
         val allowedNow = isPackageAllowedForActivity(
             grid = state.weeklyGrid,
-            activity = restrictedActivity,
+            activity = effectiveActivity,
             packageName = packageName,
             isBrowser = isBrowser,
             isEducationWhitelisted = isSchoolWhitelisted
@@ -547,7 +590,7 @@ object PolicyEvaluator {
         if (!allowedNow) {
             return AppPolicyEvaluation(
                 false, false, false, false, true,
-                "${restrictedActivity.label} Aktif: Yalnızca velinin izin verdiği uygulamalar kullanılabilir."
+                "${effectiveActivity.label} Aktif: Yalnızca velinin izin verdiği uygulamalar kullanılabilir."
             )
         }
         return AppPolicyEvaluation(false, false, false, false, false, null)

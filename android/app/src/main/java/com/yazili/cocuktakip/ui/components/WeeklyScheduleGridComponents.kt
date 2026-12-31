@@ -10,13 +10,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Weekend
 import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material3.*
@@ -45,8 +46,8 @@ private val WEEKDAY_SHORT_LABELS = listOf(
 )
 
 /**
- * Tek Ekran (No-Scroll) Birleşik "Haftalık Çalışma Programı" Tablosu + 90 Dk Günlük Süre Kontrolü.
- * Hem Uzaktan Veli Paneli'nde hem de Çocuk Cihazı Yerel Veli Yönetimi'nde ortak kullanılır.
+ * Tek Ekran 7 Gün x 10 Oda (Sütun) Birleşik "Haftalık Çalışma Programı" Tablosu + 90 Dk Günlük Serbest Süre Kartı.
+ * Hem Uzaktan Veli Paneli'nde hem Çocuk Cihazı PIN'li Yerel Veli Yönetimi'nde ortak kullanılır.
  */
 @Composable
 fun UnifiedWeeklyScheduleGridSection(
@@ -55,15 +56,20 @@ fun UnifiedWeeklyScheduleGridSection(
     modifier: Modifier = Modifier
 ) {
     val grid = state.weeklyGrid
-    val slots = grid.timeSlots.ifEmpty { DEFAULT_WEEKLY_TIME_SLOTS }
-    val cells = grid.cells.ifEmpty { DEFAULT_WEEKLY_GRID_CELLS }
+    val roomsByDay = remember(grid.rooms) {
+        (1..7).associateWith { d ->
+            grid.rooms.filter { it.dayOfWeek == d }.associateBy { it.roomIndex }
+        }
+    }
 
-    var editingCell by remember { mutableStateOf<Pair<Int, ScheduleTimeSlot>?>(null) }
-    var editingSlotTime by remember { mutableStateOf<ScheduleTimeSlot?>(null) }
+    var selectedBrushActivity by remember { mutableStateOf(ScheduleActivityType.FREE_TIME) }
+    var editingRoomTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) } // (dayOfWeek, roomIndex)
+    var dayCopyDialogTarget by remember { mutableStateOf<Int?>(null) }
     var bulkBlockTarget by remember { mutableStateOf<Boolean?>(null) } // false = Hafta İçi, true = Hafta Sonu
     var permissionActivity by remember { mutableStateOf<ScheduleActivityType?>(null) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
 
+    val horizontalScrollState = rememberScrollState()
     val totalPoolLimit = state.dailyLimitMinutes
     val remMins = ((totalPoolLimit + state.bonusMinutesToday) - state.usedMinutesToday).coerceAtLeast(0)
 
@@ -71,64 +77,72 @@ fun UnifiedWeeklyScheduleGridSection(
         modifier = modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // 1. Günlük Ortak Kullanım Süresi (-15 dk / 90 dk / +15 dk)
+        // 1. Üst Başlık & Kota Kartı (Günlük Serbest Zaman Süresi: 90 dk, -15 / +15 dk, 00:00 yenileme)
         Card(
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, BorderSubtle),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "⏱ Günlük Ortak Süre (00:00 → 90 dk)",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = NavyDeep,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "Hak: $totalPoolLimit dk · Kalan: $remMins dk (Kullanılan ${state.usedMinutesToday} dk)",
-                        fontSize = 10.sp,
-                        color = MutedText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton(
-                        onClick = {
-                            repo.adjustDailyLimitMinutes(-15)
-                            feedbackMsg = "Günlük süre -15 dk güncellendi"
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Text("-15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed)
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "⏱ Günlük Serbest Zaman Süresi",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = NavyDeep,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Günlük Kota: $totalPoolLimit dk (Gece Yenilenir)",
+                            fontSize = 10.5.sp,
+                            color = MutedText,
+                            maxLines = 1
+                        )
                     }
-                    FilledTonalButton(
-                        onClick = {
-                            repo.adjustDailyLimitMinutes(15)
-                            feedbackMsg = "Günlük süre +15 dk artırıldı"
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFDCFCE7)),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Text("+15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(
+                            onClick = {
+                                repo.adjustDailyLimitMinutes(-15)
+                                feedbackMsg = "Günlük serbest süre -15 dk güncellendi"
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFEE2E2)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("-15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                repo.adjustDailyLimitMinutes(15)
+                                feedbackMsg = "Günlük serbest süre +15 dk artırıldı"
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFDCFCE7)),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("+15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark)
+                        }
                     }
                 }
+                Text(
+                    "Kalan: $remMins dk (Kullanım: ${state.usedMinutesToday} dk) · Otomatik Sıfırlama: 00:00",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = NavyPrimary
+                )
             }
         }
 
-        // 2. Tek Dokunuşla Toplu Blok Planlama + Etkinlik İzin Ayarları Şeridi
+        // 2. Hızlı Blok Uygulama Düğmeleri
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
                 onClick = { bulkBlockTarget = false },
@@ -154,32 +168,37 @@ fun UnifiedWeeklyScheduleGridSection(
             }
         }
 
-        // 3. Renk Kodlu Açıklama + Hızlı İzin Seçim Çipleri
+        // 3. Yatay Etkinlik Seçici Üst Bar: Serbest Zaman, Ödev, Online Ders, Okul, Kitap Okuma, Uyku
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            ScheduleActivityType.entries.forEach { act ->
+            PRIMARY_SCHEDULE_ACTIVITIES.forEach { act ->
                 val bg = Color(act.colorHex)
+                val isSelected = selectedBrushActivity == act
                 Surface(
-                    color = bg.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, bg),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.clickable {
-                        if (act != ScheduleActivityType.FREE_TIME) {
-                            permissionActivity = act
-                        } else {
-                            feedbackMsg = "Serbest Zaman: Kalıcı yasaklılar dışındaki tüm uygulamalar açıktır."
-                        }
-                    }
+                    color = if (isSelected) bg else Color.White,
+                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, bg),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.clickable { selectedBrushActivity = act }
                 ) {
-                    Text(
-                        text = if (act == ScheduleActivityType.FREE_TIME) "● ${act.shortLabel}" else "⚙ ${act.shortLabel}",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (act == ScheduleActivityType.SLEEP_TIME) NavyDeep else bg,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    ) {
+                        if (isSelected) {
+                            Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                        }
+                        Text(
+                            text = act.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) Color.White else if (act == ScheduleActivityType.SLEEP_TIME) NavyDeep else bg,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -195,7 +214,7 @@ fun UnifiedWeeklyScheduleGridSection(
             )
         }
 
-        // 4. Tek Ekran Renk Kodlu Matris: Yatay = Günler (Pzt–Paz), Dikey = Saat Dilimleri (Kaydırmasız)
+        // 4. Dikey Günler (Pzt–Paz) + Yatay 10 Oda (Sütun) Tablosu
         Card(
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, BorderSubtle),
@@ -203,144 +222,133 @@ fun UnifiedWeeklyScheduleGridSection(
             modifier = Modifier.fillMaxWidth().weight(1f)
         ) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(6.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Başlık Satırı: Saat | Pzt Sal Çar Per Cum Cmt Paz
+                // Başlık Satırı: Sabit "Saat" | Yatay Kaydırılabilir Oda 1 .. Oda 10
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Saat",
-                        fontSize = 10.sp,
+                        "Gün",
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MutedText,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.width(46.dp)
+                        modifier = Modifier.width(42.dp)
                     )
-                    WEEKDAY_SHORT_LABELS.forEach { (_, label) ->
-                        Text(
-                            text = label,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = NavyDeep,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Row(
+                        modifier = Modifier.weight(1f).horizontalScroll(horizontalScrollState),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        for (roomIdx in 0 until MAX_WEEKLY_ROOMS_PER_DAY) {
+                            Text(
+                                text = "Oda ${roomIdx + 1}",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MutedText,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(86.dp)
+                            )
+                        }
                     }
                 }
 
                 HorizontalDivider(color = BorderSubtle.copy(alpha = 0.7f))
 
-                // 6 Saat Dilimi Satırı -> Viewport içine tam sığar (weight(1f))
-                slots.forEach { slot ->
+                // 7 Dikey Gün Satırı (Pzt - Paz) — her birinin sağında yatay 10 oda
+                WEEKDAY_SHORT_LABELS.forEach { (dow, dayLabel) ->
+                    val dayRooms = roomsByDay[dow].orEmpty()
                     Row(
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Gün etiketi — dokunulursa o gün satırını hafta içine / tüm haftaya kopyalar
                         Surface(
                             color = SoftBackground,
+                            shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, BorderSubtle),
-                            shape = RoundedCornerShape(7.dp),
                             modifier = Modifier
-                                .width(46.dp)
+                                .width(42.dp)
                                 .fillMaxHeight()
-                                .clickable { editingSlotTime = slot }
+                                .clickable { dayCopyDialogTarget = dow }
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 2.dp)) {
-                                AutoSizeText(
-                                    text = slot.label,
-                                    maxFontSize = 10.sp,
-                                    minFontSize = 7.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = NavyDeep
-                                )
-                            }
-                        }
-
-                        WEEKDAY_SHORT_LABELS.forEach { (dow, _) ->
-                            val act = cells.firstOrNull { it.dayOfWeek == dow && it.slotId == slot.slotId }?.activity
-                                ?: ScheduleActivityType.FREE_TIME
-                            val cellBg = Color(act.colorHex)
-                            val cellFg = Color(act.textOnColorHex)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(cellBg.copy(alpha = 0.90f))
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
-                                    .clickable { editingCell = dow to slot }
-                                    .padding(horizontal = 2.dp)
-                            ) {
-                                AutoSizeText(
-                                    text = act.shortLabel,
-                                    maxFontSize = 9.5.sp,
-                                    minFontSize = 7.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = cellFg
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Hücre Düzenleme Diyaloğu
-    editingCell?.let { (dow, slot) ->
-        val dayName = WEEKDAY_SHORT_LABELS.firstOrNull { it.first == dow }?.second ?: "Gün"
-        val currentAct = cells.firstOrNull { it.dayOfWeek == dow && it.slotId == slot.slotId }?.activity
-            ?: ScheduleActivityType.FREE_TIME
-        var chosenAct by remember(dow, slot.slotId) { mutableStateOf(currentAct) }
-        AlertDialog(
-            onDismissRequest = { editingCell = null },
-            title = { Text("$dayName · ${slot.label} Etkinliği", fontWeight = FontWeight.Bold, color = NavyDeep) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "Serbest Zaman'da yasaklı olmayan tüm uygulamalar açılır; diğerlerinde yalnızca izin verilenler çalışır.",
-                        fontSize = 11.sp,
-                        color = MutedText
-                    )
-                    ScheduleActivityType.entries.forEach { act ->
-                        val bg = Color(act.colorHex)
-                        val isSel = chosenAct == act
-                        Surface(
-                            color = if (isSel) bg else SoftBackground,
-                            border = BorderStroke(1.dp, if (isSel) bg else BorderSubtle),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().clickable { chosenAct = act }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 2.dp)
                             ) {
                                 Text(
-                                    act.label,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSel) Color.White else NavyDeep
+                                    text = dayLabel,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NavyDeep
                                 )
-                                if (act != ScheduleActivityType.FREE_TIME) {
-                                    TextButton(
-                                        onClick = {
-                                            editingCell = null
-                                            permissionActivity = act
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "Günü Kopyala",
+                                    tint = MutedText,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxHeight().horizontalScroll(horizontalScrollState),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (roomIdx in 0 until MAX_WEEKLY_ROOMS_PER_DAY) {
+                                val room = dayRooms[roomIdx]
+                                val act = room?.activity
+                                if (room != null && act != null) {
+                                    val cellBg = Color(act.colorHex)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .width(86.dp)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(cellBg)
+                                            .clickable { editingRoomTarget = dow to roomIdx }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            AutoSizeText(
+                                                text = room.timeRangeLabel,
+                                                maxFontSize = 9.5.sp,
+                                                minFontSize = 7.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White
+                                            )
+                                            AutoSizeText(
+                                                text = act.shortLabel,
+                                                maxFontSize = 10.5.sp,
+                                                minFontSize = 8.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .width(86.dp)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(SoftBackground)
+                                            .border(1.dp, BorderSubtle, RoundedCornerShape(9.dp))
+                                            .clickable { editingRoomTarget = dow to roomIdx }
                                     ) {
                                         Text(
-                                            "İzinler",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSel) Color.White else TealSecondary
+                                            text = "+ Ekle",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MutedText
                                         )
                                     }
                                 }
@@ -348,107 +356,330 @@ fun UnifiedWeeklyScheduleGridSection(
                         }
                     }
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    repo.setWeeklyGridCell(dow, slot.slotId, chosenAct)
-                    feedbackMsg = "$dayName (${slot.label}) -> ${chosenAct.label}"
-                    editingCell = null
-                }) { Text("Kaydet") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingCell = null }) { Text("İptal") }
             }
-        )
+        }
+
+        // 5. Alt Etkinlik Kural Özeti & İzinli Liste (Beyaz/Kara Liste) Hızlı Erişim Şeridi
+        Surface(
+            color = Color.White,
+            border = BorderStroke(1.dp, BorderSubtle),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "✏️ Seçili Etkinlik: ${selectedBrushActivity.label}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NavyDeep,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (selectedBrushActivity == ScheduleActivityType.FREE_TIME) {
+                            "Kara listedeki uygulamalar/siteler dışında her şey açık (90 dk kota)."
+                        } else {
+                            "Sadece İzinli (Beyaz Liste) uygulamalar & web siteleri açık."
+                        },
+                        fontSize = 10.sp,
+                        color = MutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (selectedBrushActivity != ScheduleActivityType.FREE_TIME) {
+                    Button(
+                        onClick = { permissionActivity = selectedBrushActivity },
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("İzinler", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 
-    // Saat Dilimi Aralığı Düzenleme Diyaloğu
-    editingSlotTime?.let { slot ->
-        var sH by remember(slot.slotId) { mutableIntStateOf(slot.startHour) }
-        var sM by remember(slot.slotId) { mutableIntStateOf(slot.startMinute) }
-        var eH by remember(slot.slotId) { mutableIntStateOf(slot.endHour) }
-        var eM by remember(slot.slotId) { mutableIntStateOf(slot.endMinute) }
+    // Oda Düzenleme / Saat:Dakika Girişi & Temizleme Diyaloğu
+    editingRoomTarget?.let { (dow, roomIdx) ->
+        val dayName = WEEKDAY_SHORT_LABELS.firstOrNull { it.first == dow }?.second ?: "Gün"
+        val existingRoom = roomsByDay[dow]?.get(roomIdx)
+        val prevRoom = if (roomIdx > 0) roomsByDay[dow]?.get(roomIdx - 1) else null
+        val defaultStartH = existingRoom?.startHour ?: prevRoom?.endHour ?: 17
+        val defaultStartM = existingRoom?.startMinute ?: prevRoom?.endMinute ?: 0
+        val defaultEndH = existingRoom?.endHour ?: ((defaultStartH + 1) % 24)
+        val defaultEndM = existingRoom?.endMinute ?: defaultStartM
+
+        var chosenAct by remember(dow, roomIdx) {
+            mutableStateOf(existingRoom?.activity ?: selectedBrushActivity)
+        }
+        var sH by remember(dow, roomIdx) { mutableIntStateOf(defaultStartH) }
+        var sM by remember(dow, roomIdx) { mutableIntStateOf(defaultStartM) }
+        var eH by remember(dow, roomIdx) { mutableIntStateOf(defaultEndH) }
+        var eM by remember(dow, roomIdx) { mutableIntStateOf(defaultEndM) }
+
         AlertDialog(
-            onDismissRequest = { editingSlotTime = null },
-            title = { Text("⏰ Saat Dilimini Düzenle (${slot.label})", fontWeight = FontWeight.Bold, color = NavyDeep) },
+            onDismissRequest = { editingRoomTarget = null },
+            title = {
+                Text(
+                    "$dayName · Oda ${roomIdx + 1}",
+                    fontWeight = FontWeight.Bold,
+                    color = NavyDeep
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TimeSpinnerRow("Başlangıç", sH, sM, onHourDelta = { sH = (sH + it + 24) % 24 }, onMinDelta = { sM = (sM + it + 60) % 60 })
-                    TimeSpinnerRow("Bitiş", eH, eM, onHourDelta = { eH = (eH + it + 24) % 24 }, onMinDelta = { eM = (eM + it + 60) % 60 })
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Etkinlik seçici (yatay)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        PRIMARY_SCHEDULE_ACTIVITIES.forEach { act ->
+                            val bg = Color(act.colorHex)
+                            val isSel = chosenAct == act
+                            Surface(
+                                color = if (isSel) bg else SoftBackground,
+                                border = BorderStroke(1.dp, bg),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.clickable { chosenAct = act }
+                            ) {
+                                Text(
+                                    act.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSel) Color.White else if (act == ScheduleActivityType.SLEEP_TIME) NavyDeep else bg,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Başlangıç ve Bitiş Saat:Dakika seçici
+                    HourMinutePickerRow(
+                        label = "Başlangıç",
+                        hour = sH,
+                        minute = sM,
+                        onHourChange = { sH = it },
+                        onMinuteChange = { sM = it }
+                    )
+                    HourMinutePickerRow(
+                        label = "Bitiş",
+                        hour = eH,
+                        minute = eM,
+                        onHourChange = { eH = it },
+                        onMinuteChange = { eM = it }
+                    )
+
+                    if (chosenAct != ScheduleActivityType.FREE_TIME) {
+                        OutlinedButton(
+                            onClick = { permissionActivity = chosenAct },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().height(36.dp)
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("${chosenAct.label} İzinli Uygulama & Siteler", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (existingRoom?.isFilled == true) {
+                        OutlinedButton(
+                            onClick = {
+                                repo.clearWeeklyRoomEntry(dow, roomIdx)
+                                feedbackMsg = "$dayName Oda ${roomIdx + 1} temizlendi"
+                                editingRoomTarget = null
+                            },
+                            border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().height(36.dp)
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = AlertRed, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Odayı Temizle (Sil)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AlertRed)
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    repo.updateScheduleTimeSlot(slot.slotId, sH, sM, eH, eM)
-                    feedbackMsg = "Saat aralığı güncellendi"
-                    editingSlotTime = null
-                }) { Text("Güncelle") }
+                    repo.setWeeklyRoomEntry(dow, roomIdx, chosenAct, sH, sM, eH, eM)
+                    selectedBrushActivity = chosenAct
+                    feedbackMsg = "$dayName (${ "%02d:%02d-%02d:%02d".format(sH, sM, eH, eM) }) ${chosenAct.label} kaydedildi"
+                    editingRoomTarget = null
+                }) { Text("Kaydet") }
             },
-            dismissButton = { TextButton(onClick = { editingSlotTime = null }) { Text("İptal") } }
+            dismissButton = {
+                TextButton(onClick = { editingRoomTarget = null }) { Text("İptal") }
+            }
         )
     }
 
-    // Hafta İçi / Hafta Sonu Toplu Blok Uygulama Diyaloğu
+    // Gün Satırını Kopyalama Diyaloğu ("Hafta İçine Kopyala" / "Hafta Sonuna" / "Tüm Haftaya Kopyala")
+    dayCopyDialogTarget?.let { srcDow ->
+        val srcLabel = WEEKDAY_SHORT_LABELS.firstOrNull { it.first == srcDow }?.second ?: "Gün"
+        AlertDialog(
+            onDismissRequest = { dayCopyDialogTarget = null },
+            title = { Text("📋 $srcLabel Programını Kopyala", fontWeight = FontWeight.Bold, color = NavyDeep) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "$srcLabel satırındaki tanımlı odaların tamamı seçtiğiniz günlere birebir kopyalanır:",
+                        fontSize = 12.sp,
+                        color = MutedText
+                    )
+                    Button(
+                        onClick = {
+                            val (_, msg) = repo.copyDayRoomsToTargets(srcDow, setOf(1, 2, 3, 4, 5))
+                            feedbackMsg = "$srcLabel -> Hafta İçi: $msg"
+                            dayCopyDialogTarget = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Hafta İçine Kopyala (Pzt-Cum)") }
+
+                    Button(
+                        onClick = {
+                            val (_, msg) = repo.copyDayRoomsToTargets(srcDow, setOf(6, 7))
+                            feedbackMsg = "$srcLabel -> Hafta Sonu: $msg"
+                            dayCopyDialogTarget = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Hafta Sonuna Kopyala (Cmt-Paz)") }
+
+                    OutlinedButton(
+                        onClick = {
+                            val (_, msg) = repo.copyDayRoomsToTargets(srcDow, (1..7).toSet())
+                            feedbackMsg = "$srcLabel -> Tüm Hafta: $msg"
+                            dayCopyDialogTarget = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Tüm Haftaya Kopyala (Pzt-Paz)") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { dayCopyDialogTarget = null }) { Text("Kapat") }
+            }
+        )
+    }
+
+    // Hafta İçi / Hafta Sonu Örnek Blok Uygula Diyaloğu
     bulkBlockTarget?.let { isWeekend ->
         val daysSet = if (isWeekend) setOf(6, 7) else setOf(1, 2, 3, 4, 5)
         val blockName = if (isWeekend) "Hafta Sonu (Cmt-Paz)" else "Hafta İçi (Pzt-Cum)"
-        var selectedSlotIds by remember(isWeekend) { mutableStateOf(slots.map { it.slotId }.toSet()) }
-        var chosenAct by remember(isWeekend) {
-            mutableStateOf(if (isWeekend) ScheduleActivityType.FREE_TIME else ScheduleActivityType.SCHOOL_TIME)
-        }
+        var selectedPresetIdx by remember(isWeekend) { mutableIntStateOf(0) }
         AlertDialog(
             onDismissRequest = { bulkBlockTarget = null },
             title = { Text("$blockName Bloğu Uygula", fontWeight = FontWeight.Bold, color = NavyDeep) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Saat Dilimleri:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        slots.forEach { sl ->
-                            val sel = sl.slotId in selectedSlotIds
-                            FilterChip(
-                                selected = sel,
-                                onClick = {
-                                    selectedSlotIds = if (sel && selectedSlotIds.size > 1) selectedSlotIds - sl.slotId else selectedSlotIds + sl.slotId
-                                },
-                                label = { Text(sl.label, fontSize = 10.5.sp) }
-                            )
-                        }
+                    Text("Seçili şablon ilgili günlerin odalarına topluca uygulanır:", fontSize = 11.5.sp, color = MutedText)
+                    val presetOptions = if (isWeekend) {
+                        listOf(
+                            "Önerilen Hafta Sonu (Serbest + Kitap + Ödev + Uyku)" to listOf(
+                                ScheduleRoomEntry(6, 0, ScheduleActivityType.FREE_TIME, 9, 0, 12, 0),
+                                ScheduleRoomEntry(6, 1, ScheduleActivityType.BOOK_READING, 12, 0, 14, 0),
+                                ScheduleRoomEntry(6, 2, ScheduleActivityType.FREE_TIME, 14, 0, 17, 0),
+                                ScheduleRoomEntry(6, 3, ScheduleActivityType.HOMEWORK_TIME, 17, 0, 19, 0),
+                                ScheduleRoomEntry(6, 4, ScheduleActivityType.SLEEP_TIME, 21, 30, 8, 0)
+                            ),
+                            "Tüm Gün Serbest + Gece Uyku (22:00-08:00)" to listOf(
+                                ScheduleRoomEntry(6, 0, ScheduleActivityType.FREE_TIME, 8, 0, 22, 0),
+                                ScheduleRoomEntry(6, 1, ScheduleActivityType.SLEEP_TIME, 22, 0, 8, 0)
+                            ),
+                            "Odaları Temizle (Tam Serbest)" to emptyList()
+                        )
+                    } else {
+                        listOf(
+                            "Önerilen Okul Günü (Okul + Serbest + Ödev + Kitap + Uyku)" to listOf(
+                                ScheduleRoomEntry(1, 0, ScheduleActivityType.SCHOOL_TIME, 8, 30, 15, 30),
+                                ScheduleRoomEntry(1, 1, ScheduleActivityType.FREE_TIME, 15, 30, 17, 0),
+                                ScheduleRoomEntry(1, 2, ScheduleActivityType.HOMEWORK_TIME, 17, 0, 18, 30),
+                                ScheduleRoomEntry(1, 3, ScheduleActivityType.BOOK_READING, 18, 30, 21, 0),
+                                ScheduleRoomEntry(1, 4, ScheduleActivityType.SLEEP_TIME, 21, 0, 7, 30)
+                            ),
+                            "Online Ders + Ödev + Uyku" to listOf(
+                                ScheduleRoomEntry(1, 0, ScheduleActivityType.ONLINE_CLASS, 9, 0, 14, 0),
+                                ScheduleRoomEntry(1, 1, ScheduleActivityType.FREE_TIME, 14, 0, 17, 0),
+                                ScheduleRoomEntry(1, 2, ScheduleActivityType.HOMEWORK_TIME, 17, 0, 19, 30),
+                                ScheduleRoomEntry(1, 3, ScheduleActivityType.SLEEP_TIME, 21, 30, 7, 30)
+                            ),
+                            "Odaları Temizle (Tam Serbest)" to emptyList()
+                        )
                     }
-                    Text("Atanacak Etkinlik:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ScheduleActivityType.entries.forEach { act ->
-                            val bg = Color(act.colorHex)
-                            val isSel = chosenAct == act
-                            Surface(
-                                color = if (isSel) bg else SoftBackground,
-                                border = BorderStroke(1.dp, if (isSel) bg else BorderSubtle),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth().clickable { chosenAct = act }
-                            ) {
-                                Text(
-                                    act.label,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSel) Color.White else NavyDeep,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
-                            }
+                    presetOptions.forEachIndexed { idx, (label, _) ->
+                        val isSel = selectedPresetIdx == idx
+                        Surface(
+                            color = if (isSel) NavyPrimary else SoftBackground,
+                            border = BorderStroke(1.dp, if (isSel) NavyPrimary else BorderSubtle),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { selectedPresetIdx = idx }
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSel) Color.White else NavyDeep,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val (_, msg) = repo.applyActivityToDayBlock(daysSet, chosenAct, selectedSlotIds)
+                    val presetRooms = if (isWeekend) {
+                        when (selectedPresetIdx) {
+                            0 -> listOf(
+                                ScheduleRoomEntry(6, 0, ScheduleActivityType.FREE_TIME, 9, 0, 12, 0),
+                                ScheduleRoomEntry(6, 1, ScheduleActivityType.BOOK_READING, 12, 0, 14, 0),
+                                ScheduleRoomEntry(6, 2, ScheduleActivityType.FREE_TIME, 14, 0, 17, 0),
+                                ScheduleRoomEntry(6, 3, ScheduleActivityType.HOMEWORK_TIME, 17, 0, 19, 0),
+                                ScheduleRoomEntry(6, 4, ScheduleActivityType.SLEEP_TIME, 21, 30, 8, 0)
+                            )
+                            1 -> listOf(
+                                ScheduleRoomEntry(6, 0, ScheduleActivityType.FREE_TIME, 8, 0, 22, 0),
+                                ScheduleRoomEntry(6, 1, ScheduleActivityType.SLEEP_TIME, 22, 0, 8, 0)
+                            )
+                            else -> emptyList()
+                        }
+                    } else {
+                        when (selectedPresetIdx) {
+                            0 -> listOf(
+                                ScheduleRoomEntry(1, 0, ScheduleActivityType.SCHOOL_TIME, 8, 30, 15, 30),
+                                ScheduleRoomEntry(1, 1, ScheduleActivityType.FREE_TIME, 15, 30, 17, 0),
+                                ScheduleRoomEntry(1, 2, ScheduleActivityType.HOMEWORK_TIME, 17, 0, 18, 30),
+                                ScheduleRoomEntry(1, 3, ScheduleActivityType.BOOK_READING, 18, 30, 21, 0),
+                                ScheduleRoomEntry(1, 4, ScheduleActivityType.SLEEP_TIME, 21, 0, 7, 30)
+                            )
+                            1 -> listOf(
+                                ScheduleRoomEntry(1, 0, ScheduleActivityType.ONLINE_CLASS, 9, 0, 14, 0),
+                                ScheduleRoomEntry(1, 1, ScheduleActivityType.FREE_TIME, 14, 0, 17, 0),
+                                ScheduleRoomEntry(1, 2, ScheduleActivityType.HOMEWORK_TIME, 17, 0, 19, 30),
+                                ScheduleRoomEntry(1, 3, ScheduleActivityType.SLEEP_TIME, 21, 30, 7, 30)
+                            )
+                            else -> emptyList()
+                        }
+                    }
+                    val (_, msg) = repo.applyPresetRoomsForBlock(daysSet, presetRooms)
                     feedbackMsg = msg
                     bulkBlockTarget = null
-                }) { Text("Bloka Uygula") }
+                }) { Text("Uygula") }
             },
             dismissButton = { TextButton(onClick = { bulkBlockTarget = null }) { Text("İptal") } }
         )
     }
 
-    // Seçili Etkinlik İçin İzinli Uygulama & Site Seçimi Diyaloğu
+    // Seçili Etkinlik İçin İzinli (Beyaz Liste) Uygulama & Web Sitesi Seçimi Diyaloğu
     permissionActivity?.let { targetAct ->
         val existingPerm = grid.activityPermissions.firstOrNull { it.activity == targetAct }
             ?: ActivityPermissionConfig(targetAct)
@@ -456,11 +687,15 @@ fun UnifiedWeeklyScheduleGridSection(
         var domainText by remember(targetAct) { mutableStateOf(existingPerm.allowedDomains.joinToString(", ")) }
         AlertDialog(
             onDismissRequest = { permissionActivity = null },
-            title = { Text("⚙ ${targetAct.label} İzinleri", fontWeight = FontWeight.Bold, color = NavyDeep) },
+            title = { Text("⚙ ${targetAct.label} İzinleri (Beyaz Liste)", fontWeight = FontWeight.Bold, color = NavyDeep) },
             text = {
-                Column(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Bu saat diliminde çocuk yalnızca aşağıda işaretlenen uygulama ve siteleri açabilir:",
+                        if (targetAct == ScheduleActivityType.SLEEP_TIME) {
+                            "Uyku sırasında izinli liste boş bırakılırsa (yalnız acil arama/saat hariç) tüm uygulamalar ve siteler kapatılır."
+                        } else {
+                            "Bu dilimde çocuk yalnızca işaretlediğiniz uygulama ve web sitelerini açabilir:"
+                        },
                         fontSize = 11.sp,
                         color = MutedText
                     )
@@ -473,26 +708,34 @@ fun UnifiedWeeklyScheduleGridSection(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text("İzinli Uygulamalar (${pickedPkgs.size} seçili):", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
-                    LazyColumn(modifier = Modifier.weight(1f, fill = false).heightIn(max = 200.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(state.appRules, key = { it.packageName }) { rule ->
-                            val checked = rule.packageName in pickedPkgs
-                            Surface(
-                                color = if (checked) Color(0xFFDCFCE7) else SoftBackground,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, if (checked) SafeGreen else BorderSubtle),
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    pickedPkgs = if (checked) pickedPkgs - rule.packageName else pickedPkgs + rule.packageName
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                    if (state.appRules.isEmpty()) {
+                        Text(
+                            "Çocuk cihazından uygulama listesi bekleniyor (çevrimiçi olunca otomatik yüklenir).",
+                            fontSize = 11.sp,
+                            color = MutedText
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.weight(1f, fill = false).heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(state.appRules, key = { it.packageName }) { rule ->
+                                val checked = rule.packageName in pickedPkgs
+                                Surface(
+                                    color = if (checked) Color(0xFFDCFCE7) else SoftBackground,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, if (checked) SafeGreen else BorderSubtle),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        pickedPkgs = if (checked) pickedPkgs - rule.packageName else pickedPkgs + rule.packageName
+                                    }
                                 ) {
-                                    Text(rule.appName, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = NavyDeep, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Checkbox(checked = checked, onCheckedChange = {
-                                        pickedPkgs = if (it) pickedPkgs + rule.packageName else pickedPkgs - rule.packageName
-                                    })
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(rule.appName, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = NavyDeep, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Checkbox(checked = checked, onCheckedChange = {
+                                            pickedPkgs = if (it) pickedPkgs + rule.packageName else pickedPkgs - rule.packageName
+                                        })
+                                    }
                                 }
                             }
                         }
@@ -513,27 +756,51 @@ fun UnifiedWeeklyScheduleGridSection(
 }
 
 @Composable
-private fun TimeSpinnerRow(
+private fun HourMinutePickerRow(
     label: String,
     hour: Int,
     minute: Int,
-    onHourDelta: (Int) -> Unit,
-    onMinDelta: (Int) -> Unit
+    onHourChange: (Int) -> Unit,
+    onMinuteChange: (Int) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        color = SoftBackground,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, BorderSubtle),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedButton(onClick = { onHourDelta(-1) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("-") }
-            Text("%02d".format(hour), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyPrimary)
-            OutlinedButton(onClick = { onHourDelta(1) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("+") }
-            Text(":", fontWeight = FontWeight.Bold)
-            OutlinedButton(onClick = { onMinDelta(-15) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("-") }
-            Text("%02d".format(minute), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyPrimary)
-            OutlinedButton(onClick = { onMinDelta(15) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("+") }
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                Text(
+                    "%02d:%02d".format(hour, minute),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = NavyPrimary
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Saat:", fontSize = 10.5.sp, color = MutedText)
+                    OutlinedButton(onClick = { onHourChange((hour + 23) % 24) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(28.dp)) { Text("-") }
+                    OutlinedButton(onClick = { onHourChange((hour + 1) % 24) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(28.dp)) { Text("+") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Dk:", fontSize = 10.5.sp, color = MutedText)
+                    OutlinedButton(onClick = { onMinuteChange((minute + 45) % 60) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(32.dp)) { Text("-15", fontSize = 9.5.sp) }
+                    OutlinedButton(onClick = { onMinuteChange((minute + 59) % 60) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(28.dp)) { Text("-1", fontSize = 9.5.sp) }
+                    OutlinedButton(onClick = { onMinuteChange((minute + 1) % 60) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(28.dp)) { Text("+1", fontSize = 9.5.sp) }
+                    OutlinedButton(onClick = { onMinuteChange((minute + 15) % 60) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(32.dp)) { Text("+15", fontSize = 9.5.sp) }
+                }
+            }
         }
     }
 }
@@ -560,7 +827,7 @@ fun ParentWeeklyScheduleSubScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Haftalık Çalışma Programı", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, color = NavyDeep)
                         Text(
-                            "${selectedChild?.name ?: state.childName.ifBlank { "Çocuk" }} • Tek Ekran Plan & 90 Dk Süre",
+                            "${selectedChild?.name ?: state.childName.ifBlank { "Çocuk" }} · Tek Ekran Plan & 90 Dk Süre",
                             fontSize = 11.sp,
                             color = MutedText
                         )

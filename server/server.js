@@ -676,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 52,
-    versionName: "1.2.2",
+    versionCode: 53,
+    versionName: "1.2.3",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.2.2 (Yapı 52): Tek APK çift yönetim, özgür ana ekran, tek ekran Haftalık Çalışma Programı tablosu, 90 dk günlük otomatik yenileme ve dış ortam ses/yorum filtresi.",
+    releaseNotes: "EvlatGüvende v1.2.3 (Yapı 53): 7 gün x 10 odalı (saat:dakika) Haftalık Çalışma Programı tablosu, gece yarısını aşan aralıklar ve Rule A/B erişim motoru.",
     mandatory: false,
   };
   let merged = { ...fallback };

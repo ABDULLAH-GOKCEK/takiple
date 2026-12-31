@@ -1,7 +1,7 @@
 {
-  "versionCode": 52,
-  "versionName": "1.2.2",
-  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b52.apk",
-  "releaseNotes": "EvlatGüvende v1.2.2 (Yapı 52): Tek APK ile uzaktan + yerel Veli PIN çift yönetim, özgür ana ekran, tek ekran renk kodlu Haftalık Çalışma Programı tablosu, 90 dk günlük otomatik yenileme, dış ortam ses filtresi, yorum hariç içerik denetimi ve kalıcı bildirim temizleme.",
+  "versionCode": 53,
+  "versionName": "1.2.3",
+  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b53.apk",
+  "releaseNotes": "EvlatGüvende v1.2.3 (Yapı 53): 7 gün x 10 odalı (saat:dakika) Haftalık Çalışma Programı tablosu, gece yarısını aşan Uyku ertesi gün devri, Serbest Zaman 90 dk kota / Kara Liste + özel dilimler Beyaz Liste erişim kontrolü ve kiosksuz tam özgür ana ekran.",
   "mandatory": false
 }

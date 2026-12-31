@@ -1,8 +1,16 @@
-# EvlatGüvende v1.2.2 (Yapı 52) — Tek APK Çift Yönetim, Özgür Ana Ekran & Birleşik Haftalık Program Tablosu
+# EvlatGüvende v1.2.3 (Yapı 53) — 7×10 Odalı Haftalık Çalışma Programı & Kural A/B Motoru
 
 ## Proje Özeti ve Teknoloji Yığını:
 - **Otomatik Dağıtım Onayı:** Kullanıcı, doğrulanan güncellemelerde `git add -A`, `git commit`, `git push origin HEAD:main` ve `.\deploy-hf.ps1` adımlarının onay beklemeden otomatik yürütülmesini kalıcı olarak onaylamıştır (30 Aralık 2026).
-- **Nihai Sürüm:** `1.2.2` (`versionCode = 52`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b52.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.3` (`versionCode = 53`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b53.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.3 (Yapı 53 — 31 Aralık 2026) 7 Gün × 10 Odalı Haftalık Program & Kural A/B Revizyonu:**
+  1. **7 Gün × 10 Odalı (Saat:Dakika) Tablo (`WeeklyScheduleGridComponents.kt`, `Models.kt`):**
+     - Sabit `07-09`..`21-07` matrisi kaldırıldı; solda dikey `Pzt–Paz` günleri ve sağda yatay kaydırılabilir `10 Oda` (`ScheduleRoomEntry`, `MAX_WEEKLY_ROOMS_PER_DAY = 10`) eklendi.
+     - Üstte yatay etkinlik çubuğu (`Serbest Zaman`, `Ödev`, `Online Ders`, `Okul`, `Kitap Okuma`, `Uyku`), odalarda `SS:DD-SS:DD` giriş/düzenleme/silme ve gün satırında **"Hafta İçine / Hafta Sonuna / Tüm Haftaya Kopyala"** + hazır blok şablonları yer alır.
+  2. **Gece Yarısı Aşan Aralıklar + Kural A / Kural B (`WellbeingCalculator.kt`, `GuardianRepository.kt`, `GuardianVpnService.kt`, `GuardianAccessibilityService.kt`):**
+     - `PolicyEvaluator.resolveScheduleActivity`: Aynı gün aralıkları + ertesi güne sarkan gece yarısı aralıklarını (`22:00 - 07:30` -> ertesi gün `00:00–07:29`) doğru çözer.
+     - **Kural A (`Serbest Zaman` / boş oda):** Yalnız kara liste engellenir, ortak 90 dk serbest kota sadece bu dilimde işler, kota dolunca kiosk kilidine girmeden serbest kullanım ana ekrana yönlendirilerek engellenir ve `00:00`'da yenilenir.
+     - **Kural B (`Ödev`, `Online Ders`, `Okul`, `Kitap Okuma`, `Uyku`):** Kiosksuz olarak Launcher serbest kalır, yalnızca velinin seçtiği **İzinli Uygulama & Web Siteleri** açılır; Uyku'da liste boşsa acil arama/saat hariç tüm uygulamalar kapatılır.
 - **v1.2.2 (Yapı 52 — 31 Aralık 2026) Tek APK Çift Yönetim & Birleşik Program Revizyonu:**
   1. **Tek APK Çift Yönetim Modu (`ChildDashboardScreen.kt`, `WeeklyScheduleGridComponents.kt`, `GuardianRepository.kt`):**
      - Uzaktan Veli Paneli'ne ek olarak çocuk cihazı ana ekranının sağ üstünde **"Veli Girişi (PIN)"** butonu eklendi; doğru PIN ile sunucuya gerek kalmadan doğrudan cihazda **Yerel Veli Yönetimi** (*Program & 90 Dk*, *Uygulamalar*, *İzinler & Güncelleme* + *Bildirimler*) açılır ve değişiklikler LWW (`updatedAt`) ile yerel hafızaya ve sunucuya işlenir.
