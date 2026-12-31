@@ -62,16 +62,20 @@ fun UnifiedWeeklyScheduleGridSection(
         }
     }
 
-    var selectedBrushActivity by remember { mutableStateOf(ScheduleActivityType.FREE_TIME) }
+    var selectedBrushActivity by remember { mutableStateOf(ScheduleActivityType.STUDY_TIME) }
     var editingRoomTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) } // (dayOfWeek, roomIndex)
     var dayCopyDialogTarget by remember { mutableStateOf<Int?>(null) }
     var bulkBlockTarget by remember { mutableStateOf<Boolean?>(null) } // false = Hafta İçi, true = Hafta Sonu
+    var showCopyToChildrenDialog by remember { mutableStateOf(false) }
     var permissionActivity by remember { mutableStateOf<ScheduleActivityType?>(null) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
 
     val horizontalScrollState = rememberScrollState()
     val totalPoolLimit = state.dailyLimitMinutes
     val remMins = ((totalPoolLimit + state.bonusMinutesToday) - state.usedMinutesToday).coerceAtLeast(0)
+    val otherChildren = remember(state.children, state.childId) {
+        state.children.filter { it.childId != state.childId && it.name.isNotBlank() }
+    }
 
     Column(
         modifier = modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -106,30 +110,54 @@ fun UnifiedWeeklyScheduleGridSection(
                             maxLines = 1
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalButton(
                             onClick = {
                                 repo.adjustDailyLimitMinutes(-15)
                                 feedbackMsg = "Günlük serbest süre -15 dk güncellendi"
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFEE2E2)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.height(34.dp)
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.height(32.dp)
                         ) {
-                            Text("-15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed)
+                            Text("-15", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                repo.adjustDailyLimitMinutes(-5)
+                                feedbackMsg = "Günlük serbest süre -5 dk güncellendi"
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFEF2F2)),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text("-5", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                repo.adjustDailyLimitMinutes(5)
+                                feedbackMsg = "Günlük serbest süre +5 dk artırıldı"
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFECFDF5)),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text("+5", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark)
                         }
                         FilledTonalButton(
                             onClick = {
                                 repo.adjustDailyLimitMinutes(15)
                                 feedbackMsg = "Günlük serbest süre +15 dk artırıldı"
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            shape = RoundedCornerShape(9.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFDCFCE7)),
-                            modifier = Modifier.height(34.dp)
+                            modifier = Modifier.height(32.dp)
                         ) {
-                            Text("+15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark)
+                            Text("+15", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark)
                         }
                     }
                 }
@@ -142,33 +170,46 @@ fun UnifiedWeeklyScheduleGridSection(
             }
         }
 
-        // 2. Hızlı Blok Uygulama Düğmeleri
+        // 2. Hızlı Blok Uygulama & Çocuklar Arası Plan Aktarımı
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
                 onClick = { bulkBlockTarget = false },
                 colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f).height(36.dp)
+                modifier = Modifier.weight(1f).height(34.dp)
             ) {
-                Icon(Icons.Default.WorkOutline, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                AutoSizeText("Hafta İçi Bloğu Uygula", maxFontSize = 11.sp, minFontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Icon(Icons.Default.WorkOutline, contentDescription = null, modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(3.dp))
+                AutoSizeText("Hafta İçi Blok", maxFontSize = 10.5.sp, minFontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
             Button(
                 onClick = { bulkBlockTarget = true },
                 colors = ButtonDefaults.buttonColors(containerColor = TealSecondary, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f).height(36.dp)
+                modifier = Modifier.weight(1f).height(34.dp)
             ) {
-                Icon(Icons.Default.Weekend, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                AutoSizeText("Hafta Sonu Bloğu Uygula", maxFontSize = 11.sp, minFontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Icon(Icons.Default.Weekend, contentDescription = null, modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(3.dp))
+                AutoSizeText("Hafta Sonu Blok", maxFontSize = 10.5.sp, minFontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+            if (otherChildren.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { showCopyToChildrenDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.weight(1f).height(34.dp)
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    AutoSizeText("Çocuklara Aktar", maxFontSize = 10.5.sp, minFontSize = 8.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                }
             }
         }
 
-        // 3. Yatay Etkinlik Seçici Üst Bar: Serbest Zaman, Ödev, Online Ders, Okul, Kitap Okuma, Uyku
+        // 3. Yatay Etkinlik Seçici Üst Bar (Ders Çalışma, Ödev, Online Ders, Okul, Kitap Okuma, Uyku)
+        // Boş/seçilmeyen tüm saatler otomatik Serbest Zaman sayılır.
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -202,6 +243,13 @@ fun UnifiedWeeklyScheduleGridSection(
                 }
             }
         }
+        Text(
+            text = "⏰ Plana girilmeyen saatler otomatik Serbest Zaman sayılır (Kara Liste + Günlük Kota).",
+            fontSize = 10.sp,
+            color = MutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
         feedbackMsg?.let { msg ->
             Text(
@@ -523,51 +571,127 @@ fun UnifiedWeeklyScheduleGridSection(
         )
     }
 
-    // Gün Satırını Kopyalama Diyaloğu ("Hafta İçine Kopyala" / "Hafta Sonuna" / "Tüm Haftaya Kopyala")
+    // Gün Satırını Seçmeli Kopyalama Diyaloğu ("Seçilen Günler", "Hafta İçi", "Hafta Sonu", "Tüm Hafta")
     dayCopyDialogTarget?.let { srcDow ->
         val srcLabel = WEEKDAY_SHORT_LABELS.firstOrNull { it.first == srcDow }?.second ?: "Gün"
+        var selectedDays by remember(srcDow) {
+            mutableStateOf(
+                if (srcDow in 1..5) setOf(1, 2, 3, 4, 5) - srcDow else setOf(6, 7) - srcDow
+            )
+        }
         AlertDialog(
             onDismissRequest = { dayCopyDialogTarget = null },
-            title = { Text("📋 $srcLabel Programını Kopyala", fontWeight = FontWeight.Bold, color = NavyDeep) },
+            title = { Text("📋 $srcLabel Planını Diğer Günlere Aktar", fontWeight = FontWeight.Bold, color = NavyDeep) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "$srcLabel satırındaki tanımlı odaların tamamı seçtiğiniz günlere birebir kopyalanır:",
-                        fontSize = 12.sp,
+                        "Aktarmak istediğiniz günleri seçin ($srcLabel odaları birebir kopyalanır):",
+                        fontSize = 11.5.sp,
                         color = MutedText
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        WEEKDAY_SHORT_LABELS.filter { it.first != srcDow }.forEach { (dow, lbl) ->
+                            val sel = dow in selectedDays
+                            FilterChip(
+                                selected = sel,
+                                onClick = {
+                                    selectedDays = if (sel) selectedDays - dow else selectedDays + dow
+                                },
+                                label = { Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
+                        }
+                    }
                     Button(
                         onClick = {
-                            val (_, msg) = repo.copyDayRoomsToTargets(srcDow, setOf(1, 2, 3, 4, 5))
-                            feedbackMsg = "$srcLabel -> Hafta İçi: $msg"
+                            val (_, msg) = repo.copyDayRoomsToTargets(srcDow, selectedDays)
+                            feedbackMsg = "$srcLabel -> Seçili günler: $msg"
                             dayCopyDialogTarget = null
                         },
+                        enabled = selectedDays.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Hafta İçine Kopyala (Pzt-Cum)") }
+                    ) { Text("Seçili Günlere Aktar (${selectedDays.size} gün)") }
 
-                    Button(
-                        onClick = {
-                            val (_, msg) = repo.copyDayRoomsToTargets(srcDow, setOf(6, 7))
-                            feedbackMsg = "$srcLabel -> Hafta Sonu: $msg"
-                            dayCopyDialogTarget = null
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Hafta Sonuna Kopyala (Cmt-Paz)") }
-
-                    OutlinedButton(
-                        onClick = {
-                            val (_, msg) = repo.copyDayRoomsToTargets(srcDow, (1..7).toSet())
-                            feedbackMsg = "$srcLabel -> Tüm Hafta: $msg"
-                            dayCopyDialogTarget = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Tüm Haftaya Kopyala (Pzt-Paz)") }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val (_, msg) = repo.copyDayRoomsToTargets(srcDow, setOf(1, 2, 3, 4, 5))
+                                feedbackMsg = "$srcLabel -> Hafta İçi: $msg"
+                                dayCopyDialogTarget = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Hafta İçi", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                val (_, msg) = repo.copyDayRoomsToTargets(srcDow, (1..7).toSet())
+                                feedbackMsg = "$srcLabel -> Tüm Hafta: $msg"
+                                dayCopyDialogTarget = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Tüm Hafta", fontSize = 11.sp) }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { dayCopyDialogTarget = null }) { Text("Kapat") }
+            }
+        )
+    }
+
+    // Bir Çocuğun Planını Diğer Çocuklara Aktarma Diyaloğu
+    if (showCopyToChildrenDialog && otherChildren.isNotEmpty()) {
+        var pickedChildIds by remember { mutableStateOf(otherChildren.map { it.childId }.toSet()) }
+        val sourceChildName = state.children.find { it.childId == state.childId }?.name ?: state.childName.ifBlank { "Mevcut Çocuk" }
+        AlertDialog(
+            onDismissRequest = { showCopyToChildrenDialog = false },
+            title = { Text("👥 Planı Diğer Çocuklara Aktar", fontWeight = FontWeight.Bold, color = NavyDeep) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "$sourceChildName için oluşturulan 7×10 çalışma programı ve beyaz listeler seçilen çocuklara kopyalanır:",
+                        fontSize = 11.5.sp,
+                        color = MutedText
+                    )
+                    otherChildren.forEach { ch ->
+                        val checked = ch.childId in pickedChildIds
+                        Surface(
+                            color = if (checked) Color(0xFFDCFCE7) else SoftBackground,
+                            border = BorderStroke(1.dp, if (checked) SafeGreen else BorderSubtle),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                pickedChildIds = if (checked) pickedChildIds - ch.childId else pickedChildIds + ch.childId
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("${ch.name} · ${ch.gradeLevel}. Sınıf", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = NavyDeep)
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { pickedChildIds = if (it) pickedChildIds + ch.childId else pickedChildIds - ch.childId }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val (_, msg) = repo.copyWeeklyPlanToChildren(state.childId, pickedChildIds)
+                        feedbackMsg = msg
+                        showCopyToChildrenDialog = false
+                    },
+                    enabled = pickedChildIds.isNotEmpty()
+                ) { Text("Seçili Çocuklara Aktar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCopyToChildrenDialog = false }) { Text("İptal") }
             }
         )
     }

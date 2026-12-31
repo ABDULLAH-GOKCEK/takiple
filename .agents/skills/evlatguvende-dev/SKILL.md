@@ -24,9 +24,10 @@ Bu beceri, proje içi geliştirme süreçlerinde `MEMORY.md`, `AGENTS.md`, `GEMI
 - **Cihaz İzolasyonu & Bağlam Kalıcılığı:** Tüm veli komutları (`SAYAÇ`, `KİLİTLE`, `AÇ`, `+15 dk`, `DERS MODU`, `UYGULAMA`) yalnızca aktif `selectedDeviceId` hedefine uygulanır; sekme geçişinde seçili çocuk/cihaz sıfırlanmaz.
 - **Çift Yönlü Senkron & LWW:** Veli ve çocuk işlemleri `updatedAt` UTC zaman damgasıyla Last-Write-Wins kuralına göre senkronlanır; sunucu odası (`room.childProfiles`, `licenseStore.familyLicenses`) yeni bağlanan veli/çocuğa tam state gönderir.
 - **Lisans & Dağıtım:** `applicationId = "com.yazili.cocuktakip"` ve `/download/kalkanrehber.apk` yolu korunur; R8 küçültmesi (`isMinifyEnabled = true`, `isShrinkResources = true`) açık kalır.
-- **Otomatik GitHub & HF Spaces Dağıtımı:**
+- **Otomatik GitHub & HF Spaces Dağıtımı & Tanıtım Sayfası:**
   1. Hugging Face Spaces güncellemeleri her zaman `.\deploy-hf.ps1` komutuyla gönderilir (asla `git push hf HEAD:main` ile `android/` ikili dosyaları gönderilmez).
-  2. Android tarafında yeni sürüm hazırlandığında önce `git push origin HEAD:main` ile GitHub Actions derlemesi (`EvlatGuvende-b<versionCode>.apk`) başlatılır; `deploy-hf.ps1` sonrası sunucu doğrulama kapısı Release hazır olmadan erken bildirim atmaz.
+  2. Köklü özellik veya arayüz değişikliklerinde kullanıcı onayı kalıcı olarak mevcuttur: `server/server.js` içindeki Hugging Face tanıtım sayfası (`renderLandingPage`, `/install`, `/privacy`) her zaman yeni yapıya göre güncellenir.
+  3. Android tarafında yeni sürüm hazırlandığında önce `git push origin HEAD:main` ile GitHub Actions derlemesi (`EvlatGuvende-b<versionCode>.apk`) başlatılır; `deploy-hf.ps1` sonrası sunucu doğrulama kapısı Release hazır olmadan erken bildirim atmaz.
 
 ## 3. Otonom 5'li Rol Denetim Döngüsü (Loop)
 Her kod değişikliği sonrası derleme ve yayından önce sırayla doğrulanır:

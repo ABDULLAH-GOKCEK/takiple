@@ -1276,25 +1276,43 @@ class GuardianCoreTest {
             )
         )
 
-        // Yapı 52 -> Yapı 53 (v1.2.3) OTA sunumu
+        // Yapı 53 -> Yapı 54 (v1.2.4) OTA sunumu & Ders Çalışma bağımsız beyaz liste doğrulaması
+        assertTrue(PRIMARY_SCHEDULE_ACTIVITIES.contains(ScheduleActivityType.STUDY_TIME))
+        assertFalse(PRIMARY_SCHEDULE_ACTIVITIES.contains(ScheduleActivityType.FREE_TIME))
+        assertEquals("Ders Çalışma", ScheduleActivityType.STUDY_TIME.label)
+
+        val studyGrid = grid.copy(
+            rooms = grid.rooms + ScheduleRoomEntry(dayOfWeek = 3, roomIndex = 0, activity = ScheduleActivityType.STUDY_TIME, startHour = 19, startMinute = 0, endHour = 20, endMinute = 0),
+            activityPermissions = grid.activityPermissions + ActivityPermissionConfig(
+                activity = ScheduleActivityType.STUDY_TIME,
+                allowedPackages = listOf("com.derslig"),
+                allowedDomains = listOf("derslig.com")
+            )
+        )
+        assertEquals(ScheduleActivityType.STUDY_TIME, PolicyEvaluator.resolveScheduleActivity(studyGrid, dayOfWeek = 3, hourOfDay = 19, minute = 30))
+        // Bos saat dilimi (Car 15:00) otomatik FREE_TIME doner ve Kural A uygulanir
+        assertEquals(ScheduleActivityType.FREE_TIME, PolicyEvaluator.resolveScheduleActivity(studyGrid, dayOfWeek = 3, hourOfDay = 15, minute = 0))
+        assertTrue(PolicyEvaluator.isDomainAllowedForActivity(studyGrid, ScheduleActivityType.STUDY_TIME, "derslig.com", false))
+        assertFalse(PolicyEvaluator.isDomainAllowedForActivity(studyGrid, ScheduleActivityType.STUDY_TIME, "mebi.eba.gov.tr", false))
+
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 53L,
-                currentCode = 52L,
-                remoteName = "1.2.3",
+                remoteCode = 54L,
+                currentCode = 53L,
+                remoteName = "1.2.4",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b53.apk",
-                currentName = "1.2.2"
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b54.apk",
+                currentName = "1.2.3"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 53L,
-                currentCode = 53L,
-                remoteName = "1.2.3",
+                remoteCode = 54L,
+                currentCode = 54L,
+                remoteName = "1.2.4",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b53.apk",
-                currentName = "1.2.3"
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b54.apk",
+                currentName = "1.2.4"
             )
         )
     }

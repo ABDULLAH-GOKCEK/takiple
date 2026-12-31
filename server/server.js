@@ -676,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 53,
-    versionName: "1.2.3",
+    versionCode: 54,
+    versionName: "1.2.4",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.2.3 (Yapı 53): 7 gün x 10 odalı (saat:dakika) Haftalık Çalışma Programı tablosu, gece yarısını aşan aralıklar ve Rule A/B erişim motoru.",
+    releaseNotes: "EvlatGüvende v1.2.4 (Yapı 54): Ders Çalışma seçeneği, seçmeli gün & çocuklar arası plan aktarımı, boş saatlerde otomatik Serbest Zaman, -5/+5 dk süre adımları ve güncel tanıtım sayfası.",
     mandatory: false,
   };
   let merged = { ...fallback };
@@ -2170,8 +2170,7 @@ function renderInstallPage(query) {
         <li>İlk kurulumsa rolünüzü seçip karekodu okutun veya aile kimliğini girin.</li>
       </ol>
       <div style="margin-top:10px;padding:10px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;font-size:12px;color:#0f172a">
-        <strong>🔄 Otomatik Güncelleme İpucu (Obtainium):</strong> Obtainium yüklüyse tek tıkla ekleyip güncellemeleri otomatik alabilirsiniz:
-        <a href="obtainium://add/https://github.com/ABDULLAH-GOKCEK/takiple" style="display:inline-block;margin-top:4px;color:#0d9488;font-weight:800;text-decoration:none">Obtainium ile Otomatik Ekle →</a>
+        <strong>📲 Tek APK · Çift Yönetim &amp; Otomatik Güncelleme:</strong> Veli ve Çocuk cihazlarına aynı APK yüklenir; uygulama yeni sürümü otomatik denetleyip kurulum bildirir.
       </div>
       <div style="margin-top:10px"><a href="/kilavuz" style="color:#0d9488;font-weight:700;text-decoration:none">🎬 Play Protect &amp; 7 İzin Videolu Kurulum Kılavuzunu Aç →</a></div>
     </div>
@@ -2742,29 +2741,28 @@ function renderLandingPage() {
 </head>
 <body>
   <section class="hero">
-    <div class="pill">🚀 Güncel Sürüm: v${verName} (Yapı ${verCode}) · Ücretsiz 7 Gün Deneme</div>
-    <h1>EvlatGüvende — Akıllı Ebeveyn Kontrolü &amp; Maarif Eğitim Rehberi</h1>
-    <p>Çocuklarınızın ekran süresini pedagojik görevlerle dengeleyin, anlık konum ve güvenli bölgelerle güvende tutun; tek kumandadan hem anne hem baba aynı anda yönetsin.</p>
+    <div class="pill">🚀 Güncel Sürüm: v${verName} (Yapı ${verCode}) · Tek APK Çift Yönetim</div>
+    <h1>EvlatGüvende — Özgür Ana Ekran &amp; 7×10 Haftalık Çalışma Programı</h1>
+    <p>Çocuklarınızı kiosk kilidine hapsetmeden özgür kullanım sunun; 7 gün × 10 odalı saat:dakika programı, otomatik 90 dk serbest kota ve dış ortam akustik tehlike filtresiyle tek kumandadan hem anne hem baba aynı anda yönetsin.</p>
     <div class="hero-actions">
       <a href="/download/kalkanrehber.apk" class="btn-primary">⬇ Android APK İndir (v${verName})</a>
-      <a href="obtainium://add/https://github.com/ABDULLAH-GOKCEK/takiple" class="btn-outline" style="background:rgba(16,185,129,.22);border-color:#34d399">🔄 Obtainium (Otomatik Güncelle)</a>
       <a href="/kilavuz" class="btn-outline" style="background:rgba(245,158,11,.24);border-color:#fbbf24">🎬 Videolu Kullanım Kılavuzu</a>
       <a href="/checkout" class="btn-outline">💳 Lisans Yenile / 🎁 Hediye Kodu Kullan</a>
       ${whatsappUrl ? `<a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener" class="btn-outline" style="background:#16a34a;border-color:#22c55e">💬 WhatsApp Destek &amp; Danışma</a>` : ""}
     </div>
-    <p style="font-size:.82rem;color:#e0f2fe;margin-top:.85rem;margin-bottom:0">📱 Resmi Dağıtım Kanalları: Samsung Galaxy Store · Huawei AppGallery · Aptoide · Uptodown · GitHub Releases + Obtainium</p>
+    <p style="font-size:.82rem;color:#e0f2fe;margin-top:.85rem;margin-bottom:0">📱 Dağıtım &amp; Güncelleme: Samsung Galaxy Store · Huawei AppGallery · Aptoide · Uptodown · Doğrudan Otomatik Güncelleme</p>
     <p style="font-size:.8rem;color:#bae6fd;margin-top:.85rem;margin-bottom:0">${releaseNotes}</p>
   </section>
 
   <main class="wrap">
-    <div class="section-title">Öne Çıkan Özellikler</div>
+    <div class="section-title">Öne Çıkan Özellikler (v${verName})</div>
     <div class="grid">
-      <div class="card"><h3>👨‍👩‍👧‍👦 Anne · Baba Ortak Kontrol</h3><p>Eş zamanlı cihaz yönetimi, seçili çocuk ve aktif işlem rehberiyle her iki ebeveyn de cihazda ne aktif olduğunu anlık görür.</p></div>
-      <div class="card"><h3>📱 Cihaz Bazlı Tam İzolasyon</h3><p>Aynı çocuğun telefonu ve tableti birbirinden bağımsız yönetilir; sayaç, kilit ve uygulama izinleri yalnızca seçili cihaza uygulanır.</p></div>
-      <div class="card"><h3>🆘 Sesli SOS &amp; Anında Konum</h3><p>Çocuk acil durumda tek dokunuşla 10 sn sesli mesaj ve canlı GPS konumu iletir; 180 sn spam koruması gereksiz çağrı açmaz.</p></div>
-      <div class="card"><h3>🎓 MEBİ / EBA Ders Odaklanma Kilidi</h3><p>Eğlence süresi dolduğunda 30 dk ders veya okuma görevi yönlendirir; okul saatinde eğlence ve oyunları anında engeller.</p></div>
-      <div class="card"><h3>📲 Logolu Uygulama Aç / Kapa</h3><p>Çocuğun cihazındaki tüm uygulamalar gerçek simgeleriyle listelenir; yeni kurulan oyunlara otomatik kilit uygulanır.</p></div>
-      <div class="card"><h3>🔐 Güvenli Alan &amp; Güç Tuşu Koruması</h3><p>Ev/Okul çit uyarıları, Süper Sinyal, veli PIN izni olmadan kaldırma engeli ve güç tuşunu engellemeyen çalışma.</p></div>
+      <div class="card"><h3>📅 7×10 Odalı Haftalık Çalışma Programı</h3><p>Ders Çalışma, Ödev, Online Ders, Okul, Kitap Okuma ve gece yarısını aşan Uyku saatlerini dakika hassasiyetiyle planlayın; günleri veya tüm programı çocuklar arasında tek dokunuşla aktarın.</p></div>
+      <div class="card"><h3>🔓 Kiosksuz Özgür Ana Ekran &amp; 90 Dk Kota</h3><p>Plana girilmeyen saatler otomatik Serbest Zaman sayılır: sadece kara liste kapalıdır, ortak 90 dk hak (±5/±15 dk ayarlı) işler ve 00:00'da otomatik yenilenir.</p></div>
+      <div class="card"><h3>📲 Tek APK Çift Yönetim (Uzaktan + PIN)</h3><p>Hem veli telefonundan anlık uzaktan yönetim hem çocuk cihazı sağ üstündeki <em>Veli Girişi (PIN)</em> ile sunucusuz yerel program, uygulama izni ve bildirim temizleme kontrolü.</p></div>
+      <div class="card"><h3>🎙️ Akıllı Dış Ortam Ses &amp; Yorum Filtresi</h3><p>Video/oyun çalarken yanlış alarm vermeyen 86 dB dış ortam çığlık filtresi; YouTube yorumlarını ayırıp yalnızca çocuğun yazdığı metin ve ana içeriği denetleyen koruma.</p></div>
+      <div class="card"><h3>🆘 Sesli SOS &amp; Cihaz İzolasyonu</h3><p>Çocuk acil durumda 10 sn sesli mesaj ve canlı GPS iletir (180 sn spam korumalı); aynı çocuğun tablet ve telefonu birbirinden tamamen bağımsız yönetilir.</p></div>
+      <div class="card"><h3>🔐 Anti-Uninstall &amp; Güvenli Alan</h3><p>Ev/Okul geofence uyarıları, Anne·Baba ortak LWW senkronizasyonu, güç tuşunu engellemeyen tasarım ve veli PIN'i olmadan uygulama kaldırma engeli.</p></div>
     </div>
 
     <div class="section-title">3 Adımda Kolay Kurulum</div>
@@ -2826,9 +2824,9 @@ function renderPrivacyPage() {
       <h2>2. Kullanılan Hassas İzinler ve İşlenme Amaçları</h2>
       <ul>
         <li><strong>Konum Bilgisi (ACCESS_FINE_LOCATION / BACKGROUND_LOCATION):</strong> Yalnızca eşleştirilmiş velinin çocuğunun güncel konumunu haritada görebilmesi ve Güvenli Bölge (Ev/Okul) giriş-çıkış bildirimlerini alması için kullanılır.</li>
-        <li><strong>Erişilebilirlik Servisi (AccessibilityService):</strong> Ders Modu, Okul Saati ve ebeveyn uygulama/web kısıtlamaları aktifken engellenen uygulamaların/zararlı alan adlarının açılmasını önlemek ve çocuğun izinsiz koruma kaldırmasını Veli PIN'i ile engellemek amacıyla kullanılır. Tuş kaydedici (keylogger) olarak kullanılmaz, bankacılık/parola ekranları kaydedilmez.</li>
-        <li><strong>Kullanım İstatistikleri (PACKAGE_USAGE_STATS):</strong> Günlük ekran süresi sınırını hesaplamak, eğitim/oyun/video kategorilerini veliye raporlamak ve 30 dakikalık eğitim görevi doğrulamasını yapmak için kullanılır.</li>
-        <li><strong>Bildirim Erişimi (NotificationListenerService):</strong> Yalnızca ekran aktif ve Ders Modu dışındayken tehdit/zorbalık içeren mesaj risklerini aileye bildirmek için cihaz içinde analiz edilir.</li>
+        <li><strong>Erişilebilirlik Servisi (AccessibilityService):</strong> Haftalık Çalışma Programı (Ders Çalışma, Ödev, Online Ders, Okul, Kitap Okuma, Uyku) dilimlerinde ve Serbest Zaman kara listesinde izin verilmeyen uygulama/web sitelerini engellemek, YouTube/sosyal yorumları hariç tutup çocuğun bizzat yazdığı riskli metinleri tespit etmek ve Veli PIN'i olmadan korumanın kaldırılmasını önlemek için kullanılır.</li>
+        <li><strong>Kullanım İstatistikleri (PACKAGE_USAGE_STATS):</strong> Günlük 90 dk ortak Serbest Zaman süresini takip etmek ve kullanım kategorilerini (Eğitim/Oyun/Video/Sosyal) yalnızca eşleştirilmiş veliye raporlamak için kullanılır.</li>
+        <li><strong>Bildirim Erişimi (NotificationListenerService):</strong> Yalnızca ekran aktifken veliye acil risk veya mesaj uyarısı iletilmek üzere cihaz içinde analiz yapılır.</li>
         <li><strong>Ses ve Kamera (RECORD_AUDIO / CAMERA):</strong> Yalnızca Veli-Çocuk Canlı Seslen görüşmesi veya Veli Karekodu (QR) tarama işlemi başlatıldığında kullanılır.</li>
       </ul>
     </section>

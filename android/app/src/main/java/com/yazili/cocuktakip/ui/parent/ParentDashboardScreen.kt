@@ -835,23 +835,40 @@ private fun FullChildControlCard(
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Kalan: $remFormatted", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyPrimary)
                     Spacer(modifier = Modifier.height(3.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         OutlinedButton(
                             onClick = { repo.adjustDailyLimitMinutes(-15) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.height(28.dp)
                         ) {
-                            Text("-15 dk", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = AlertRed)
+                            Text("-15", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AlertRed)
+                        }
+                        OutlinedButton(
+                            onClick = { repo.adjustDailyLimitMinutes(-5) },
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("-5", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AlertRed)
+                        }
+                        Button(
+                            onClick = { repo.adjustDailyLimitMinutes(5) },
+                            colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("+5", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = { repo.adjustDailyLimitMinutes(15) },
                             colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.height(28.dp)
                         ) {
-                            Text("+15 dk", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Text("+15", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -944,18 +961,18 @@ private fun FullChildControlCard(
                 )
             }
 
-            // Alt Hızlı Eylemler: Canlı Seslen, Sesli Mesaj, Birleşik Haftalık Çalışma Programı
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Alt Hızlı Eylemler: Canlı Seslen ve Sesli Mesaj
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { repo.startVoiceOrSignalForChild(child.childId, loudSignal = false) },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
                     AutoSizeText(
                         if (state.voiceState.active) "🔊 Durdur" else "🎙️ Canlı Seslen",
-                        maxFontSize = 11.5.sp,
-                        minFontSize = 9.sp,
+                        maxFontSize = 12.sp,
+                        minFontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = NavyDeep
                     )
@@ -963,19 +980,10 @@ private fun FullChildControlCard(
                 OutlinedButton(
                     onClick = onOpenVoiceMessage,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f).height(44.dp)
                 ) {
-                    AutoSizeText("💬 Sesli Mesaj", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
-                }
-                Button(
-                    onClick = onOpenWeeklySchedule,
-                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f).height(44.dp)
-                ) {
-                    AutoSizeText("📅 Program", maxFontSize = 11.5.sp, minFontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    AutoSizeText("💬 Sesli Mesaj", maxFontSize = 12.sp, minFontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
                 }
             }
 
@@ -1339,6 +1347,28 @@ private fun QuickCountdownAndMessageDialog(
                     listOf(5, 15, 30, 60).forEach { m ->
                         FilterChip(selected = selectedMin == m, onClick = { selectedMin = m }, label = { Text("$m dk", fontSize = 11.sp) })
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { selectedMin = (selectedMin - 5).coerceAtLeast(1) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(36.dp)
+                    ) { Text("-5 dk", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AlertRed) }
+                    Text(
+                        "$selectedMin dk",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NavyPrimary
+                    )
+                    OutlinedButton(
+                        onClick = { selectedMin = (selectedMin + 5).coerceAtMost(180) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(36.dp)
+                    ) { Text("+5 dk", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SafeGreenDark) }
                 }
                 OutlinedTextField(
                     value = endMessage,

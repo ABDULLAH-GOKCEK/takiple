@@ -1702,6 +1702,59 @@ class GuardianRepository private constructor(private val appContext: Context) {
         return true to "Gün satırı ${cleanTargets.size} güne kopyalandı."
     }
 
+    fun copyWeeklyPlanToChildren(sourceChildId: String, targetChildIds: Set<String>): Pair<Boolean, String> {
+        val stNow = _state.value
+        val srcChild = stNow.children.find { it.childId == sourceChildId }
+        val cleanTargets = targetChildIds.filter { it.isNotBlank() && it != sourceChildId }.toSet()
+        if (cleanTargets.isEmpty()) return false to "Aktarılacak hedef çocuk seçilmedi."
+        val now = System.currentTimeMillis()
+        val sourceGrid = (srcChild?.weeklyGrid ?: stNow.weeklyGrid).copy(updatedAt = now)
+        val sourceLimit = srcChild?.dailyLimitMinutes ?: stNow.dailyLimitMinutes
+        _state.update { st ->
+            val updatedChildren = st.children.map { cp ->
+                if (cp.childId !in cleanTargets) cp
+                else cp.copy(
+                    weeklyGrid = sourceGrid,
+                    dailyLimitMinutes = sourceLimit,
+                    dailyLimitUpdatedAt = now,
+                    updatedAt = now
+                )
+            }
+            st.copy(
+                children = updatedChildren,
+                statusBanner = "✅ Haftalık çalışma programı ${cleanTargets.size} çocuğa aktarıldı"
+            )
+        }
+        persistConfig(immediate = true)
+        if (_state.value.role == DeviceRole.PARENT) {
+            val latest = _state.value
+            cleanTargets.forEach { tgtCid ->
+                val tgtProfile = latest.children.find { it.childId == tgtCid } ?: return@forEach
+                val devs = tgtProfile.devices.map { it.deviceId }.ifEmpty { listOf("") }
+                devs.forEach { targetDevId ->
+                    val lwwDevKey = targetDevId.ifBlank { "ALL" }
+                    lwwTimestamps["$tgtCid|$lwwDevKey|POLICY_UPDATE"] = now
+                    relayClient.sendJson(JSONObject().apply {
+                        put("type", "POLICY_UPDATE")
+                        put("senderParentId", latest.thisDeviceId)
+                        put("actorTitle", latest.parentTitle)
+                        put("childName", tgtProfile.name)
+                        put("updatedAt", now)
+                        put("targetChildId", tgtCid)
+                        put("targetDeviceId", targetDevId)
+                        put("dailyLimitMinutes", sourceLimit)
+                        put("dailyLimitUpdatedAt", now)
+                        put("weeklyGrid", weeklyGridToJson(sourceGrid))
+                        put("activeScheduleActivity", tgtProfile.activeScheduleActivity.name)
+                        put("parentPin", latest.parentPin)
+                        put("cmdSeq", nextCommandSequence())
+                    })
+                }
+            }
+        }
+        return true to "Program ${cleanTargets.size} çocuğa başarıyla aktarıldı."
+    }
+
     fun applyPresetRoomsForBlock(days: Set<Int>, roomsForDay: List<ScheduleRoomEntry>): Pair<Boolean, String> {
         val targetDays = days.map { it.coerceIn(1, 7) }.toSet()
         if (targetDays.isEmpty()) return false to "Uygulanacak gün seçilmedi."

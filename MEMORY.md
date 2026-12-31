@@ -1,8 +1,16 @@
-# EvlatGüvende v1.2.3 (Yapı 53) — 7×10 Odalı Haftalık Çalışma Programı & Kural A/B Motoru
+# EvlatGüvende v1.2.4 (Yapı 54) — Ders Çalışma, Çocuklar/Günler Arası Plan Aktarımı & Otomatik Serbest Zaman
 
 ## Proje Özeti ve Teknoloji Yığını:
-- **Otomatik Dağıtım Onayı:** Kullanıcı, doğrulanan güncellemelerde `git add -A`, `git commit`, `git push origin HEAD:main` ve `.\deploy-hf.ps1` adımlarının onay beklemeden otomatik yürütülmesini kalıcı olarak onaylamıştır (30 Aralık 2026).
-- **Nihai Sürüm:** `1.2.3` (`versionCode = 53`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b53.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Otomatik Dağıtım & Tanıtım Sayfası Onayı:** Kullanıcı, doğrulanan güncellemelerde `git add -A`, `git commit`, `git push origin HEAD:main` ve `.\deploy-hf.ps1` adımlarını ve her köklü değişiklikte `server/server.js` Hugging Face tanıtım sayfasının (`renderLandingPage`, `/install`, `/privacy`) güncellenmesini kalıcı olarak onaylamıştır (31 Aralık 2026).
+- **Nihai Sürüm:** `1.2.4` (`versionCode = 54`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b54.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.4 (Yapı 54 — 31 Aralık 2026) Program Aktarımı, -5/+5 Süre & Vitrin Güncellemesi:**
+  1. **`Ders Çalışma` Seçeneği & Odalardan Tasarruf (`Models.kt`, `WellbeingCalculator.kt`, `WeeklyScheduleGridComponents.kt`):**
+     - Üst etkinlik çubuğuna **`Ders Çalışma`** (`STUDY_TIME`, bağımsız beyaz liste ile) eklendi; `Serbest Zaman` üst seçimlerden çıkarıldı (`PRIMARY_SCHEDULE_ACTIVITIES`). Plana girilmeyen tüm boş saatler otomatik `FREE_TIME` sayılır ve kesinlikle Kural A (Kara Liste + 90 dk ortak kota) uygulanır.
+  2. **Seçmeli Gün Aktarımı & Çocuklar Arası Plan Aktarımı (`GuardianRepository.kt`, `WeeklyScheduleGridComponents.kt`):**
+     - Gün satırına (`Pzt..Paz`) basıldığında veli istediği günleri onay çipleriyle seçerek (`copyDayRoomsToTargets`) aktarabilir; ek olarak **"Çocuklara Aktar"** (`copyWeeklyPlanToChildren`) ile bir çocuğun 7×10 programı ve beyaz listeleri diğer seçilen çocuklara `POLICY_UPDATE` ile kopyalanır.
+  3. **`-5 / +5` Dk Süre Adımları & Çift Program Butonu Kaldırılması (`WeeklyScheduleGridComponents.kt`, `ParentDashboardScreen.kt`):**
+     - Hem kota çubuğuna hem çocuk kartı ve `⏱ SAYAÇ` diyaloğuna `-5 / +5 dk` düğmeleri eklendi; çocuk kartı altındaki tekrar eden `📅 Program` butonu kaldırılarak yerine tam genişlikli `Canlı Seslen` ve `Sesli Mesaj` bırakıldı.
+  4. **Hugging Face Vitrin Yenilemesi (`server/server.js`):** `renderLandingPage`, `renderInstallPage` ve `renderPrivacyPage` güncel 7×10 program, Tek APK Çift Yönetim, kiosksuz özgür kullanım ve akustik/yorum filtrelerine göre güncellendi.
 - **v1.2.3 (Yapı 53 — 31 Aralık 2026) 7 Gün × 10 Odalı Haftalık Program & Kural A/B Revizyonu:**
   1. **7 Gün × 10 Odalı (Saat:Dakika) Tablo (`WeeklyScheduleGridComponents.kt`, `Models.kt`):**
      - Sabit `07-09`..`21-07` matrisi kaldırıldı; solda dikey `Pzt–Paz` günleri ve sağda yatay kaydırılabilir `10 Oda` (`ScheduleRoomEntry`, `MAX_WEEKLY_ROOMS_PER_DAY = 10`) eklendi.

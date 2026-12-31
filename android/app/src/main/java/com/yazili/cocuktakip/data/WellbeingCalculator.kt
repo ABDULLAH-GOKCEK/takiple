@@ -452,10 +452,8 @@ object PolicyEvaluator {
         isEducationWhitelisted: Boolean
     ): Boolean {
         if (activity == ScheduleActivityType.FREE_TIME) return true
-        val effectiveAct = if (activity == ScheduleActivityType.STUDY_TIME) ScheduleActivityType.HOMEWORK_TIME else activity
-        val perm = grid.activityPermissions.firstOrNull { it.activity == effectiveAct || it.activity == activity }
-        // KURAL B (Uyku ve tüm özel dilimler): İzinli listede yoksa kapalı tutulur
-        if (perm == null) return false
+        val perm = grid.activityPermissions.firstOrNull { it.activity == activity }
+            ?: return false
         if (packageName in perm.allowedPackages) return true
         if (isBrowser && perm.allowedDomains.isNotEmpty()) return true
         return false
@@ -469,8 +467,7 @@ object PolicyEvaluator {
     ): Boolean {
         if (activity == ScheduleActivityType.FREE_TIME) return true
         val clean = RiskAnalyzer.normalizeDomain(domain)
-        val effectiveAct = if (activity == ScheduleActivityType.STUDY_TIME) ScheduleActivityType.HOMEWORK_TIME else activity
-        val perm = grid.activityPermissions.firstOrNull { it.activity == effectiveAct || it.activity == activity }
+        val perm = grid.activityPermissions.firstOrNull { it.activity == activity }
             ?: return false
         return perm.allowedDomains.any { allowed ->
             val a = RiskAnalyzer.normalizeDomain(allowed)

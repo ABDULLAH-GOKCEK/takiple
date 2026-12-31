@@ -22,16 +22,17 @@ enum class ScheduleActivityType(
     val textOnColorHex: Long
 ) {
     FREE_TIME("Serbest Zaman", "Serbest", 0xFF10B981, 0xFFFFFFFF),
+    STUDY_TIME("Ders Çalışma", "Ders", 0xFF7C3AED, 0xFFFFFFFF),
     HOMEWORK_TIME("Ödev", "Ödev", 0xFFF59E0B, 0xFFFFFFFF),
     ONLINE_CLASS("Online Ders", "Online Ders", 0xFF2563EB, 0xFFFFFFFF),
     SCHOOL_TIME("Okul", "Okul", 0xFF4F46E5, 0xFFFFFFFF),
     BOOK_READING("Kitap Okuma", "Kitap Okuma", 0xFF0D9488, 0xFFFFFFFF),
-    SLEEP_TIME("Uyku", "Uyku", 0xFF1E293B, 0xFFFFFFFF),
-    STUDY_TIME("Ödev", "Ödev", 0xFF7C3AED, 0xFFFFFFFF)
+    SLEEP_TIME("Uyku", "Uyku", 0xFF1E293B, 0xFFFFFFFF)
 }
 
+/** Üst etkinlik barında sadece özel program seçenekleri yer alır; girilmeyen saatler otomatik Serbest Zaman sayılır. */
 val PRIMARY_SCHEDULE_ACTIVITIES: List<ScheduleActivityType> = listOf(
-    ScheduleActivityType.FREE_TIME,
+    ScheduleActivityType.STUDY_TIME,
     ScheduleActivityType.HOMEWORK_TIME,
     ScheduleActivityType.ONLINE_CLASS,
     ScheduleActivityType.SCHOOL_TIME,
@@ -86,6 +87,11 @@ val DEFAULT_WEEKLY_TIME_SLOTS: List<ScheduleTimeSlot> = listOf(
 val DEFAULT_WEEKLY_GRID_CELLS: List<WeeklyTimeSlotCell> = emptyList()
 
 val DEFAULT_ACTIVITY_PERMISSIONS: List<ActivityPermissionConfig> = listOf(
+    ActivityPermissionConfig(
+        activity = ScheduleActivityType.STUDY_TIME,
+        allowedPackages = listOf("tr.gov.meb.mebi", "tr.gov.eba.hesap", "com.derslig"),
+        allowedDomains = listOf("eba.gov.tr", "mebi.eba.gov.tr", "tr.khanacademy.org", "ogmmateryal.eba.gov.tr")
+    ),
     ActivityPermissionConfig(
         activity = ScheduleActivityType.HOMEWORK_TIME,
         allowedPackages = listOf("tr.gov.meb.mebi", "tr.gov.eba.hesap", "com.derslig"),

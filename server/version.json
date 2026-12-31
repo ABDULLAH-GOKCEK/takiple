@@ -1,7 +1,7 @@
 {
-  "versionCode": 53,
-  "versionName": "1.2.3",
-  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b53.apk",
-  "releaseNotes": "EvlatGüvende v1.2.3 (Yapı 53): 7 gün x 10 odalı (saat:dakika) Haftalık Çalışma Programı tablosu, gece yarısını aşan Uyku ertesi gün devri, Serbest Zaman 90 dk kota / Kara Liste + özel dilimler Beyaz Liste erişim kontrolü ve kiosksuz tam özgür ana ekran.",
+  "versionCode": 54,
+  "versionName": "1.2.4",
+  "downloadUrl": "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b54.apk",
+  "releaseNotes": "EvlatGüvende v1.2.4 (Yapı 54): Ders Çalışma seçeneği, seçmeli gün & çocuklar arası program aktarımı, boş saatlerde otomatik Serbest Zaman, -5/+5 dk süre adımları, sadeleştirilmiş kontrol kartı ve güncel Hugging Face tanıtım sayfası.",
   "mandatory": false
 }
