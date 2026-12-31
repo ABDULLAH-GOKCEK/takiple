@@ -676,10 +676,10 @@ function findApkPath() {
 
 function readVersionInfo() {
   const fallback = {
-    versionCode: 54,
-    versionName: "1.2.4",
+    versionCode: 55,
+    versionName: "1.2.5",
     downloadUrl: GITHUB_RELEASE_URL,
-    releaseNotes: "EvlatGüvende v1.2.4 (Yapı 54): Ders Çalışma seçeneği, seçmeli gün & çocuklar arası plan aktarımı, boş saatlerde otomatik Serbest Zaman, -5/+5 dk süre adımları ve güncel tanıtım sayfası.",
+    releaseNotes: "EvlatGüvende v1.2.5 (Yapı 55): Ana sayfa ve program kartı arayüz sıkışma düzeltmesi, Ders Çalışma seçeneği, seçmeli gün & çocuklar arası plan aktarımı ve -5/+5 dk süre adımları.",
     mandatory: false,
   };
   let merged = { ...fallback };

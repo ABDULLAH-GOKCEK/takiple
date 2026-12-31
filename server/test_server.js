@@ -215,12 +215,12 @@ async function run() {
     assert(landingPage.body.includes("Sesli SOS"));
     assert(landingPage.body.includes("Ders Çalışma"));
 
-    // Pre-announce Release kapisi: APK asset henuz 404 ise yeni versionCode (54) yayinlanmaz!
+    // Pre-announce Release kapisi: APK asset henuz 404 ise yeni versionCode (55) yayinlanmaz!
     setReleaseAssetProbe(async () => false);
     const pendingVerRes = await httpGetText(`http://127.0.0.1:${port}/version.json`);
     const pendingVerJson = JSON.parse(pendingVerRes.body);
     assert.strictEqual(pendingVerJson.buildPending, true);
-    assert.strictEqual(pendingVerJson.versionCode, 53);
+    assert.strictEqual(pendingVerJson.versionCode, 54);
     setReleaseAssetProbe(async () => true);
 
     const guidePage = await httpGetText(`http://127.0.0.1:${port}/kilavuz`);
@@ -1326,9 +1326,9 @@ async function run() {
     const verJsonRes100 = await httpGetText(`http://127.0.0.1:${port}/version.json`);
     assert.strictEqual(verJsonRes100.status, 200);
     const verJson100 = JSON.parse(verJsonRes100.body);
-    assert.strictEqual(verJson100.versionCode, 54);
-    assert.strictEqual(verJson100.versionName, "1.2.4");
-    assert(String(verJson100.downloadUrl).includes("EvlatGuvende-b54.apk"));
+    assert.strictEqual(verJson100.versionCode, 55);
+    assert.strictEqual(verJson100.versionName, "1.2.5");
+    assert(String(verJson100.downloadUrl).includes("EvlatGuvende-b55.apk"));
     setReleaseAssetProbe(null);
 
     qrParent.close();

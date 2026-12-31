@@ -88,81 +88,82 @@ fun UnifiedWeeklyScheduleGridSection(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "⏱ Günlük Serbest Zaman Süresi",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = NavyDeep,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "Günlük Kota: $totalPoolLimit dk (Gece Yenilenir)",
-                            fontSize = 10.5.sp,
-                            color = MutedText,
-                            maxLines = 1
-                        )
+                    Text(
+                        "⏱ Günlük Serbest Zaman Süresi",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NavyDeep,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "Kota: $totalPoolLimit dk · Kalan: $remMins dk",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = NavyPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(
+                        onClick = {
+                            repo.adjustDailyLimitMinutes(-15)
+                            feedbackMsg = "Günlük serbest süre -15 dk güncellendi"
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFEE2E2)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                    ) {
+                        Text("-15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed, maxLines = 1, softWrap = false)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalButton(
-                            onClick = {
-                                repo.adjustDailyLimitMinutes(-15)
-                                feedbackMsg = "Günlük serbest süre -15 dk güncellendi"
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFEE2E2)),
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text("-15", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed)
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                repo.adjustDailyLimitMinutes(-5)
-                                feedbackMsg = "Günlük serbest süre -5 dk güncellendi"
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFEF2F2)),
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text("-5", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed)
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                repo.adjustDailyLimitMinutes(5)
-                                feedbackMsg = "Günlük serbest süre +5 dk artırıldı"
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFECFDF5)),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text("+5", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark)
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                repo.adjustDailyLimitMinutes(15)
-                                feedbackMsg = "Günlük serbest süre +15 dk artırıldı"
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFDCFCE7)),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text("+15", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark)
-                        }
+                    FilledTonalButton(
+                        onClick = {
+                            repo.adjustDailyLimitMinutes(-5)
+                            feedbackMsg = "Günlük serbest süre -5 dk güncellendi"
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFEF2F2)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                    ) {
+                        Text("-5 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AlertRed, maxLines = 1, softWrap = false)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            repo.adjustDailyLimitMinutes(5)
+                            feedbackMsg = "Günlük serbest süre +5 dk artırıldı"
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFECFDF5)),
+                        modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                    ) {
+                        Text("+5 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark, maxLines = 1, softWrap = false)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            repo.adjustDailyLimitMinutes(15)
+                            feedbackMsg = "Günlük serbest süre +15 dk artırıldı"
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFDCFCE7)),
+                        modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                    ) {
+                        Text("+15 dk", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SafeGreenDark, maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
-                    "Kalan: $remMins dk (Kullanım: ${state.usedMinutesToday} dk) · Otomatik Sıfırlama: 00:00",
+                    "Kullanım: ${state.usedMinutesToday} dk · Gece Otomatik Sıfırlama: 00:00",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = NavyPrimary

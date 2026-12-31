@@ -818,59 +818,80 @@ private fun FullChildControlCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Çocuk Başlık + Sınıf + Kalan Süre +15 dk
+            // Çocuk Başlık + Sınıf + Pil/Çevrimiçi + Kalan Süre (taşmasız) + alt satırda 4'lü (-15 / -5 / +5 / +15) süre barı
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(modifier = Modifier.clickable(onClick = onEditAvatar)) {
                     ProfileAvatarView(emoji = child.avatarEmoji, imageUri = child.avatarImageUri, size = 46.dp, borderColor = NavyPrimary)
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("${child.name} · ${child.gradeLevel}. Sınıf", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = NavyDeep)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${child.name} · ${child.gradeLevel}. Sınıf",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = NavyDeep,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         "🔋 %${focusedDev.batteryPercent} · ${if (focusedDev.online) "Çevrimiçi" else "Beklemede"}",
                         fontSize = 11.5.sp,
                         color = if (focusedDev.online) SafeGreenDark else MutedText,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Kalan: $remFormatted", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = NavyPrimary)
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        OutlinedButton(
-                            onClick = { repo.adjustDailyLimitMinutes(-15) },
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("-15", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AlertRed)
-                        }
-                        OutlinedButton(
-                            onClick = { repo.adjustDailyLimitMinutes(-5) },
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("-5", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AlertRed)
-                        }
-                        Button(
-                            onClick = { repo.adjustDailyLimitMinutes(5) },
-                            colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("+5", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = { repo.adjustDailyLimitMinutes(15) },
-                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("+15", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                Surface(
+                    color = Color(0xFFEFF6FF),
+                    border = BorderStroke(1.dp, NavyPrimary.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        "Kalan $remFormatted",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        color = NavyPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = { repo.adjustDailyLimitMinutes(-15) },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                ) {
+                    Text("-15 dk", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AlertRed, maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = { repo.adjustDailyLimitMinutes(-5) },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                ) {
+                    Text("-5 dk", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AlertRed, maxLines = 1, softWrap = false)
+                }
+                Button(
+                    onClick = { repo.adjustDailyLimitMinutes(5) },
+                    colors = ButtonDefaults.buttonColors(containerColor = TealSecondary),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                ) {
+                    Text("+5 dk", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+                Button(
+                    onClick = { repo.adjustDailyLimitMinutes(15) },
+                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minWidth = 1.dp, minHeight = 1.dp).height(32.dp)
+                ) {
+                    Text("+15 dk", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
 

@@ -1297,22 +1297,22 @@ class GuardianCoreTest {
 
         assertTrue(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 54L,
-                currentCode = 53L,
-                remoteName = "1.2.4",
+                remoteCode = 55L,
+                currentCode = 54L,
+                remoteName = "1.2.5",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b54.apk",
-                currentName = "1.2.3"
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b55.apk",
+                currentName = "1.2.4"
             )
         )
         assertFalse(
             OtaUpdateManager.shouldOfferUpdate(
-                remoteCode = 54L,
-                currentCode = 54L,
-                remoteName = "1.2.4",
+                remoteCode = 55L,
+                currentCode = 55L,
+                remoteName = "1.2.5",
                 apkAvailable = true,
-                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b54.apk",
-                currentName = "1.2.4"
+                downloadUrl = "https://github.com/ABDULLAH-GOKCEK/takiple/releases/latest/download/EvlatGuvende-b55.apk",
+                currentName = "1.2.5"
             )
         )
     }

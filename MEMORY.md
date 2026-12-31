@@ -1,8 +1,9 @@
-# EvlatGüvende v1.2.4 (Yapı 54) — Ders Çalışma, Çocuklar/Günler Arası Plan Aktarımı & Otomatik Serbest Zaman
+# EvlatGüvende v1.2.5 (Yapı 55) — Ana Ekran Kartı Düzeltmesi, Ders Çalışma & Plan Aktarımı
 
 ## Proje Özeti ve Teknoloji Yığını:
 - **Otomatik Dağıtım & Tanıtım Sayfası Onayı:** Kullanıcı, doğrulanan güncellemelerde `git add -A`, `git commit`, `git push origin HEAD:main` ve `.\deploy-hf.ps1` adımlarını ve her köklü değişiklikte `server/server.js` Hugging Face tanıtım sayfasının (`renderLandingPage`, `/install`, `/privacy`) güncellenmesini kalıcı olarak onaylamıştır (31 Aralık 2026).
-- **Nihai Sürüm:** `1.2.4` (`versionCode = 54`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b54.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **Nihai Sürüm:** `1.2.5` (`versionCode = 55`) — **EvlatGüvende** (`applicationId = "com.yazili.cocuktakip"`, `/download/kalkanrehber.apk`, `EvlatGuvende-b55.apk`, `EvlatGuvende-Release.apk`, `EvlatGuvende-Store-Release.apk` + `.aab`; R8 `isMinifyEnabled = true` + `isShrinkResources = true`).
+- **v1.2.5 (Yapı 55 — 31 Aralık 2026):** Material3 `minWidth = 64.dp` nedeniyle 4'lü `-15/-5/+5/+15` düğme satırının başlık metnini (`PINAR · 5. Sınıf`) dikey sıkıştırma hatası `ParentDashboardScreen.kt` ve `WeeklyScheduleGridComponents.kt` içinde düğmeleri tam genişlikli alt satıra alıp `defaultMinSize(minWidth = 1.dp, minHeight = 1.dp)` uygulanarak giderildi.
 - **v1.2.4 (Yapı 54 — 31 Aralık 2026) Program Aktarımı, -5/+5 Süre & Vitrin Güncellemesi:**
   1. **`Ders Çalışma` Seçeneği & Odalardan Tasarruf (`Models.kt`, `WellbeingCalculator.kt`, `WeeklyScheduleGridComponents.kt`):**
      - Üst etkinlik çubuğuna **`Ders Çalışma`** (`STUDY_TIME`, bağımsız beyaz liste ile) eklendi; `Serbest Zaman` üst seçimlerden çıkarıldı (`PRIMARY_SCHEDULE_ACTIVITIES`). Plana girilmeyen tüm boş saatler otomatik `FREE_TIME` sayılır ve kesinlikle Kural A (Kara Liste + 90 dk ortak kota) uygulanır.
